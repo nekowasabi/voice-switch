@@ -45,6 +45,9 @@ public struct Config: Decodable {
     /// macOS: input devices to try in order, each an exact device name or UID; the first one plugged in is used,
     /// then the built-in mic. Set, it replaces the マイク menu choice and its 予備マイク list. Read once at launch.
     public var microphones: [String]?
+    /// macOS: mics (exact name or UID) never used: while one is the system default input, the default moves to the
+    /// first plugged-in microphones entry, else the built-in mic. Read once at launch.
+    public var ignoredMicrophones: [String]?
 
     /// Per-locale defaults, used only when stopWords is absent. An explicit value (even []) is kept.
     private static let defaultStopWords = ["ja-JP": ["入力ストップ"], "en-US": ["stop dictation"]]

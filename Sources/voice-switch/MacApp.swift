@@ -1317,6 +1317,21 @@ enum InputRoute: Equatable {
         return choose(candidates, plugged: plugged, builtIn: builtIn, skipDefault: false)
     }
 
+    /// AVAudioEngine binds the system default input before a pin takes, so an ignored default mic was opened on every
+    /// restart; a Bluetooth headset then switched profiles, posted a configuration change, and restarted forever (2026-11-29).
+    static func steerDefault(off ignored: [String], candidates: [String]) {
+        func named(_ id: AudioDeviceID, _ names: [String]) -> Bool { names.contains { $0 == audioDeviceName(id) || $0 == audioDeviceUID(id) } }
+        guard !ignored.isEmpty, let current = defaultInputDeviceID(), named(current, ignored) else { return }
+        let usable = inputDeviceIDs().filter { !named($0, ignored) }
+        let builtIn = builtInInputDeviceID().flatMap { usable.contains($0) ? $0 : nil }
+        guard var next = candidates.lazy.compactMap({ c in usable.first { named($0, [c]) } }).first ?? builtIn ?? usable.first else {
+            log("default input \(audioDeviceName(current)) is in ignoredMicrophones, but no other mic is plugged in"); return
+        }
+        var addr = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        let status = AudioObjectSetPropertyData(AudioObjectID(kAudioObjectSystemObject), &addr, 0, nil, UInt32(MemoryLayout<AudioDeviceID>.size), &next)
+        log("default input \(audioDeviceName(current)) is in ignoredMicrophones, moved it to \(audioDeviceName(next))\(status == noErr ? "" : " failed: \(status)")")
+    }
+
     /// The first plugged-in candidate (a device UID or exact name) is used, then the built-in mic; an unplugged one
     /// stays in the list. No candidates means the system default unless skipDefault, which then takes any plugged mic.
     /// fallback names the rung taken, nil for the first.
@@ -1381,6 +1396,8 @@ final class Listener {
     var fallbackUIDs: [String] = []
     /// config.json microphones; set, it replaces deviceUID and fallbackUIDs.
     var configuredMicrophones: [String]?
+    /// config.json ignoredMicrophones: never the system default input while voice-switch listens.
+    var ignoredMicrophones: [String] = []
     private var candidates: [String] { configuredMicrophones ?? deviceUID.map { [$0] + fallbackUIDs } ?? [] }
     private var activeRoute: InputRoute?
     /// The mic being recorded from, for the menu; nil while not listening.
@@ -1539,6 +1556,7 @@ final class Listener {
         defer { Listener.startBegan.withLock { $0 = nil } }
         // Test seam for the start watchdog: VOICE_SWITCH_TEST_START_HANG=<seconds> blocks start() like the CoreAudio spin.
         if let s = ProcessInfo.processInfo.environment["VOICE_SWITCH_TEST_START_HANG"].flatMap(Double.init) { Thread.sleep(forTimeInterval: s) }
+        InputRoute.steerDefault(off: ignoredMicrophones, candidates: candidates)
         let (route, fallback) = InputRoute.resolve(candidates: candidates, silent: silent)
         // A pinned unit never follows the system default again, so a different route needs a fresh engine.
         if route != activeRoute { engine = AVAudioEngine(); activeRoute = route }
@@ -2795,6 +2813,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         listener.deviceUID = UserDefaults.standard.string(forKey: deviceKey)
         listener.fallbackUIDs = UserDefaults.standard.stringArray(forKey: fallbackKey) ?? []
         listener.configuredMicrophones = config.cfg.microphones.flatMap { $0.isEmpty ? nil : $0 }
+        listener.ignoredMicrophones = config.cfg.ignoredMicrophones ?? []
         MacWakeShortcuts.registerPause(config.cfg.pauseShortcut)
         MacWakeShortcuts.registerActions(config.cfg.macOS?.actions ?? [])
         let recordings = Platform.expandPath(config.cfg.dictation?.recordingsDir ?? Platform.defaultRecordingsDir)
