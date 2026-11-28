@@ -34,7 +34,7 @@ let package = Package(
     products: [.library(name: "VoiceSwitchCore", targets: ["VoiceSwitchCore"])],
     dependencies: [
         // Same ONNX Runtime version as Microsoft.ML.OnnxRuntime in the Windows build, so both run Silero alike.
-        .package(url: "https://github.com/microsoft/onnxruntime-swift-package-manager", exact: "1.24.2"),
+        .package(path: "Vendor/onnxruntime-swift-package-manager"),
     ],
     targets: [
         // whisper.cpp b5454 (v1.9.5); a dynamic framework, so `make app` copies it into Contents/Frameworks.
