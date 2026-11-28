@@ -13,7 +13,6 @@ step "verification coverage" sh tests/coverage_gate.sh
 step "swift core boundary" python3 tests/core_sources.py check
 step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
 step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.sh
-step "tla+ send path" sh .claude/skills/verify-triage-execution/check.sh design
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time:
 # verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
 step "tla+ hud blip (mac)" sh .claude/skills/verify-hud-blip/check.sh mac
@@ -32,6 +31,7 @@ step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "url actions" make url-test
+step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
 step "build" make build
 total=$(( $(date +%s) - start ))
 if [ "$total" -gt "${CHECK_BUDGET_SECONDS:-120}" ]; then

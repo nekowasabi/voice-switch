@@ -1,0 +1,19 @@
+Sources/voice-switch/Config.swift Config
+Sources/voice-switch/Config.swift ConfigFile
+Sources/voice-switch/Config.swift DictationConfig
+Sources/voice-switch/Config.swift DictationTimingGuard
+Sources/voice-switch/Config.swift MacOSActions
+Sources/voice-switch/Config.swift MacrowhisperConfig
+Sources/voice-switch/Config.swift NoiseReductionOptions
+Sources/voice-switch/Config.swift TriageSettings
+Sources/voice-switch/Config.swift WakeAction
+Sources/voice-switch/WakeSafety.swift NoWakeWordConfig
+Sources/voice-switch/Platform.swift Platform.defaultConfigPath
+Sources/voice-switch/MacApp.swift AppDelegate
+Sources/voice-switch/main.swift
+config.example.grokbot.json
+config.example.json
+config.example.macos-url.json
+config.example.macrowhisper.json
+config.example.windows-url.json
+config.example.windows.json

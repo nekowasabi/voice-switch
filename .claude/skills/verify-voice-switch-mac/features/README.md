@@ -2,21 +2,30 @@
 
 This directory is the maintained source for verifying what a Mac user of voice-switch experiences. Read the index, then use the matching feature file as the recipe.
 
-| Feature | File | Touches Superwhisper |
-|---|---|---|
-| Wake word runs the command | [wake-command.md](wake-command.md) | no |
-| Stop word | [stop-word.md](stop-word.md) | no |
-| Stop word at the end of a long utterance | [stop-word-long-utterance.md](stop-word-long-utterance.md) | yes (stop-word endings paste; silence endings stay in history) |
-| Wake word then dictation | [wake-dictation.md](wake-dictation.md) | yes |
-| Automatic sessions without a wake word | [automatic-wake.md](automatic-wake.md) | yes |
-| Speaker gate: automatic recordings of another voice are dropped, and 2 s+ stretches of another voice are cut from handed-off audio | [speaker-gate.md](speaker-gate.md) | SG9, SG4 yes (missing-mode config; SG4 automatic only) |
-| Paste routing of automatic recordings (silence end never pastes, stop-word end pastes) | [paste-routing.md](paste-routing.md) | yes (real mode, TextEdit as target) |
-| Local transcription without Superwhisper (LT0 engine baseline runs today; LT1–LT6 wait for the implementation) | [local-transcription.md](local-transcription.md) | LT0 reads its recordings only; LT5 yes |
-| Only the user's voice starts a recording: speaker playback is echo-cancelled before the VAD (not yet run on a Mac) | [playback-silence.md](playback-silence.md) | VO1 no (missing-mode config); VO2 yes |
-| Action HUD latency: word end -> HUD waiting, split into HAL tail, hangover, and STT, with a hangover sweep | [action-hud-latency.md](action-hud-latency.md) | no (AL1 reads the real log; AL2 uses a missing-mode config and is cancelled before handoff) |
-| HUD: vector glyphs, spinner until superwhisper finishes, check/cross, superwhisper's own toggle key and Esc | [hud-labels.md](hud-labels.md) | no (`$V hud`); the direct toggle recipe yes |
-| Pause while a Google Meet call holds the mic, resume when it ends (ordering is model-checked by the verify-meet-pause skill; MP0–MP8 need a live call) | [meet-pause.md](meet-pause.md) | no |
-| Microphone switching, built-in mic fallback on unplug, sharing the mic with superwhisper, and dictation on every input (drives the installed app) | [mic-switch.md](mic-switch.md) | MS1–MS3, MS7–MS12 no; MS4–MS6 yes |
+| Feature | File | Touches Superwhisper | Formal check |
+|---|---|---|---|
+| Wake word runs the command | [wake-command.md](wake-command.md) | no | none |
+| Stop word | [stop-word.md](stop-word.md) | no | none |
+| Stop word at the end of a long utterance | [stop-word-long-utterance.md](stop-word-long-utterance.md) | yes (stop-word endings paste; silence endings stay in history) | none |
+| Wake word then dictation | [wake-dictation.md](wake-dictation.md) | yes | none |
+| Automatic sessions without a wake word | [automatic-wake.md](automatic-wake.md) | yes | [verify-hud-blip](../../verify-hud-blip/SKILL.md) (a short non-voice sound never shows the HUD), [verify-hud-noise](../../verify-hud-noise/SKILL.md) (the HUD goes away in steady noise) |
+| Speaker gate: automatic recordings of another voice are dropped, and 2 s+ stretches of another voice are cut from handed-off audio | [speaker-gate.md](speaker-gate.md) | SG9, SG4 yes (missing-mode config; SG4 automatic only) | none |
+| Paste routing of automatic recordings (silence end never pastes, stop-word end pastes) | [paste-routing.md](paste-routing.md) | yes (real mode, TextEdit as target) | [verify-journal-append](../../verify-journal-append/SKILL.md) (the journal keeps each record's delivery value); the paste itself has no model |
+| Local transcription without Superwhisper (LT0 engine baseline runs today; LT1–LT6 wait for the implementation) | [local-transcription.md](local-transcription.md) | LT0 reads its recordings only; LT5 yes | none |
+| Only the user's voice starts a recording: speaker playback is echo-cancelled before the VAD (not yet run on a Mac) | [playback-silence.md](playback-silence.md) | VO1 no (missing-mode config); VO2 yes | none |
+| Action HUD latency: word end -> HUD waiting, split into HAL tail, hangover, and STT, with a hangover sweep | [action-hud-latency.md](action-hud-latency.md) | no (AL1 reads the real log; AL2 uses a missing-mode config and is cancelled before handoff) | none |
+| HUD: vector glyphs, spinner until superwhisper finishes, check/cross, superwhisper's own toggle key and Esc | [hud-labels.md](hud-labels.md) | no (`$V hud`); the direct toggle recipe yes | [verify-hud-blip](../../verify-hud-blip/SKILL.md), [verify-hud-noise](../../verify-hud-noise/SKILL.md) (HUD.render phase table) |
+| Pause while a Google Meet call holds the mic, resume when it ends (ordering is model-checked by the verify-meet-pause skill; MP0–MP8 need a live call) | [meet-pause.md](meet-pause.md) | no | [verify-meet-pause](../../verify-meet-pause/SKILL.md) |
+| Microphone switching, built-in mic fallback on unplug, sharing the mic with superwhisper, and dictation on every input (drives the installed app) | [mic-switch.md](mic-switch.md) | MS1–MS3, MS7–MS12 no; MS4–MS6 yes | [verify-mic-fallback](../../verify-mic-fallback/SKILL.md) (which mic is used), [verify-mic-live](../../verify-mic-live/SKILL.md) (a mic that sends only zeros is left) |
+| Config at launch and reload: the app starts with yesterday's settings, a broken edit keeps the previous ones, a rejected config gives the alert or `fatal:` | [config-launch.md](config-launch.md) | no | [verify-config-launch](../../verify-config-launch/SKILL.md) |
+| Text already put in a pane must not be listed as a triage request (proposed rule; expected to fail today; the runtime drive is blocked) | [pane-triage.md](pane-triage.md) | yes (the real path needs a Superwhisper result) | the boundary state machine (`DeliveredNotListed`), [verify-triage-execution](../../verify-triage-execution/SKILL.md) |
+
+## State machine
+
+`../boundary/` holds a state machine of one Mac utterance crossing config, Superwhisper, the journal, the tmux pane, triage and send (`Boundary.tla`, `Boundary.cfg`, `view.mjs`). Read its results with the `/statechart` skill.
+
+- Its rule `DeliveredNotListed` (text already put in a field or a pane is not listed as a request) is proposed, not adopted, and it breaks today. `MacApp.swift` writes journal delivery `null` before `routeDictation` when a pane may match and never updates it, and `WakeSafety.swift` sends `null` rows to triage. The user has not decided whether that is intended.
+- The runtime journey that replays it is [pane-triage.md](pane-triage.md). The rules `RunsOnGoodConfig` and `AtMostOnce` map to [config-launch.md](config-launch.md) and to the triage drive in `../SKILL.md`.
 
 ## Baseline preconditions
 
@@ -40,3 +49,4 @@ This directory is the maintained source for verifying what a Mac user of voice-s
 ## Feature entry contract
 
 Each feature file starts with an H1 title and one paragraph describing the user-visible behavior. It then uses exactly four H2 sections in this order: `Sub-features`, `How to get to it (user POV)`, `Driving it with verify.sh`, and `Gotchas`.
+

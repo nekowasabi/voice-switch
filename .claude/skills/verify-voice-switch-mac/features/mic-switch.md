@@ -35,12 +35,14 @@ Each ID is one acceptance check. Run MS1 to MS6 and MS10 for every input in the 
   - `MS17f handoff.` Each delivered session has, in order, `superwhisper handoff: open audio=<s>s mode=<m>`, `superwhisper handoff: open exited status=0`, `superwhisper run: started id=<run>`, `superwhisper run: result id=<run> kind=<kind>`, and `dictation: <n> chars`. Any `superwhisper handoff: not dispatched, <reason>` is quoted with its reason. `started` with no `result` means superwhisper stalled; no `started` means it never took the file.
   - `MS17g echoCancellation true unchanged.` With `true`, MS11 still passes (speaker playback opens nothing and logs `automatic wake blocked: no voice activity`), and MS17a says the gate is on.
   - `MS17h playback with false.` Play `say` from the speakers for 30 s with `false`. Report how many `voice: phrase … -> session opened` lines it causes and whether each was dropped later (`had no speech`, `had no agreed words`, `another speaker`). This is the known cost of `false`; record it, do not fail on it.
+- **MS14 ignored mic is never the default input (001fb89).** With `ignoredMicrophones` in `config.json` naming a plugged-in mic (exact name or UID) that is the system default input, starting to listen logs `default input <name> is in ignoredMicrophones, moved it to <other>`, then `listening on <other>`, and the app does not restart in a loop (a Bluetooth headset used to switch profiles and restart forever). With no other mic plugged in it logs `... but no other mic is plugged in`. Read once at launch. Not run: it changes the user's system default input and needs the ignored mic plugged in, so it needs the user's agreement and the installed app, like MS1 to MS3.
 
 ## How to get to it (user POV)
 
 - Click the menu bar icon, open `マイク`, and click a device. `一時停止` and `再開` are the first item of the same menu.
 - superwhisper's toggle key is the user's own superwhisper shortcut.
 - Unplug or replug the USB cable or the wireless receiver.
+- MS14: add the mic to `ignoredMicrophones` in `config.json`, make it the system default input in System Settings, then launch the app.
 
 ## Driving it with verify.sh
 
