@@ -37,6 +37,7 @@ step "wake allowances" sh .claude/skills/verify-wake-allowances/check.sh
 step "journal append" bash .claude/skills/verify-journal-append/run.sh check
 step "swift macOS dictation session" sh tests/macos/MacDictationSession/run.sh
 step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
+step "swift HUD view" sh tests/macos/HudView/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "url actions" make url-test

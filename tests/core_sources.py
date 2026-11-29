@@ -15,6 +15,7 @@ SEGMENTER = (*JOURNAL, "Segmenter", "SuperwhisperModes", "JevAnswer", "PaneRoute
 TRIAGE = ("TriageClassifier", "TriageExecution", "JevAnswer")
 HARNESSES = {
     "config-launch": JOURNAL,
+    "hud-view": ("HudView",),
     "jev-contract": (*SEGMENTER, "TriageClassifier", "TriageExecution"),
     "journal": JOURNAL,
     "listening-policy": ("ListeningPolicy",),

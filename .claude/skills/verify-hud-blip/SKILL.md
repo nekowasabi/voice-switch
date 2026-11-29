@@ -1,6 +1,6 @@
 ---
 name: verify-hud-blip
-description: Model-check (TLA+) that a short sound that is not a voice (a cough, a keyboard, a door, speaker playback that blips the HAL voice detector) never shows the mic HUD on its own, on macOS and Windows, while someone who keeps talking still sees it. Use when a change touches the phase `defer` in Listener.consume, HUD.render's phase table, voiceRecentlyActive / automaticWakeAllowed / minVoiceSeconds, the idle path's MacDictationSession.noteSpeech, Dictation.confirmed / wordCheck in Sources/voice-switch/MacApp.swift, or PublishPhase / Confirmed / CheckWords in dotnet/VoiceSwitch.Windows/DictationRuntime.cs, and before claiming the "mic HUD flickers on small sounds" bug fixed.
+description: Model-check (TLA+) that a short sound that is not a voice (a cough, a keyboard, a door, speaker playback that blips the HAL voice detector) never shows the mic HUD on its own, on macOS and Windows, while someone who keeps talking still sees it. Use when a change touches the phase `defer` in Listener.consume, the HUD phase table (hudView in Sources/voice-switch/HudView.swift), voiceRecentlyActive / automaticWakeAllowed / minVoiceSeconds, the idle path's MacDictationSession.noteSpeech, Dictation.confirmed / wordCheck in Sources/voice-switch/MacApp.swift, or PublishPhase / Confirmed / CheckWords in dotnet/VoiceSwitch.Windows/DictationRuntime.cs, and before claiming the "mic HUD flickers on small sounds" bug fixed.
 ---
 
 # Verify a non-voice sound never shows the mic HUD (TLA+)
@@ -82,7 +82,7 @@ Windows で一致認識器がない場合は `Confirmed(session)` が自動セ�
 
 ## Does my change touch this?
 
-Run `git diff cf89a2f -- Sources/voice-switch/MacApp.swift Sources/voice-switch/MacDictationSession.swift dotnet/VoiceSwitch.Windows/DictationRuntime.cs` from the repo root and look for: the phase `defer` and `HUD.render`'s phase table, `voiceRecentlyActive` / `automaticWakeBlock` / `minVoiceSeconds` / `watchVoiceActivity`, the idle path's `speechFrames` / `phraseHAL` / automatic opening, `Dictation.confirmed` / `wordCheck`, or Windows `PublishPhase` / `Confirmed` / `CheckWords`. Any of these needs the matching model part updated before trusting the result.
+Run `git diff cf89a2f -- Sources/voice-switch/MacApp.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift dotnet/VoiceSwitch.Windows/DictationRuntime.cs` from the repo root and look for: the phase `defer` and `hudView`'s phase table (moved out of `HUD.render`; it is absent from cf89a2f's tree), `voiceRecentlyActive` / `automaticWakeBlock` / `minVoiceSeconds` / `watchVoiceActivity`, the idle path's `speechFrames` / `phraseHAL` / automatic opening, `Dictation.confirmed` / `wordCheck`, or Windows `PublishPhase` / `Confirmed` / `CheckWords`. Any of these needs the matching model part updated before trusting the result.
 
 ## When it fails
 
