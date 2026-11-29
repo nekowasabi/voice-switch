@@ -148,8 +148,8 @@ public static class PaneRoute
         ReadChoice(body, "pane", catalog) is { } read ? new JevPick(read.Choice, read.Confidence) : null;
 
     // The choice under answers.<id>: a catalog id, or null for "none", with its confidence. Null when the body cannot
-    // be read as one. Never throws: System.Text.Json reports a lone surrogate in a key or string as
-    // InvalidOperationException, not JsonException, and an unread Jev answer must stay "no answer". A confidence too
+    // be read as one. Never throws: System.Text.Json reports an escaped lone surrogate as InvalidOperationException and
+    // a raw one as ArgumentException, not JsonException, and an unread Jev answer must stay "no answer". A confidence too
     // large for a double reads as infinity here but fails Swift's parse, so it is no answer too.
     private static (string? Choice, double Confidence)? ReadChoice(string body, string id, IEnumerable<string> catalog)
     {
@@ -182,7 +182,7 @@ public static class PaneRoute
 
             return catalog.Contains(chosen) ? (chosen, sure) : null;
         }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
             return null;
         }
