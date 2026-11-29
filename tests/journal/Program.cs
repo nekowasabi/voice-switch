@@ -1116,6 +1116,34 @@ else
     Run("swift-harness", () => SwiftHarness(repo, scratch));
 }
 
+Run("journal-contract", () =>
+{
+    // tests/journal/contract.json: the rows this writer leaves are listed by the real scripts/journal_triage.py exactly when the table says.
+    var dir = CaseDir("journal-contract");
+    var stamp = new DateTimeOffset(2026, 10, 24, 14, 24, 0, TimeSpan.FromHours(9));
+    var history = History(JournalAt(dir), () => stamp);
+    using var contract = JsonDocument.Parse(ReadText(Path.Combine(repo, "tests/journal/contract.json")));
+    foreach (var item in contract.RootElement.GetProperty("cases").EnumerateArray())
+    {
+        if (item.TryGetProperty("line", out _)) continue;
+        var id = Guid.NewGuid();
+        if (item.GetProperty("delivery").GetString() is { } delivery)
+            JournalNotes.Note(id, delivery: Enum.Parse<JournalDelivery>(delivery, ignoreCase: true));
+        Add(history, item.GetProperty("id").GetString() ?? "", id: id);
+    }
+    var reader = new ProcessStartInfo(OperatingSystem.IsWindows() ? "python" : "python3")
+    {
+        RedirectStandardOutput = true,
+        RedirectStandardError = true,
+    };
+    reader.ArgumentList.Add(Path.Combine(repo, "tests/test_journal_contract.py"));
+    reader.ArgumentList.Add(Directory.GetFiles(dir, "*.jsonl").Single());
+    var read = Process.Start(reader) ?? throw new InvalidOperationException("python did not start");
+    var output = read.StandardOutput.ReadToEnd() + read.StandardError.ReadToEnd();
+    read.WaitForExit();
+    Expect(read.ExitCode == 0, "journal_triage disagrees with contract.json: " + output);
+});
+
 Console.WriteLine("journal-tests ran " + ran + " failed " + failed);
 return failed == 0 ? 0 : 1;
 

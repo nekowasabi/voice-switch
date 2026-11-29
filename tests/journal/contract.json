@@ -1,0 +1,30 @@
+{
+  "_why": "Rows a dictation journal writer leaves, and whether scripts/journal_triage.py lists them for triage. Cases with delivery are produced by the real Swift and C# writers (tests/journal/main.swift contract mode, tests/journal/Program.cs journal-contract); cases with line are bytes no current writer emits. Read by tests/test_journal_contract.py.",
+  "cases": [
+    {
+      "id": "current-paste",
+      "delivery": "paste",
+      "listed": false
+    },
+    {
+      "id": "current-history",
+      "delivery": "history",
+      "listed": true
+    },
+    {
+      "id": "current-null-delivery",
+      "delivery": null,
+      "listed": true
+    },
+    {
+      "id": "old-row-without-delivery",
+      "line": "{\"id\":\"6f1d2c3a-0000-4000-8000-000000000001\",\"timestamp\":\"2026-10-01T09:00:00.000+09:00\",\"text\":\"old-row-without-delivery\",\"origin\":\"ウェイク\",\"endReason\":\"Silence\",\"recordingSeconds\":1}",
+      "listed": true
+    },
+    {
+      "id": "crash-cut",
+      "line": "{\"id\":\"6f1d2c3a-0000-4000-8000-000000000002\",\"timestamp\":\"2026-10-01T09:00:01.000+09:00\",\"text\":\"crash-cut\",\"orig",
+      "listed": false
+    }
+  ]
+}
