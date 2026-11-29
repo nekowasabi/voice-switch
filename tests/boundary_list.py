@@ -128,11 +128,20 @@ def run_lines(text: str) -> list[str]:
     if not any("pull_request" in line for line in lines[on:end]):
         return []
     out: list[str] = []
-    job_skips, step_skips, step_indent, pending = False, False, -1, []
+    job_skips, job, step_skips, step_indent, pending = False, [], False, -1, []
 
-    def flush():
-        if not (job_skips or step_skips):
-            out.extend(pending)
+    def skips(key: str, value: str) -> bool:
+        # Any if: may skip the step on a PR (if: false switches it off); continue-on-error: false is the default.
+        return key == "if" or value.strip() != "false"
+
+    def end_step():
+        if not step_skips:
+            job.extend(pending)
+
+    def end_job():
+        end_step()
+        if not job_skips:
+            out.extend(job)
 
     i = 0
     while i < len(lines):
@@ -140,17 +149,17 @@ def run_lines(text: str) -> list[str]:
         indent = len(line) - len(line.lstrip())
         stripped = line.strip()
         if re.match(r"  [\w-]+:\s*$", line):  # a job under jobs:
-            flush()
-            job_skips, step_skips, step_indent, pending = False, False, -1, []
-        elif indent == 4 and re.match(r"(if|continue-on-error):", stripped):
-            job_skips = True
+            end_job()
+            job_skips, job, step_skips, step_indent, pending = False, [], False, -1, []
+        elif indent == 4 and (m := re.match(r"(if|continue-on-error):\s*(.*)", stripped)):
+            job_skips = job_skips or skips(m[1], m[2])
         elif stripped.startswith("- ") and (step_indent < 0 or indent <= step_indent):
-            flush()
+            end_step()
             step_skips, step_indent, pending = False, indent, []
         key = re.match(r"(?:- )?(if|continue-on-error|run):\s*(.*)", stripped)
         if key and step_indent >= 0 and indent in (step_indent, step_indent + 2):
             if key[1] != "run":
-                step_skips = step_skips or key[2].strip() != "false"
+                step_skips = step_skips or skips(key[1], key[2])
             elif key[2].strip() in ("|", ">", "|-", ">-"):
                 j = i + 1
                 while j < len(lines) and (not lines[j].strip() or len(lines[j]) - len(lines[j].lstrip()) > indent):
@@ -161,7 +170,7 @@ def run_lines(text: str) -> list[str]:
             else:
                 pending.append(key[2])
         i += 1
-    flush()
+    end_job()
     joined = "\n".join(line for line in out if not line.strip().startswith("#"))
     return joined.replace("\\\n", " ").splitlines()
 

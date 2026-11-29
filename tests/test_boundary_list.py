@@ -136,8 +136,13 @@ class NotRun(unittest.TestCase):
         self.assertNotRun("tests/gamma.sh", (CI, "          sh tests/gamma.sh", "          # sh tests/gamma.sh"))
 
     def test_ci_step_that_may_fail_or_skip(self):
-        for key in ("continue-on-error: true", "if: failure()"):
+        for key in ("continue-on-error: true", "if: failure()", "if: false"):
             self.assertNotRun("tests/gamma.sh", (CI, "      - name: gamma\n", f"      - name: gamma\n        {key}\n"))
+
+    def test_ci_job_that_may_fail_or_skip(self):
+        for key in ("continue-on-error: true", "if: false"):
+            # written after steps:, so the job's earlier steps must be dropped too
+            self.assertNotRun("dotnet/VoiceSwitch.Windows.Tests/FooTests.cs", (CI, "          sh tests/gamma.sh\n", f"          sh tests/gamma.sh\n    {key}\n"))
 
     def test_workflow_not_on_pull_requests(self):
         self.assertNotRun("tests/gamma.sh", (CI, "  pull_request:", "  workflow_dispatch:"))
