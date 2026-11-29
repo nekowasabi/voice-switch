@@ -1,3 +1,4 @@
+Sources/voice-switch/HudView.swift
 Sources/voice-switch/MacApp.swift HUD.render
 Sources/voice-switch/MacDictationSession.swift
 Sources/voice-switch/MacApp.swift Listener.Dictation

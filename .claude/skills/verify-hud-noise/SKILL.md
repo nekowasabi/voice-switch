@@ -1,6 +1,6 @@
 ---
 name: verify-hud-noise
-description: Model-check (TLA+) that the macOS mic HUD goes away once nobody talks and the room settles into silence or steady noise (a fan or room tone on a raw mic, echoCancellation false). Use when a change touches the frame loop in Listener.consume (automatic session opening, the dictation branch's end conditions, the phase `defer`), MacDictationSession.noteSpeech / noteGap, Segmenter.push / isSpeech / rebaseFloor, rebaseFloorAfterNoWake, or HUD.render's phase table in Sources/voice-switch/MacApp.swift and Segmenter.swift, and before claiming the "HUD never disappears" bug fixed.
+description: Model-check (TLA+) that the macOS mic HUD goes away once nobody talks and the room settles into silence or steady noise (a fan or room tone on a raw mic, echoCancellation false). Use when a change touches the frame loop in Listener.consume (automatic session opening, the dictation branch's end conditions, the phase `defer`), MacDictationSession.noteSpeech / noteGap, Segmenter.push / isSpeech / rebaseFloor, rebaseFloorAfterNoWake, or the HUD phase table (hudView in Sources/voice-switch/HudView.swift) in Sources/voice-switch/MacApp.swift, HudView.swift and Segmenter.swift, and before claiming the "HUD never disappears" bug fixed.
 ---
 
 # Verify the HUD hides in a quiet or steadily noisy room (TLA+)
@@ -64,7 +64,7 @@ Assumptions: `dictation.echoCancellation` is false (the user's config) and `noWa
 
 ## Does my change touch this?
 
-Run `git diff cf89a2f -- Sources/voice-switch/MacApp.swift Sources/voice-switch/MacDictationSession.swift Sources/voice-switch/Segmenter.swift` from the repo root and look for: the frame loop in `Listener.consume` (opening condition, the dictation branch's end conditions, where `.head` is handled, `seg.adaptFloor`, `speechFrames` resets), `Segmenter.push` / `isSpeech` / `rebaseFloor`, `rebaseFloorAfterNoWake`, the phase `defer`, or `HUD.render`'s `switch (phase, delivery)`. Any of these needs the matching model part updated before trusting the result.
+Run `git diff cf89a2f -- Sources/voice-switch/MacApp.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift Sources/voice-switch/Segmenter.swift` from the repo root and look for: the frame loop in `Listener.consume` (opening condition, the dictation branch's end conditions, where `.head` is handled, `seg.adaptFloor`, `speechFrames` resets), `Segmenter.push` / `isSpeech` / `rebaseFloor`, `rebaseFloorAfterNoWake`, the phase `defer`, or `hudView`'s `switch (phase, delivery)` (moved out of `HUD.render`; it is absent from cf89a2f's tree). Any of these needs the matching model part updated before trusting the result.
 
 ## When it fails
 

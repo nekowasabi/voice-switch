@@ -117,8 +117,8 @@ cmd_hud() {
   "$BIN" --hud-labels "$out" || rc=1
   # Glyph names cover Windows, which this Mac cannot render. Both HUDs draw vector paths now, so a shared
   # name contract is what keeps the two platforms showing the same nine states.
-  awk '/^enum HUDLabel/ { inside = 1 } inside && /case / { gsub(/^[ \t]*case[ \t]+/, ""); gsub(/[ \t]*\{.*/, ""); n = split($0, names, /,[ \t]*/); for (i = 1; i <= n; i++) print names[i] } inside && /^}/ { inside = 0 }' \
-    "$REPO/Sources/voice-switch/MacApp.swift" | tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/mac-glyphs.txt"
+  awk '/^(public )?enum HUDLabel/ { inside = 1 } inside && /case / { gsub(/^[ \t]*case[ \t]+/, ""); gsub(/[ \t]*\{.*/, ""); n = split($0, names, /,[ \t]*/); for (i = 1; i <= n; i++) print names[i] } inside && /^}/ { inside = 0 }' \
+    "${REPO}/Sources/voice-switch/HudView.swift" | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort > "${out}/mac-glyphs.txt"
   awk '/^public enum HudGlyph/ { inside = 1; next } inside && /^}/ { inside = 0 } inside { print }' \
     "$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" | grep -v '^[[:space:]]*{' | sed 's/[[:space:],]//g' | sed '/^$/d' \
     | tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/windows-glyphs.txt"

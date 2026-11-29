@@ -4,6 +4,7 @@ import PackageDescription
 let coreSources = [
     "Config.swift",
     "DictationJournal.swift",
+    "HudView.swift",
     "JevAnswer.swift",
     "LatestRecognition.swift",
     "ListeningPolicy.swift",
