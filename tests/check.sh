@@ -19,6 +19,7 @@ step "diff rules" sh tests/diff_rules.sh
 step "verification coverage" sh tests/coverage_gate.sh
 step "swift core boundary" python3 tests/core_sources.py check
 step "journal boundary entries" python3 tests/boundary_entries.py
+step "boundary list matches the code" python3 tests/boundary_list.py
 step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
 step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.sh
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time:
@@ -38,6 +39,7 @@ step "journal append" bash .claude/skills/verify-journal-append/run.sh check
 step "swift macOS dictation session" sh tests/macos/MacDictationSession/run.sh
 step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
 step "swift HUD view" sh tests/macos/HudView/run.sh
+step "swift pane triage (DeliveredNotListed)" sh tests/macos/PaneTriage/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh
