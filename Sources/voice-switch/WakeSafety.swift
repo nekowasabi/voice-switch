@@ -122,6 +122,8 @@ public struct DictationHistoryEntry {
     public let origin: WakeOrigin
     let createdAt: Date
     var delivery: JournalDelivery? = nil
+    /// The journal context add recorded, so reopenForTriage writes the same origin label, focus and end reason.
+    var note: JournalNote? = nil
 
     var eligibleForTriage: Bool { delivery == nil || delivery == .history }
 }
@@ -158,7 +160,10 @@ public final class DictationHistory {
         guard !entries.contains(where: { $0.id == id }) else { lock.unlock(); return false }
         let created = now()
         let noted = DictationJournal.take(id)
-        let entry = DictationHistoryEntry(id: id, text: text, origin: origin, createdAt: created, delivery: noted.delivery)
+        var context = noted
+        context.manual = manual || noted.manual
+        context.focus = focus ?? noted.focus
+        let entry = DictationHistoryEntry(id: id, text: text, origin: origin, createdAt: created, delivery: noted.delivery, note: context)
         let triage = entry.eligibleForTriage ? onTriageEntry : nil
         let priorEntries = triage == nil ? [] : entries
         if !cleared {
@@ -167,13 +172,30 @@ public final class DictationHistory {
         }
         lock.unlock()
         let sink = journal ?? (self === DictationHistory.shared ? DictationJournal.active : nil)
-        var context = noted
-        context.manual = manual || noted.manual
-        context.focus = focus ?? noted.focus
         let task = sink?.record(id: id, at: created, text: text, origin: origin, endReason: endReason ?? noted.endReason, recordingSeconds: recordingSeconds ?? noted.recordingSeconds, manual: context.manual, focus: context.focus, delivery: noted.delivery)
         onChange?()
         triage?(entry, context, task, priorEntries)
         return true
+    }
+
+    /// A wake action that failed before anything left the machine: append a second journal row for the id with delivery
+    /// history and hand it to triage once. Journal readers list a row by its own delivery (journal_triage.py journal_rows),
+    /// so the earlier action row stays unlisted and the id is listed once. A failure after a send must not call this.
+    public func reopenForTriage(_ id: UUID) {
+        lock.lock()
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].delivery == .action else { lock.unlock(); return }
+        entries[index].delivery = .history
+        let entry = entries[index]
+        let priorEntries = Array(entries[..<index])
+        let triage = onTriageEntry
+        lock.unlock()
+        var context = entry.note ?? JournalNote(endReason: nil, recordingSeconds: nil, manual: false)
+        context.delivery = .history
+        let sink = journal ?? (self === DictationHistory.shared ? DictationJournal.active : nil)
+        let task = sink?.record(id: id, at: entry.createdAt, text: entry.text, origin: entry.origin, endReason: context.endReason,
+                                recordingSeconds: context.recordingSeconds, manual: context.manual, focus: context.focus, delivery: .history)
+        onChange?()
+        triage?(entry, context, task, priorEntries)
     }
 
     /// What add would accept right now, without adding: deliverWakeDictation asks before a pane send it cannot take back.

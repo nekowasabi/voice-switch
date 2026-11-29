@@ -973,9 +973,11 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     }
     if let action {
         // Journaled before it runs: an action row never reaches triage, so a POST the receiver already processed is not resent.
+        // Only a failure before anything left the machine reopens it for triage.
         DictationJournal.note(sessionID, delivery: .action)
         guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }
-        _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)
+        _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier,
+                                    onNotSent: { DictationHistory.shared.reopenForTriage(sessionID) })
         return .delivered
     }
     guard let route = await deliverWakeDictation(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration,
@@ -988,7 +990,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
 }
 
 func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: Bool = false, quiet: Bool = false,
-                       onFailure: ((String) -> Void)? = nil) async -> Bool {
+                       onFailure: ((String) -> Void)? = nil, onNotSent: (() -> Void)? = nil) async -> Bool {
     switch action.delivery {
     case .post(let url):
         do {
@@ -999,6 +1001,8 @@ func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: B
             if !quiet { log("dictation action \(action.name) failed: \(error.localizedDescription)") }
             let failure = error as? PostActionError
             onFailure?(failure?.reason ?? "POST 通信失敗")
+            // Only a missing token stops the POST before URLSession runs; any URLSession error may follow a sent request.
+            if case .missingToken? = failure { onNotSent?() }
             return false
         }
     case .open(let url):
@@ -1007,10 +1011,10 @@ func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: B
         }
         let process = Platform.urlProcess(url)
         process.arguments = action.openArguments(input: text)
-        return Platform.runURLProcess(process, wait: wait, quiet: quiet, onFailure: onFailure)
+        return Platform.runURLProcess(process, wait: wait, quiet: quiet, onFailure: onFailure, onNotLaunched: onNotSent)
     case .command(let command):
         let sent = Platform.runCommand(command, stdin: text, environment: ["VOICE_SWITCH_APP": app ?? ""],
-                                       wait: wait, quiet: quiet, onFailure: onFailure)
+                                       wait: wait, quiet: quiet, onFailure: onFailure, onNotLaunched: onNotSent)
         if !quiet { log("dictation delivered: command \(action.name)") }
         return sent
     }

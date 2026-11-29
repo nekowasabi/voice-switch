@@ -32,7 +32,8 @@ public enum Platform {
     /// `environment` is added over the app's own environment.
     @discardableResult
     public static func runCommand(_ command: String, stdin: String? = nil, environment: [String: String] = [:],
-                           wait: Bool = false, quiet: Bool = false, onFailure: ((String) -> Void)? = nil) -> Bool {
+                           wait: Bool = false, quiet: Bool = false, onFailure: ((String) -> Void)? = nil,
+                           onNotLaunched: (() -> Void)? = nil) -> Bool {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", command]
@@ -51,6 +52,7 @@ public enum Platform {
         do { try p.run() } catch {
             if !quiet { log("command failed to start: \(error)") }
             onFailure?("command 起動失敗")
+            onNotLaunched?()
             return false
         }
         var inputFailed = false
@@ -95,7 +97,7 @@ public enum Platform {
 
     @discardableResult
     public static func runURLProcess(_ process: Process, wait: Bool, quiet: Bool = false,
-                              onFailure: ((String) -> Void)? = nil) -> Bool {
+                              onFailure: ((String) -> Void)? = nil, onNotLaunched: (() -> Void)? = nil) -> Bool {
         @Sendable func report(_ process: Process) {
             if !quiet, process.terminationStatus != 0 {
                 log("URL action failed (open exit \(process.terminationStatus)); check the URL setting and install/register its target app. See open's error above.")
@@ -111,6 +113,7 @@ public enum Platform {
         catch {
             if !quiet { log("URL action could not start /usr/bin/open: \(error)") }
             onFailure?("open 起動失敗")
+            onNotLaunched?()
             return false
         }
         if wait {
