@@ -87,6 +87,7 @@ CHECK_FULL=1 sh tests/check.sh                                  # every check pl
 sh .claude/skills/verify-triage-execution/check.sh risk          # must print only FAIL StrictNoWrongExecution
 sh .claude/skills/verify-triage-execution/mutants.sh
 sh .claude/skills/verify-triage-execution/code-mutants.sh
+python3 tests/triage_service_cases.py                           # TriageService over a stubbed Jev (Swift build, about 20 s; CI runs it too)
 bash .claude/skills/verify-journal-append/run.sh mutants
 VS_BIN=<voice-switch binary> python3 .claude/skills/verify-voice-switch-mac/triage.py
 ```

@@ -3,6 +3,8 @@
 Builds tests/triage_service/main.swift with the real Core sources (the jev-contract set plus TriageRequest, TriageFiles
 and TriageService) and runs it. TRIAGE_SOURCES=<copy of Sources/voice-switch> checks a copy (a mutant) instead.
 Then scripts/journal_triage.py (default, with context) reads the cache row the app wrote and must not ask Jev.
+Run as python3 tests/triage_service_cases.py (CI and before a PR): the Swift build takes about 20 s, too long for
+unittest discover in tests/check.sh.
 """
 
 import importlib.util
