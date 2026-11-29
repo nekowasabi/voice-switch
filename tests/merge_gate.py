@@ -22,7 +22,7 @@ import sys
 
 DIFF_RULES = Path(__file__).resolve().parent / "diff_rules.sh"
 # Why: a change to the judge is never judged by the changed copy, so these are human by path, not via check_re.
-JUDGE = frozenset({"tests/merge_gate.py", "tests/diff_rules.sh", "tests/boundary_entries.py"})
+JUDGE = frozenset({"tests/merge_gate.py", "tests/diff_rules.sh", "tests/boundary_entries.py", "tests/swift_scopes.py"})
 UNVERIFIED = "tests/no-verification.txt"
 # Why: a caller's GIT_DIR, GIT_CONFIG_COUNT or GIT_EXTERNAL_DIFF would point git at another repo or hide lines.
 ENV = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
