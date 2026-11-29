@@ -28,9 +28,8 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
-def shared_pattern(name: str) -> re.Pattern[str]:
+def shared_pattern(text: str, name: str) -> re.Pattern[str]:
     """The ERE that tests/diff_rules.sh assigns to <name>= (plain ERE, so Python reads it the same)."""
-    text = (ROOT / DIFF_RULES).read_text(encoding="utf-8")
     m = re.search(rf"^{name}='([^']+)'$", text, re.MULTILINE)
     if m is None:
         raise ValueError(f"{DIFF_RULES} has no {name}= line")
@@ -56,13 +55,17 @@ def changes(base: str) -> list[Change]:
     return [Change(fields[i][0], fields[i + 1], added.get(fields[i + 1], 0)) for i in range(0, len(fields) - 1, 2)]
 
 
-BASELINE = re.compile(r"^tests/lint/[^/]*-baseline\.txt$")  # the case pattern in diff_rules.sh
+BASELINE_GLOB = "tests/lint/*-baseline.txt)"  # the case pattern in diff_rules.sh that lets a baseline lose lines
+BASELINE = re.compile(r"^tests/lint/[^/]*-baseline\.txt$")
 DEPENDENCY = re.compile(r"(^|/)(Package\.swift|Package\.resolved|[^/]*\.csproj|Directory\.Build\.props)$|^Vendor/|^\.github/")
 RULE_DOC = re.compile(r"^docs/renewal-[^/]*/|(^|/)CLAUDE\.md$")
 
 def file_rules() -> list[tuple[str, Callable[[Change], bool]]]:
     """Each rule: the reason shown to the human, and which changed files trigger it."""
-    check = shared_pattern("check_re")
+    text = (ROOT / DIFF_RULES).read_text(encoding="utf-8")
+    if BASELINE_GLOB not in text:
+        raise ValueError(f"{DIFF_RULES} no longer has the case {BASELINE_GLOB}; update BASELINE here to match")
+    check = shared_pattern(text, "check_re")
     return [
         ("existing check file modified or deleted", lambda c: c.status != "A" and bool(check.match(c.path)) and not BASELINE.match(c.path)),
         ("lint baseline gains lines", lambda c: bool(BASELINE.match(c.path)) and c.added > 0),
@@ -112,7 +115,7 @@ def main(argv: list[str]) -> int:
     try:
         base = git("merge-base", argv[1], "HEAD").strip()
         found, count = reasons(base)
-    except (OSError, ValueError, SyntaxError, subprocess.CalledProcessError) as e:
+    except Exception as e:  # fail closed: any error is a human verdict, never a traceback without one
         print(f"human: merge gate could not judge ({type(e).__name__}: {e})")
         return 1
     if found:
