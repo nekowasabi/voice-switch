@@ -84,10 +84,16 @@ DEPENDENCY = re.compile(
 )
 TOOLING = re.compile(
     r"(^|/)(\.gitattributes|\.?ruff\.toml|pyproject\.toml|setup\.cfg|pyrightconfig\.json|mypy\.ini|\.swiftlint\.yml|\.swiftformat"
-    r"|\.swift-format|\.editorconfig|\.shellcheckrc)$|^\.githooks/|^tests/lint/"
+    r"|\.swift-format|\.editorconfig|\.?shellcheckrc)$|^\.githooks/|^tests/lint/"
 )
 RESOURCE = re.compile(r"(^|/)Resources/|\.onnx$")  # Package.swift .copy("Resources/...") and the csproj embed the model
 RULE_DOC = re.compile(r"^docs/renewal-[^/]*/|(^|/)(CLAUDE|AGENTS)\.md$")
+
+
+def shadows_stdlib(c: Change) -> bool:
+    """A new tests/ast.py is imported instead of the standard ast by every script in its directory."""
+    p = Path(c.path)
+    return c.status == "A" and p.suffix == ".py" and (p.parent.name if p.name == "__init__.py" else p.stem) in sys.stdlib_module_names
 
 
 def file_rules(base: str) -> list[tuple[str, Callable[[Change], bool]]]:
@@ -107,6 +113,7 @@ def file_rules(base: str) -> list[tuple[str, Callable[[Change], bool]]]:
         ("committed model or resource changed", lambda c: bool(RESOURCE.search(c.path))),
         ("rule document changed (docs/renewal-*, CLAUDE.md, AGENTS.md)", lambda c: bool(RULE_DOC.search(c.path))),
         (f"unverified source touched ({UNVERIFIED})", lambda c: c.path in listed),
+        ("new Python file shadows a standard library module", shadows_stdlib),
     ]
 
 

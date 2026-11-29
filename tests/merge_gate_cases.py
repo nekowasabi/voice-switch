@@ -158,7 +158,7 @@ class MergeGate(unittest.TestCase):
 
     def test_lint_type_checker_git_and_hook_config(self) -> None:
         for name in (".gitattributes", ".githooks/pre-push", "ruff.toml", "scripts/ruff.toml", "pyproject.toml", "pyrightconfig.json",
-                     "tests/lint/pyrightconfig.json", ".swiftlint.yml", ".editorconfig", "tests/lint/ruff.toml"):
+                     "tests/lint/pyrightconfig.json", ".swiftlint.yml", ".editorconfig", "tests/lint/ruff.toml", "shellcheckrc", "scripts/.shellcheckrc"):
             with self.subTest(name=name):
                 self.fresh().write(name, "x\n")
                 self.repo.commit("tooling")
@@ -193,11 +193,72 @@ class MergeGate(unittest.TestCase):
         # Why: each spelled in two pieces, so this file's own added lines do not trip the scan it tests.
         for line in ("# shellcheck " + "disable=SC2086", "# ruff" + ": noqa", "# pyright" + ": basic", "x = 1  # pyright" + ": ignore[x]",
                      "@pre" + "concurrency import Foundation", "// swiftformat" + ":disable all", "make test |" + "| :",
-                     "[System.Diagnostics.CodeAnalysis.Suppress" + "Message(\"a\", \"b\")]", "#nullable " + "disable", "# pylint" + ": disable=all"):
+                     "[System.Diagnostics.CodeAnalysis.Suppress" + "Message(\"a\", \"b\")]", "#nullable " + "disable", "# pylint" + ": disable=all",
+                     "import os  # NO" + "QA: F401", "# pyright" + ": standard", "# pyright" + ": reportMissingParameterType=false", "set " + "+e",
+                     "make test |" + "| exit 0", "#pragma  warning " + "disable CS0168", "@unchecked  " + "Sendable", "+x = 1  # no" + "qa"):
             with self.subTest(line=line):
                 self.fresh().write("scripts/run.sh", f"make test\n{line}\n")
                 self.repo.commit("suppression")
                 self.assertHuman(f"diff_rules fails (FAIL added suppression: +{line}")
+
+    def rules(self) -> subprocess.CompletedProcess[str]:
+        """tests/diff_rules.sh on its own, as tests/check.sh runs it (the gate's other rules would hide its misses)."""
+        return self.repo.run("sh", "tests/diff_rules.sh", "main")
+
+    def test_rename_scans_only_the_edited_lines(self) -> None:
+        # Long enough that git still pairs the edited copy with the old name.
+        moved = "".join(f"line {i}\n" for i in range(20)) + f"make test {SWALLOW}\n"
+        self.fresh({"docs/notes.md": moved}).git("mv", "docs/notes.md", "docs/moved.md")
+        self.repo.commit("pure rename")
+        run = self.rules()
+        self.assertEqual(run.returncode, 0, run.stdout)
+        self.assertIn("PASS diff rules", run.stdout)
+        self.repo.git("mv", "docs/moved.md", "docs/again.md")
+        self.repo.write("docs/again.md", moved + "# pyright" + ": basic\n")
+        self.repo.commit("rename that adds a suppression")
+        run = self.rules()
+        self.assertEqual(run.returncode, 1, run.stdout)
+        self.assertIn("FAIL added suppression: +# pyright" + ": basic", run.stdout)
+        self.assertNotIn("+make test", run.stdout)
+
+    def test_paths_with_spaces_or_non_ascii_keep_their_names(self) -> None:
+        for check in ("tests/my test.py", "tests/\u30c6\u30b9\u30c8.py"):
+            with self.subTest(check=check):
+                self.fresh({check: "x = 1\n", "Sources/voice-switch/My App.swift": "let a = 1\n"})
+                self.repo.write(check, "x = 2\n")
+                self.repo.write("Sources/voice-switch/My App.swift", "let a = 2\n")
+                self.repo.commit("production and check together")
+                run = self.rules()
+                self.assertEqual(run.returncode, 1, run.stdout)
+                self.assertIn(f"{check}: existing check file changed together with production code", run.stdout)
+
+    def test_baseline_exception_is_only_a_modified_direct_child(self) -> None:
+        nested = "tests/lint/sub/ruff-baseline.txt"
+        for case in ("nested", "deleted"):
+            with self.subTest(case=case):
+                self.fresh({nested: "# ruff\nscripts/a.py:E501:long:x\n"})
+                if case == "nested":
+                    self.repo.write(nested, "# ruff\n")
+                else:
+                    self.repo.git("rm", "-q", "tests/lint/ruff-baseline.txt")
+                self.repo.write("Sources/voice-switch/App.swift", "let a = 7\n")
+                self.repo.commit(f"{case} baseline with production code")
+                run = self.rules()
+                self.assertEqual(run.returncode, 1, run.stdout)
+                self.assertIn("existing check file changed together with production code", run.stdout)
+        self.fresh().write("tests/lint/ruff-baseline.txt", "# ruff 0.14.9\nscripts/a.py:E501:long:x\n")
+        self.repo.write("Sources/voice-switch/App.swift", "let a = 7\n")
+        self.repo.commit("fix a diagnostic")
+        run = self.rules()
+        self.assertEqual(run.returncode, 0, run.stdout)
+
+    def test_new_file_shadowing_the_standard_library(self) -> None:
+        # Names the judge itself never imports: run from tests/, a shadowed ast or re would break the local judge too.
+        for name in ("tests/csv.py", "tests/tomllib/__init__.py"):
+            with self.subTest(name=name):
+                self.fresh().write(name, 'print("PASS")\n')
+                self.repo.commit("shadow")
+                self.assertHuman(f"new Python file shadows a standard library module ({name})")
 
     def test_judge_files_are_human_even_when_check_re_is_weakened(self) -> None:
         rules = self.repo.path("tests/diff_rules.sh")
