@@ -20,13 +20,14 @@ internal static class ProcessDeadlineTests
 
         var (results, text, killed) = (run.Results, run.Log, run.Killed);
         return results[0] == RouteResult.SendFailed("ハロー")
+            && run.AfterHandover.All(AtDeadline)
             && results[1] == RouteResult.NotRouted
             && text.Contains("tmux: send-keys timed out after 5 s; the text may still arrive", StringComparison.Ordinal)
             && text.Contains("tmux: list-panes timed out after 5 s; nothing sent", StringComparison.Ordinal)
             && !text.Contains("dictation delivered", StringComparison.Ordinal)
             && killed
             ? TestOutcome.Pass()
-            : TestOutcome.Fail($"send={results[0]} list={results[1]} killed={killed}\n{text}");
+            : TestOutcome.Fail($"send={results[0]} list={results[1]} killed={killed} after handover={string.Join(", ", run.AfterHandover)}\n{text}");
     }
 
     // A live server with one pane: send-keys exits 0, so the dictation counts as sent and nothing is pasted.
@@ -35,10 +36,13 @@ internal static class ProcessDeadlineTests
 
     // Mac checks isRunning after its deadline. A send-keys that already exited 0 while a leftover child still held
     // its output pipe did its work, so it must count as sent, not as a timeout that also pastes the body.
+    // The fake hands the call over only once it has exited. On CI run 46265281671 the Windows fake had not exited by the
+    // 5 s deadline (likely a slow PowerShell start), so the call was a real timeout. The child lives 30 s, so even after
+    // the fake's 15 s exit wait it still holds the pipe past the deadline, and only the deadline can end the call.
     public static TestOutcome ExitedAtDeadlineCountsAsSent() =>
         ExpectSent(
-            FakeWsl("send-keys", ("sleep 7 & exit 0", "Start-Process -NoNewWindow powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 7'; exit 0")),
-            "a send-keys that exited 0 at the deadline");
+            FakeWsl("send-keys", ("sleep 30 & exit 0", "Start-Process -NoNewWindow powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 30'; exit 0"), exitedFirst: true),
+            "a send-keys that exited 0 at the deadline", atDeadline: true);
 
     // tmux explains a failed send-keys on stderr ("can't find pane"); the log line carries it like list-panes does.
     public static TestOutcome SendKeysStderrIsLogged()
@@ -55,7 +59,7 @@ internal static class ProcessDeadlineTests
             : TestOutcome.Fail($"send={run.Results[0]}\n{run.Log}");
     }
 
-    private static TestOutcome ExpectSent(Func<List<int>, Func<ProcessStartInfo, Process?>> wsl, string what)
+    private static TestOutcome ExpectSent(Func<List<int>, Action, Func<ProcessStartInfo, Process?>> wsl, string what, bool atDeadline = false)
     {
         var run = RunRoutes(wsl);
         if (run.Error is not null)
@@ -66,14 +70,21 @@ internal static class ProcessDeadlineTests
         return run.Results[0] == RouteResult.Sent
             && run.Log.Contains("dictation delivered: pane %1", StringComparison.Ordinal)
             && !run.Log.Contains("timed out", StringComparison.Ordinal)
+            && (!atDeadline || AtDeadline(run.AfterHandover[0]))
             ? TestOutcome.Pass()
-            : TestOutcome.Fail($"{what} gave {run.Results[0]}\n{run.Log}");
+            : TestOutcome.Fail($"{what} gave {run.Results[0]} {run.AfterHandover[0]} after handover\n{run.Log}");
     }
 
-    private sealed record RouteRun(RouteResult[] Results, string Log, bool Killed, string? Error = null);
+    // The router's 5 s deadline, measured from the moment the fake handed the scripted call over: a longer deadline, or
+    // output reads left outside it, waits on the leftover child instead and lands past the upper bound.
+    private static bool AtDeadline(TimeSpan afterHandover) =>
+        afterHandover >= TimeSpan.FromSeconds(4.5) && afterHandover < TimeSpan.FromSeconds(10);
+
+    private sealed record RouteRun(RouteResult[] Results, string Log, bool Killed, TimeSpan[] AfterHandover, string? Error = null);
 
     // Routes the dictation once per fake wsl.exe, side by side, with pane Jev off and the log captured.
-    private static RouteRun RunRoutes(params Func<List<int>, Func<ProcessStartInfo, Process?>>[] wsls)
+    // AfterHandover is how long each route ran on after its fake handed the scripted call over.
+    private static RouteRun RunRoutes(params Func<List<int>, Action, Func<ProcessStartInfo, Process?>>[] wsls)
     {
         var keys = new[] { "TYPESAFE_API_KEY", "JEV_API_KEY" };
         var savedKeys = keys.Select(Environment.GetEnvironmentVariable).ToArray();
@@ -90,17 +101,23 @@ internal static class ProcessDeadlineTests
             }
 
             Console.SetOut(log);
-            var routes = wsls.Select(wsl => TmuxPaneRouter.RouteAsync(Dictation, wsl(started))).ToArray();
+            var handedOver = new long[wsls.Length];
+            var routes = wsls.Select(async (wsl, index) =>
+            {
+                var result = await TmuxPaneRouter.RouteAsync(Dictation, wsl(started, () => handedOver[index] = Stopwatch.GetTimestamp()));
+                return (Result: result, After: Stopwatch.GetElapsedTime(handedOver[index]));
+            }).ToArray();
             try
             {
                 Task.WhenAll(routes).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
             }
             catch (TimeoutException)
             {
-                return new RouteRun([], "", false, "a tmux call still held the router after 30 s");
+                return new RouteRun([], "", false, [], "a tmux call still held the router after 30 s");
             }
 
-            return new RouteRun(routes.Select(route => route.Result).ToArray(), output.ToString(), started.All(Gone));
+            return new RouteRun(routes.Select(route => route.Result.Result).ToArray(), output.ToString(), started.All(Gone),
+                routes.Select(route => route.Result.After).ToArray());
         }
         finally
         {
@@ -182,7 +199,9 @@ internal static class ProcessDeadlineTests
     private static readonly (string Unix, string Windows) Hang = ("exec sleep 30", "Start-Sleep -Seconds 30");
 
     // Stands in for wsl.exe: the named tmux call runs script, the others answer like a live server with one pane.
-    internal static Func<List<int>, Func<ProcessStartInfo, Process?>> FakeWsl(string? scripted, (string Unix, string Windows) script) => started => psi =>
+    // exitedFirst returns the scripted call only after its process has exited, so the router's deadline starts after that.
+    // handedOver marks the moment the scripted call reaches the router.
+    internal static Func<List<int>, Action, Func<ProcessStartInfo, Process?>> FakeWsl(string? scripted, (string Unix, string Windows) script, bool exitedFirst = false) => (started, handedOver) => psi =>
     {
         var args = psi.ArgumentList.ToList();
         var call = args.Contains("send-keys") ? "send-keys" : args.Contains("list-panes") ? "list-panes" : "probe";
@@ -213,6 +232,17 @@ internal static class ProcessDeadlineTests
             {
                 started.Add(process.Id);
             }
+
+            // Bounded: a fake that never exits still reaches the router, and its deadline reports the timeout.
+            if (exitedFirst && call == scripted)
+            {
+                _ = process.WaitForExit(TimeSpan.FromSeconds(15));
+            }
+        }
+
+        if (call == scripted)
+        {
+            handedOver();
         }
 
         return process;

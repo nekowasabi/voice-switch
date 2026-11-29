@@ -90,7 +90,7 @@ internal static class JevRouteLogTests
             Console.SetOut(output);
             result = TmuxPaneRouter.RouteAsync(
                     dictation,
-                    ProcessDeadlineTests.FakeWsl(null, default)([]),
+                    ProcessDeadlineTests.FakeWsl(null, default)([], () => { }),
                     _ => Task.FromResult(pending.Dequeue()()))
                 .WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
         }
