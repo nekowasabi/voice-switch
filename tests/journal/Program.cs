@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -84,6 +87,21 @@ void ExpectMode(string path, UnixFileMode expected)
 {
     var actual = File.GetUnixFileMode(path) & (UnixFileMode)0x1FF;
     Expect(actual == expected, path + " mode " + Convert.ToString((int)actual, 8) + " wanted " + Convert.ToString((int)expected, 8));
+}
+
+// Owner-only: no inherited entries and exactly one allow rule, full control, for the current user.
+[SupportedOSPlatform("windows")]
+void ExpectOwnerOnly(FileSystemSecurity security, string path, SecurityIdentifier user)
+{
+    Expect(security.AreAccessRulesProtected, path + " still inherits its parent's ACL");
+    var rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
+    var shown = new List<string>();
+    foreach (var rule in rules) shown.Add(rule.IdentityReference + ":" + rule.AccessControlType + ":" + rule.FileSystemRights);
+    Expect(rules.Count == 1
+        && rules[0].IdentityReference.Equals(user)
+        && rules[0].AccessControlType == AccessControlType.Allow
+        && (rules[0].FileSystemRights & FileSystemRights.FullControl) == FileSystemRights.FullControl,
+        path + " is not owner-only: " + string.Join(", ", shown));
 }
 
 const UnixFileMode Mode700 = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
@@ -554,7 +572,21 @@ Run("perms-leaf-only", () =>
 
 if (OperatingSystem.IsWindows())
 {
-    Run("windows-acl", () => throw new InvalidOperationException("Windows ACL check is not implemented on this host"));
+    Run("windows-acl", () =>
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("windows-acl needs Windows");
+        var dir = CaseDir("acl");
+        var journalDir = Path.Combine(dir, "journal");
+        var stamp = new DateTimeOffset(2026, 10, 24, 8, 45, 0, TimeSpan.FromHours(9));
+        var logs = new List<string>();
+        DictationJournal.Open(journalDir, logs.Add, JournalPlatform.Windows, Path.Combine(dir, "fallback"))
+            .Append(Entry("acl", stamp));
+        var user = WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("current user SID is unavailable");
+        ExpectOwnerOnly(new DirectoryInfo(journalDir).GetAccessControl(), journalDir, user);
+        var file = DayFile(journalDir, stamp);
+        ExpectOwnerOnly(new FileInfo(file).GetAccessControl(), file, user);
+        Expect(!logs.Any(line => line.Contains("does not take Windows permissions", StringComparison.Ordinal)), "NTFS temp was reported as refusing ACLs: " + string.Join(" | ", logs));
+    });
 }
 else
 {

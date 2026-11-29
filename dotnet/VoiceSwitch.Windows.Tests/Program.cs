@@ -4663,7 +4663,9 @@ static bool DictationHandoffRootFallsBackToIntakeSafePath()
     using var temp = RuntimeTemp();
     var ascii = Path.Combine(temp.Dir, "handoff");
     var profile = Path.Combine(temp.Dir, "Jöhn Smith", "handoff");
-    var shortName = Path.Combine(temp.Dir, "JHNSMI~1", "handoff");
+    // Under a parent with no long-named sibling: on Windows, Path.GetFullPath expands a ~ alias that exists on disk,
+    // and NTFS gives "Jöhn Smith" a real alias like JHNSMI~1 in temp.Dir.
+    var shortName = Path.Combine(temp.Dir, "alias", "JHNSMI~1", "handoff");
     var shared = Path.Combine(temp.Dir, "shared", "S-1-5-21-1");
     var asked = new List<string>();
     var kept = RegisteredSuperwhisperHandoff.ResolveRoot(ascii, path => { asked.Add(path); return null; }, shared);
@@ -5965,7 +5967,7 @@ static string ProductionScript()
 static string RunPowerShell(string script, string wordsJson)
 {
     var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
-    var process = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {encoded}")
+    using var process = Process.Start(new ProcessStartInfo("powershell.exe", $"-NoProfile -NonInteractive -OutputFormat Text -EncodedCommand {encoded}")
     {
         RedirectStandardOutput = true,
         RedirectStandardError = true,
@@ -5980,14 +5982,18 @@ static string RunPowerShell(string script, string wordsJson)
         },
     }) ?? throw new InvalidOperationException("failed to start powershell.exe");
 
-    if (!process.WaitForExit(5000))
+    // Drain both pipes while waiting so a chatty stderr cannot block the child's exit.
+    var stdout = process.StandardOutput.ReadToEndAsync();
+    var stderr = process.StandardError.ReadToEndAsync();
+    // Hang guard only: on windows-latest three launches took about 4 s together and one launch alone passed 5 s.
+    if (!process.WaitForExit(60000))
     {
         process.Kill(entireProcessTree: true);
-        throw new TimeoutException("powershell.exe did not exit within 5 seconds");
+        throw new TimeoutException("powershell.exe did not exit within 60 seconds");
     }
 
-    var output = process.StandardOutput.ReadToEnd().Trim();
-    var error = process.StandardError.ReadToEnd().Trim();
+    var output = stdout.GetAwaiter().GetResult().Trim();
+    var error = stderr.GetAwaiter().GetResult().Trim();
     if (process.ExitCode != 0)
     {
         throw new InvalidOperationException($"powershell.exe exited {process.ExitCode}: {error}");

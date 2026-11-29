@@ -18,4 +18,5 @@
 - 1 と 2: 記録の delivery は配送の前に書かれ、後で直らない（MacApp.swift:961）。ペインや欄に届いた発話が振り分けに渡る（DeliveredNotListed、採用済み）。状態機械は .claude/skills/verify-voice-switch-mac/boundary/。
 - 2: Swift のキャッシュは context を書かず、Python は context の一致を再利用の条件にする（journal_triage.py の再利用条件、未確認）。取り違えではなく、問い直しになるだけと見ている（未検証）。
 - 3: 未知のキーは Swift も C# も黙って無視する。決めたこと: 起動時は警告のログ、--check と検査で拒否。Windows には起動互換の検査が無い。
+- 6: dotnet/VoiceSwitch.Windows/SuperwhisperHandoff.cs:488 は短縮名に Path.GetFullPath をかけてから判定するため、本物の 8.3 名は長い名前に戻り、短縮名の分岐は実機で選ばれない（2026-11-29 のテスト修正で判明、未修正）。利用者への影響は、ProgramData への切り替えで口述は動くので小さい。ProgramData も作れないときだけ毎回失敗する。
 - 5: C# の tmux 呼び出しに期限が見当たらない（TmuxPaneRouter.cs、未確認）。要求から応答までの期限と、終了時の出力の回収は別の取り決めにする。
