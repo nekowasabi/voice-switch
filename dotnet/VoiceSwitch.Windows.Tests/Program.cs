@@ -297,6 +297,8 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("jev contract: requests and choice answers match the shared fixture", JevContractMatchesSharedFixture),
     ("a jev body with a raw lone surrogate reads as no pane and no body answer", () => Check(JevReadTests.RawLoneSurrogateIsNoAnswer())),
     ("a jev response with an unknown charset reads as no answer", () => Check(JevReadTests.UnknownCharsetIsNoAnswer())),
+    ("each jev outcome logs the same jev and decision lines", JevRouteLogTests.JevOutcomesLogTheSameLines),
+    ("a jev body with a UTF-8 byte order mark still reads", () => Check(JevReadTests.Utf8BomStillReads())),
     ("pane route log line names hits, pick, and reason", () => Check(PaneRouteLogLineNamesHitsPickAndReason())),
     ("pane route scan log caps cand and truncates key", () => Check(PaneRouteScanLogCapsCandAndTruncatesKey())),
     ("pane route extracts the quoted send body like the shared fixture", PaneRouteExtractsSendBodyLikeFixture),
@@ -752,7 +754,7 @@ static bool PaneRouteBodyResolveAcceptsInjectedJevBody()
         return false;
     }
 
-    var resolved = PaneRoute.CompleteBodyResolve(dictation, labels, new JevBodyPick("c2", 0.9), "ok");
+    var resolved = PaneRoute.CompleteBodyResolve(dictation, labels, new JevOutcome<JevBodyPick>.Pick(new JevBodyPick("c2", 0.9)));
     return resolved == new SendBodyResult("テスト", "jev body");
 }
 
@@ -761,7 +763,7 @@ static bool PaneRouteBodyResolveSkipsWhenBodyJevOff()
     var labels = new[] { "dotfiles" };
     var dictation = "dotfiles にテストを送って";
     var (needJev, _, candidates) = PaneRoute.BeginBodyResolve(dictation, labels);
-    var resolved = PaneRoute.CompleteBodyResolve(dictation, labels, null, "off");
+    var resolved = PaneRoute.CompleteBodyResolve(dictation, labels, new JevOutcome<JevBodyPick>.Off());
     var decision = PaneRoute.RequireSendBody(new RouteDecision("%2", "unique hit"), resolved.Body);
     return needJev
         && candidates.Count > 0

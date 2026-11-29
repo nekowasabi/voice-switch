@@ -182,7 +182,7 @@ internal static class ProcessDeadlineTests
     private static readonly (string Unix, string Windows) Hang = ("exec sleep 30", "Start-Sleep -Seconds 30");
 
     // Stands in for wsl.exe: the named tmux call runs script, the others answer like a live server with one pane.
-    private static Func<List<int>, Func<ProcessStartInfo, Process?>> FakeWsl(string? scripted, (string Unix, string Windows) script) => started => psi =>
+    internal static Func<List<int>, Func<ProcessStartInfo, Process?>> FakeWsl(string? scripted, (string Unix, string Windows) script) => started => psi =>
     {
         var args = psi.ArgumentList.ToList();
         var call = args.Contains("send-keys") ? "send-keys" : args.Contains("list-panes") ? "list-panes" : "probe";
