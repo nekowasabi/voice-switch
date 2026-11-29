@@ -8,8 +8,8 @@ set -eu
 cd "$(dirname "$0")/.."
 base=${1:-$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD main)}
 fail=0
-prod_re='^(Sources/|dotnet/VoiceSwitch\.Windows|scripts/|Package\.swift$|Vendor/)'
-check_re='^(tests/|\.claude/skills/verify-|\.github/|Makefile$)'
+prod_re='^(Sources/|dotnet/VoiceSwitch\.Windows(\.Core)?/|scripts/|Package\.swift$|Vendor/)'
+check_re='^(tests/|dotnet/VoiceSwitch\.Windows\.Tests/|\.claude/skills/verify-|\.github/|Makefile$)'
 changed=$(git diff --name-status "$base" -- . | awk '{print $1" "$NF}')
 prod=$(printf '%s\n' "$changed" | awk '{print $2}' | grep -E "$prod_re" || true)
 if [ -n "$prod" ]; then
