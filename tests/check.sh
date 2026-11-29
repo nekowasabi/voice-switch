@@ -18,6 +18,7 @@ step "budget (model size)" sh tests/budget.sh
 step "diff rules" sh tests/diff_rules.sh
 step "verification coverage" sh tests/coverage_gate.sh
 step "swift core boundary" python3 tests/core_sources.py check
+step "journal boundary entries" python3 tests/boundary_entries.py
 step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
 step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.sh
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time:
