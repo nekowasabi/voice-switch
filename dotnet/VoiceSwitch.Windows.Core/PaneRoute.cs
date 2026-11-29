@@ -512,26 +512,6 @@ public static class PaneRoute
             _ => new SendBodyResult(null, "jev body error"),
         };
 
-    // After body Jev HTTP: status is ok / off / error. Never returns the full dictation.
-    public static SendBodyResult CompleteBodyResolve(
-        string dictation,
-        IReadOnlyList<string> labels,
-        JevBodyPick? pick,
-        string status)
-    {
-        if (status == "off")
-        {
-            return new SendBodyResult(null, "no body pick");
-        }
-
-        if (status == "error")
-        {
-            return new SendBodyResult(null, "jev body error");
-        }
-
-        return ResolveSendBody(dictation, labels, pick);
-    }
-
     // A chosen pane without a send body is skipped; the full dictation is never sent or pasted instead.
     public static RouteDecision RequireSendBody(RouteDecision decision, string? body) =>
         decision.Pane is { } pane && body is null
