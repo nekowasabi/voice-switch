@@ -55,7 +55,17 @@ func body(_ answers: [String: Double], extra: [String: Any] = [:]) -> Data {
     return (try? JSONSerialization.data(withJSONObject: ["answers": typed, "model": "jev-latest"])) ?? Data()
 }
 
-final class Sends { var count = 0 }
+final class Sends {
+    var count = 0
+    var commands: [String] = []  // where each send went, by its route's command
+}
+
+/// Candidates told apart by command and name, as a config lists them.
+let stubs = ["A": "/usr/bin/true", "B": "/usr/bin/env true", "C": "/bin/echo"]
+func candidates(_ names: [String]) -> String {
+    "[" + names.map { "{\"command\": \"\(stubs[$0] ?? "")\", \"heavy\": false, \"name\": \"\($0)\"}" }
+        .joined(separator: ", ") + "]"
+}
 
 @MainActor
 final class Run {
@@ -63,15 +73,17 @@ final class Run {
     let sends = Sends()
     let service: TriageService
 
-    init?(home: URL, grace: Double, kind: String = "computer_change", command: String = "/usr/bin/true") {
-        let json = "{\"enabled\": true, \"graceSeconds\": \(grace), \"routes\": {\"\(kind)\": "
-            + "{\"command\": \"\(command)\", \"heavy\": false, \"name\": \"stub\"}}}"
+    init?(home: URL, grace: Double, kind: String = "computer_change", command: String = "/usr/bin/true",
+          routes: String? = nil) {
+        let route = routes ?? "{\"command\": \"\(command)\", \"heavy\": false, \"name\": \"stub\"}"
+        let json = "{\"enabled\": true, \"graceSeconds\": \(grace), \"routes\": {\"\(kind)\": \(route)}}"
         guard let settings = try? JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8)) else { return nil }
         self.home = home
         let sends = sends
         service = TriageService(settings: settings, journalDir: home.appendingPathComponent("journal").path, home: home,
-                                questionsURL: { questions }, runAction: { _, _, _, _ in
+                                questionsURL: { questions }, runAction: { action, _, _, _ in
                                     sends.count += 1
+                                    if case .command(let command) = action.delivery { sends.commands.append(command) }
                                     return true
                                 })
         service.start()
@@ -121,8 +133,8 @@ setenv("TYPESAFE_API_KEY", "k-triage-service", 1)  // requestJev is off without 
 var runs: [Run] = []  // a service whose row is still pending keeps its timer; holding it keeps the cases apart
 @MainActor
 func run(_ name: String, home: URL? = nil, grace: Double = 0, kind: String = "computer_change",
-         command: String = "/usr/bin/true") -> Run? {
-    guard let made = Run(home: home ?? freshHome(name), grace: grace, kind: kind, command: command) else {
+         command: String = "/usr/bin/true", routes: String? = nil) -> Run? {
+    guard let made = Run(home: home ?? freshHome(name), grace: grace, kind: kind, command: command, routes: routes) else {
         fail("\(name): the triage settings did not load")
         return nil
     }
@@ -156,11 +168,12 @@ func runCases() {
 
     // 2. Restore: a row left pending with its grace over sends on start, unless its stored answers miss a gate.
     func pendingRow(_ name: String, strip: Bool, unmark: Bool = false, answers said: [String: Double] = nine,
-                    kind: String = "computer_change") -> (home: URL, id: UUID)? {
-        guard let first = run(name, grace: 3600, kind: kind) else { return nil }
+                    kind: String = "computer_change", routes: String? = nil, switchTo: Int? = nil) -> (home: URL, id: UUID)? {
+        guard let first = run(name, grace: 3600, kind: kind, routes: routes) else { return nil }
         serve(body(said))
         let id = first.say()
         first.settle(id, waiting: [.said])  // its 3600 s grace keeps it pending
+        if let switchTo { first.service.switchDestination(id.uuidString.lowercased(), to: switchTo) }
         let file = first.home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
         guard first.stage(id) == .pending, let text = try? String(contentsOf: file, encoding: .utf8),
               let line = text.split(separator: "\n").last,
@@ -216,6 +229,31 @@ func runCases() {
         r.service.send(proposal.id, as: choice.kind, routeIndex: choice.route)
         r.settle(id)
         expect("\(name): sent from its 自分の作業 button", r, id, stage: .done, sends: 1)
+    }
+    // The restored row's 自分の作業 button and send() find its destination by the route's id and name, not by its place
+    // in the list: after a reorder it still goes there; removed or replaced, no button, and send() sends nowhere.
+    let cases: [(String, [String], Int?, [String], String?)] = [
+        ("restore-self-task-reordered", ["A", "B"], 1, ["B", "A"], "B"),
+        ("restore-self-task-removed", ["B", "A"], nil, ["A"], nil),
+        ("restore-self-task-replaced", ["A", "B"], 1, ["A", "C"], nil),
+    ]
+    for (name, before, switchTo, after, want) in cases {
+        guard let (home, id) = pendingRow(name, strip: false, answers: ownTask, kind: "self_task",
+                                          routes: candidates(before), switchTo: switchTo),
+              let r = run(name, home: home, kind: "self_task", routes: candidates(after)) else { continue }
+        r.settle(id)
+        expect(name, r, id, stage: .review, sends: 0)
+        let rowID = id.uuidString.lowercased()
+        guard let proposal = r.service.review.first(where: { $0.id == rowID }) else {
+            fail("\(name): the row is not in 確認が要るもの")
+            continue
+        }
+        let choice = r.service.sendChoices(for: proposal).first { $0.kind == .selfTask }
+        if choice?.name != want { fail("\(name): 自分の作業 button \(choice?.name ?? "none"), want \(want ?? "none")") }
+        if let choice { r.service.send(rowID, as: choice.kind, routeIndex: choice.route) } else { r.service.send(rowID) }
+        r.settle(id)
+        let sent = want.flatMap { stubs[$0] }.map { [$0] } ?? []
+        if r.sends.commands != sent { fail("\(name): sent to \(r.sends.commands), want \(sent)") }
     }
     // A pending row whose route changed while the app was closed waits for the user and says why.
     if let (home, id) = pendingRow("restore-route-changed", strip: false),
@@ -300,5 +338,5 @@ func runCases() {
 }
 MainActor.assumeIsolated { runCases() }
 
-if failures == 0 { print("PASS triage service: 14 cases over a stubbed HTTP 200 (classification, restore, cache)") }
+if failures == 0 { print("PASS triage service: 17 cases over a stubbed HTTP 200 (classification, restore, cache)") }
 exit(failures == 0 ? 0 : 1)
