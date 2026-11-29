@@ -490,16 +490,19 @@ static TestOutcome PaneRouteParsesJevAnswersLikeFixture()
 }
 
 // The Jev contract shared with Swift and Python (tests/parity/fixtures/jev_contract.json): the two request builders and
-// the pane and body choice readers. Requests compare as JSON. Windows sends no triage request, so those rows are skipped.
+// the pane and body choice readers. Requests compare as JSON. Windows sends no triage request, so those rows are skipped;
+// any other kind fails, and both pane and body rows must be there.
 static TestOutcome JevContractMatchesSharedFixture()
 {
     var fixture = ParityFixture("jev_contract.json");
     static List<string> Strings(JsonElement array) => array.EnumerateArray().Select(v => v.GetString()!).ToList();
+    var built = new Dictionary<string, int>();
     foreach (var row in fixture.GetProperty("requests").EnumerateArray())
     {
         var dictation = row.TryGetProperty("dictation", out var said) ? said.GetString()! : "";
+        var kind = row.GetProperty("kind").GetString()!;
         string sent;
-        switch (row.GetProperty("kind").GetString())
+        switch (kind)
         {
             case "pane":
                 var panes = row.GetProperty("panes").EnumerateArray()
@@ -512,15 +515,24 @@ static TestOutcome JevContractMatchesSharedFixture()
             case "body":
                 sent = PaneRoute.JevBodyRequestBody(dictation, Strings(row.GetProperty("candidates")));
                 break;
-            default:
+            case "triage":
                 continue;
+            default:
+                return TestOutcome.Fail($"request {row.GetProperty("name").GetString()}: unknown kind {kind}");
         }
+
+        built[kind] = built.GetValueOrDefault(kind) + 1;
 
         if (!System.Text.Json.Nodes.JsonNode.DeepEquals(
                 System.Text.Json.Nodes.JsonNode.Parse(sent), System.Text.Json.Nodes.JsonNode.Parse(row.GetProperty("body").GetRawText())))
         {
             return TestOutcome.Fail($"request {row.GetProperty("name").GetString()}: sent {sent}");
         }
+    }
+
+    if (!built.ContainsKey("pane") || !built.ContainsKey("body"))
+    {
+        return TestOutcome.Fail($"requests: built {built.GetValueOrDefault("pane")} pane and {built.GetValueOrDefault("body")} body rows; both are required");
     }
 
     foreach (var row in fixture.GetProperty("responses").EnumerateArray())

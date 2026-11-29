@@ -1,5 +1,5 @@
 {
-  "_doc": "Jev (TypeSafe SystemOne, https://api.typesafe.ai/v1/systemone) の契約。requests は各クライアントの本物の組み立て（Swift jevRequestBody / jevBodyRequestBody、C# PaneRoute.JevRequestBody / JevBodyRequestBody、Python journal_triage.ask_jev）が作る本文で、JSON として比べる。responses は応答の本文と、それを読んだ型付きの値（質問 id ごとに choice と confidence、または noul の確率。読めない本文は答えなし）。Swift は parseJevAnswers、C# は ParseJevPick / ParseJevBodyPick（pane と body の choice だけ）、Python は ask_jev（表の 7 問がそろったときだけ、noul を表の 7 問と門 2 問の分だけ）で読む。片側でキー名を変えると、その側の検査（tests/test_jev_contract.py、VoiceSwitch.Windows.Tests）が落ちる。",
+  "_doc": "Jev (TypeSafe SystemOne, https://api.typesafe.ai/v1/systemone) の契約。requests は各クライアントの本物の組み立て（Swift jevRequestBody / jevBodyRequestBody、C# PaneRoute.JevRequestBody / JevBodyRequestBody、Python journal_triage.ask_jev）が作る本文で、JSON として比べる。responses は応答の本文と、それを読んだ型付きの値 answers（質問 id ごとに choice と confidence、または noul の確率。type が choice なら choice として読む。読めない答えはその id だけ落ち、読めない本文は答えなし）と、振り分けが受け取る確率 triage（表の 7 問と門 2 問がすべて noul のときだけ。ほかは null）。Swift は parseJevAnswers と TriageClassifier.probabilities、C# は ParseJevPick / ParseJevBodyPick（pane と body の choice だけ）、Python は ask_jev（triage だけ）で読む。片側でキー名を変えると、その側の検査（tests/test_jev_contract.py、VoiceSwitch.Windows.Tests）が落ちる。",
   "requests": [
     {
       "name": "pane choice over two panes",
@@ -148,6 +148,17 @@
         "keep_note": {
           "noul": 0.6
         }
+      },
+      "triage": {
+        "wants_action": 0.91,
+        "is_filler": 0.02,
+        "kind_self_task": 0.1,
+        "kind_look_up": 0.85,
+        "kind_write_text": 0.03,
+        "kind_computer_change": 0,
+        "kind_delegate": 1,
+        "needs_local": 0.4,
+        "keep_note": 0.6
       }
     },
     {
@@ -157,7 +168,43 @@
         "verify_route": {
           "noul": 0.72
         }
-      }
+      },
+      "triage": null
+    },
+    {
+      "name": "a gate given as a choice fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"choice\",\"choice\":\"yes\",\"confidence\":0.9},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "choice": "yes",
+          "confidence": 0.9
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      },
+      "triage": null
     },
     {
       "name": "a pane choice with extra fields",
@@ -167,7 +214,8 @@
           "choice": "%1",
           "confidence": 0.87
         }
-      }
+      },
+      "triage": null
     },
     {
       "name": "a pane none keeps its confidence",
@@ -177,7 +225,8 @@
           "choice": "none",
           "confidence": 0.91
         }
-      }
+      },
+      "triage": null
     },
     {
       "name": "a body choice with an integer confidence",
@@ -187,37 +236,116 @@
           "choice": "c1",
           "confidence": 1
         }
-      }
+      },
+      "triage": null
     },
     {
       "name": "an answer that is neither a choice nor Noul reads as no answers",
       "body": "{\"answers\":{\"pane\":{\"type\":\"score\",\"score\":0.9,\"confidence\":0.9}}}",
-      "answers": {}
+      "answers": {},
+      "triage": null
     },
     {
       "name": "a choice without a confidence reads as no answers",
       "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\"}}}",
-      "answers": {}
+      "answers": {},
+      "triage": null
     },
     {
-      "name": "a Noul given as a string reads as no answers",
+      "name": "a Noul given as a string drops only that answer",
       "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":\"0.85\"},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}},\"model\":\"jev-latest\",\"usage\":{}}",
-      "answers": {}
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "noul": 0.4
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      },
+      "triage": null
     },
     {
-      "name": "a Noul given as a boolean reads as no answers",
+      "name": "a Noul given as a boolean drops only that answer",
       "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":false},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}},\"model\":\"jev-latest\",\"usage\":{}}",
-      "answers": {}
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "noul": 0.4
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      },
+      "triage": null
     },
     {
       "name": "a body without answers",
       "body": "{\"model\":\"jev-latest\"}",
-      "answers": {}
+      "answers": {},
+      "triage": null
     },
     {
       "name": "malformed JSON",
       "body": "{\"answers\":",
-      "answers": {}
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "an unreadable answer under another id keeps the pane choice",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},\"extra\":{\"type\":\"score\",\"score\":0.5}}}",
+      "answers": {
+        "pane": {
+          "choice": "%0",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a pane choice that also carries a numeric noul reads as the choice",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9,\"noul\":0.3}}}",
+      "answers": {
+        "pane": {
+          "choice": "%0",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
     }
   ]
 }
