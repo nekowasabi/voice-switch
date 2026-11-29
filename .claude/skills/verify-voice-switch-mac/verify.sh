@@ -15,12 +15,6 @@ die() { echo "error: $*" >&2; exit 1; }
 cmd_build() {
   mkdir -p "$ROOT"
   # A separate build path: `make` would also install and relaunch the user's VoiceSwitch.app.
-  # Why: github.com/microsoft/onnxruntime-swift-package-manager answers "Repository not found" (2026-11-29), so a
-  # fresh build path cannot fetch it. Seed SwiftPM's caches from the repo's own .build when this path has none.
-  if [ ! -d "$BUILD/checkouts" ] && [ -d "$REPO/.build/checkouts" ]; then
-    mkdir -p "$BUILD"
-    cp -R "$REPO/.build/repositories" "$REPO/.build/checkouts" "$REPO/.build/artifacts" "$REPO/.build/workspace-state.json" "$BUILD/" 2>/dev/null || true
-  fi
   swift build -c release --package-path "$REPO" --build-path "$BUILD" > "$ROOT/build.log" 2>&1 || { tail -n 20 "$ROOT/build.log"; exit 1; }
   git -C "$REPO" rev-parse --short HEAD > "$BUILD/built-from.txt"
   git -C "$REPO" status --porcelain | wc -l | tr -d ' ' > "$BUILD/built-dirty.txt"
