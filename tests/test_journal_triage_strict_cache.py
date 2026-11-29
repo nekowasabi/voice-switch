@@ -225,6 +225,22 @@ class RewriteKeepsLines(unittest.TestCase):
                              "the line the app would reuse is gone")
 
 
+    def test_line_this_script_cannot_read_is_kept(self):
+        # The app reads an unread field of 5000 digits; Python's int limit fails the whole line here.
+        yesterday = "2026-11-20"
+        with tempfile.TemporaryDirectory() as tmp:
+            world = World(tmp)
+            world.write([row("IDS-1", T0 - timedelta(days=1), "発話 QZX")], day=yesterday)
+            world.write([row("IDS-2", T0, "今日の発話 QZX")])
+            run(world, ["list", yesterday, "--root", str(world.root)], answers(needs_local=0.2))
+            (complete,) = world.cached(day=yesterday)
+            unread = complete[:-1] + ', "ignored": ' + "1" * 5000 + "}"
+            (world.cache / "private" / f"{yesterday}.jsonl").write_text(unread + "\n" + gone_line(complete) + "\n",
+                                                                         encoding="utf-8")
+            listed(world, reply=answers())
+            self.assertEqual(world.cached(day=yesterday), [unread], "a line the app may reuse was dropped")
+
+
 class LabelObservesWhatListShows(unittest.TestCase):
     # label has no --no-context, so it observes what list shows by default: a line answered with context.
     def test_label_skips_a_later_line_answered_without_context(self):
