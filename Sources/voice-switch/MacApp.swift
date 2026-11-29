@@ -958,9 +958,10 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     }
     log("dictation: \(result.count) chars in \(Int(Date().timeIntervalSince(submitted) * 1000)) ms audio=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(samples.count) / rate))s \(sidField(sessionID))")
     guard stillCurrent() else { return .delivered }
-    let delivery: JournalDelivery? = stickySession?.journalDelivery ?? (controlled ? .history : action != nil ? .action : dictationMayRouteToPane(result) ? nil : .paste)
-    DictationJournal.note(sessionID, delivery: delivery)
-    guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }
+    if stickySession != nil || controlled || action != nil {
+        DictationJournal.note(sessionID, delivery: stickySession?.journalDelivery ?? (controlled ? .history : .action))
+        guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }
+    }
     if let stickySession {
         await deliverSticky(stickySession, text: result)
         return .delivered
@@ -970,7 +971,8 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)
         return .delivered
     }
-    let route = await routeDictation(result)
+    guard let route = await deliverWakeDictation(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration,
+                                                 policy: transcriptPolicy) else { return .delivered }
     // Wake-word audio runs in the active mode or pasteMode, both auto-paste, so superwhisper has already pasted unless the pane took it.
     if decideDictationDelivery(modeRequested: false, route: route.disposition) == .superwhisper {
         log("dictation delivered: superwhisper")

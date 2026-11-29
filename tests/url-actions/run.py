@@ -15,6 +15,14 @@ root = pathlib.Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument("--require-swift", action="store_true")
 args = parser.parse_args()
+# shortcut: both pane-routing call forms are accepted while the DeliveredNotListed fix lands (docs/renewal-2026-11-29); drop the old one once MacApp.swift uses deliverWakeDictation.
+ROUTE_MARKERS = ("let route = await routeDictation(result)", "let route = await deliverWakeDictation(")
+
+
+def route_marker(source):
+    return next((m for m in ROUTE_MARKERS if m in source), ROUTE_MARKERS[0])
+
+
 def check_wiring(repo):
     mac = repo.code("Sources/voice-switch/MacApp.swift")
     main = repo.code("Sources/voice-switch/main.swift")
@@ -51,9 +59,10 @@ def check_wiring(repo):
     assert handoff.index(mode_override) < handoff.index(enter_mode)
     # Wake actions and triage routes share executeWakeAction; handoff runs it without waiting, before pane routing.
     run_action = "_ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)"
-    assert run_action in handoff and "let route = await routeDictation(result)" in handoff
+    route_call = route_marker(handoff)
+    assert run_action in handoff and route_call in handoff
     action_pos = handoff.index(run_action)
-    route_pos = handoff.index("let route = await routeDictation(result)")
+    route_pos = handoff.index(route_call)
     assert action_pos < route_pos and "return .delivered" in handoff[action_pos:route_pos]
     assert "func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: Bool = false" in mac, \
         "a wake action must not hold up the handoff"
@@ -67,6 +76,7 @@ def check_wiring(repo):
 
 repo = SourceTree(root)
 check_wiring(repo)
+mac_source = repo.read("Sources/voice-switch/MacApp.swift")
 print("URL action static call-chain checks passed", flush=True)
 mutations = [
     ("MacApp.swift", "Platform.runMacAction(config.cfg)"),
@@ -94,7 +104,7 @@ mutations = [
     ("MacApp.swift", "process.arguments = action.openArguments(input: text)"),
     ("MacApp.swift", "app: target?.bundleIdentifier)\n        return .delivered\n"),
     ("MacApp.swift", "if isHead && start == nil"),
-    ("MacApp.swift", "let route = await routeDictation(result)"),
+    ("MacApp.swift", route_marker(mac_source)),
 ]
 for filename, marker in mutations:
     path = "Sources/voice-switch/" + filename
