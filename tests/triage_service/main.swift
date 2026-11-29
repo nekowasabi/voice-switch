@@ -63,9 +63,9 @@ final class Run {
     let sends = Sends()
     let service: TriageService
 
-    init?(home: URL, grace: Double) {
-        let json = "{\"enabled\": true, \"graceSeconds\": \(grace), \"routes\": {\"computer_change\": "
-            + "{\"command\": \"/usr/bin/true\", \"heavy\": false, \"name\": \"stub\"}}}"
+    init?(home: URL, grace: Double, kind: String = "computer_change", command: String = "/usr/bin/true") {
+        let json = "{\"enabled\": true, \"graceSeconds\": \(grace), \"routes\": {\"\(kind)\": "
+            + "{\"command\": \"\(command)\", \"heavy\": false, \"name\": \"stub\"}}}"
         guard let settings = try? JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8)) else { return nil }
         self.home = home
         let sends = sends
@@ -120,8 +120,9 @@ URLProtocol.registerClass(StubJev.self)
 setenv("TYPESAFE_API_KEY", "k-triage-service", 1)  // requestJev is off without a key; the stub answers before any network
 var runs: [Run] = []  // a service whose row is still pending keeps its timer; holding it keeps the cases apart
 @MainActor
-func run(_ name: String, home: URL? = nil, grace: Double = 0) -> Run? {
-    guard let made = Run(home: home ?? freshHome(name), grace: grace) else {
+func run(_ name: String, home: URL? = nil, grace: Double = 0, kind: String = "computer_change",
+         command: String = "/usr/bin/true") -> Run? {
+    guard let made = Run(home: home ?? freshHome(name), grace: grace, kind: kind, command: command) else {
         fail("\(name): the triage settings did not load")
         return nil
     }
@@ -154,9 +155,10 @@ func runCases() {
     }
 
     // 2. Restore: a row left pending with its grace over sends on start, unless its stored answers miss a gate.
-    func pendingRow(_ name: String, strip: Bool, unmark: Bool = false) -> (home: URL, id: UUID)? {
-        guard let first = run(name, grace: 3600) else { return nil }
-        serve(body(nine))
+    func pendingRow(_ name: String, strip: Bool, unmark: Bool = false, answers said: [String: Double] = nine,
+                    kind: String = "computer_change") -> (home: URL, id: UUID)? {
+        guard let first = run(name, grace: 3600, kind: kind) else { return nil }
+        serve(body(said))
         let id = first.say()
         first.settle(id, waiting: [.said])  // its 3600 s grace keeps it pending
         let file = first.home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
@@ -193,6 +195,35 @@ func runCases() {
         expect("a restored pending row without the context marker", r, id, stage: .review, sends: 0)
         if r.reasons(id)?.contains("更新前の判定") != true {
             fail("a restored pending row without the context marker: reasons \(r.reasons(id) ?? []), want 更新前の判定 shown")
+        }
+    }
+    // The panel shows a review row's own reasons and the buttons sendChoices gives. A restored row that was going to
+    // 自分の作業 on its own, a kind the buttons otherwise leave to the classifier, still offers that destination, and its
+    // press sends once. The context restore and #113's restore take the same path.
+    let ownTask = nine.merging(["kind_self_task": 0.95, "kind_computer_change": 0.02]) { _, given in given }
+    for (name, strip, unmark, reason) in [("restore-self-task-unmarked", false, true, "更新前の判定"),
+                                          ("restore-self-task-gateless", true, false, "振り分けに失敗")] {
+        guard let (home, id) = pendingRow(name, strip: strip, unmark: unmark, answers: ownTask, kind: "self_task"),
+              let r = run(name, home: home, kind: "self_task") else { continue }
+        r.settle(id)
+        expect(name, r, id, stage: .review, sends: 0)
+        if r.reasons(id)?.contains(reason) != true { fail("\(name): reasons \(r.reasons(id) ?? []), want \(reason) shown") }
+        guard let proposal = r.service.review.first(where: { $0.id == id.uuidString.lowercased() }),
+              let choice = r.service.sendChoices(for: proposal).first(where: { $0.kind == .selfTask }) else {
+            fail("\(name): the row offers no 自分の作業 button, only \(r.service.review.first.map(r.service.sendChoices) ?? [])")
+            continue
+        }
+        r.service.send(proposal.id, as: choice.kind, routeIndex: choice.route)
+        r.settle(id)
+        expect("\(name): sent from its 自分の作業 button", r, id, stage: .done, sends: 1)
+    }
+    // A pending row whose route changed while the app was closed waits for the user and says why.
+    if let (home, id) = pendingRow("restore-route-changed", strip: false),
+       let r = run("restore-route-changed", home: home, command: "/usr/bin/env true") {
+        r.settle(id)
+        expect("a restored pending row whose route changed", r, id, stage: .review, sends: 0)
+        if r.reasons(id)?.contains("送り先の設定が変わりました") != true {
+            fail("a restored pending row whose route changed: reasons \(r.reasons(id) ?? []), want 送り先の設定が変わりました shown")
         }
     }
 
@@ -238,9 +269,10 @@ func runCases() {
     }
     for (name, context) in [("cache-no-context", false as Bool?), ("cache-no-flag", nil)] {
         guard let (r, id) = cachedRun(name, answers: nine, context: context) else { continue }
-        serve(body(nine))
+        // The cached answers would send; this re-asked one holds the row, so the outcome shows which answer was used.
+        serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))
         r.settle(r.say(id))
-        expect("\(name): a cached row not asked with context", r, id, stage: .done, sends: 1)
+        expect("\(name): a cached row not asked with context", r, id, stage: .review, sends: 0, reasons: failed)
         if hits != 1 { fail("\(name): a cached row not asked with context: asked Jev \(hits) times, want 1") }
     }
 
@@ -268,5 +300,5 @@ func runCases() {
 }
 MainActor.assumeIsolated { runCases() }
 
-if failures == 0 { print("PASS triage service: 11 cases over a stubbed HTTP 200 (classification, restore, cache)") }
+if failures == 0 { print("PASS triage service: 14 cases over a stubbed HTTP 200 (classification, restore, cache)") }
 exit(failures == 0 ? 0 : 1)
