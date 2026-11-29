@@ -336,13 +336,44 @@ def request_state(
     return state
 
 
+def number(value: object) -> TypeGuard[float]:
+    """Tell whether a value is a JSON number (a bool is not)."""
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def jev_nouls(raw: object) -> Answers | None:
+    """Return each Noul answer by id, or None when any answer is unreadable.
+
+    The app's strict read (parseJevAnswers): an unasked id counts too, and a
+    choice is read by its type, never as a Noul.
+    """
+    answers = json_object(raw)
+    if answers is None:
+        return None
+    nouls: Answers = {}
+    for qid, value in answers.items():
+        answer = json_object(value)
+        if answer is None:
+            return None
+        kind, noul = answer.get("type"), answer.get("noul")
+        if kind == "choice":
+            if not (isinstance(answer.get("choice"), str)
+                    and number(answer.get("confidence"))):
+                return None
+        elif (kind is None or isinstance(kind, str)) and number(noul):
+            nouls[qid] = noul
+        else:
+            return None
+    return nouls
+
+
 jev_failures: list[str] = []  # the first failure of this process, reported once
 
 
 def ask_jev(
     key: str, state: JsonObject, questions: Mapping[str, object],
 ) -> Answers | None:
-    """Ask Jev the table questions (and the gates it answers) about a state."""
+    """Ask Jev the table questions and both gates about a state."""
     body = json.dumps(
         {"state": state, "model": "jev-latest", "questions": questions},
     ).encode("utf-8")
@@ -358,11 +389,12 @@ def ask_jev(
             timeout=10,
         ) as response:
             raw = json.load(response)["answers"]
-        answers: Answers = {qid: raw[qid]["noul"] for qid in QUESTION_IDS}
-        # The gates are optional here.
-        answers.update({qid: raw[qid]["noul"] for qid in GATE_IDS if qid in raw})
-        if valid_answers(answers):
-            return answers
+        answers = jev_nouls(raw)
+        # Why: a gate read as missing counts as 0 and would hide session talk or a
+        # memo (TriageClassifier.complete).
+        if (answers is not None and valid_answers(answers)
+                and all(qid in answers for qid in GATE_IDS)):
+            return {qid: answers[qid] for qid in (*QUESTION_IDS, *GATE_IDS)}
     except (
         OSError, http.client.HTTPException, ValueError, KeyError, TypeError,
         RecursionError,
