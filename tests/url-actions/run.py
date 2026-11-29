@@ -58,7 +58,8 @@ def check_wiring(repo):
     assert mode_override in handoff and enter_mode in handoff
     assert handoff.index(mode_override) < handoff.index(enter_mode)
     # Wake actions and triage routes share executeWakeAction; handoff runs it without waiting, before pane routing.
-    run_action = "_ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)"
+    # The handoff journals what the action did (PR R1): success is action, failure is history so triage still sees it.
+    run_action = "await executeWakeAction(action, text: result, app: target?.bundleIdentifier) ? .action : .history"
     route_call = route_marker(handoff)
     assert run_action in handoff and route_call in handoff
     action_pos = handoff.index(run_action)
@@ -102,7 +103,7 @@ mutations = [
     ("MacApp.swift", "Platform.runCommand(command, stdin: text"),
     ("MacApp.swift", '"VOICE_SWITCH_APP": app'),
     ("MacApp.swift", "process.arguments = action.openArguments(input: text)"),
-    ("MacApp.swift", "app: target?.bundleIdentifier)\n        return .delivered\n"),
+    ("MacApp.swift", "app: target?.bundleIdentifier) ? .action : .history"),
     ("MacApp.swift", "if isHead && start == nil"),
     ("MacApp.swift", route_marker(mac_source)),
 ]
