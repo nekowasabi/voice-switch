@@ -88,6 +88,7 @@ sh .claude/skills/verify-triage-execution/check.sh risk          # must print on
 sh .claude/skills/verify-triage-execution/mutants.sh
 sh .claude/skills/verify-triage-execution/code-mutants.sh
 python3 tests/triage_service_cases.py                           # TriageService over a stubbed Jev (Swift build, about 20 s; CI runs it too)
+python3 tests/parity/run_parity.py --require-swift              # parity with its Swift half (after swift build -c release; about 20 s; Windows CI has no swiftc)
 bash .claude/skills/verify-journal-append/run.sh mutants
 VS_BIN=<voice-switch binary> python3 .claude/skills/verify-voice-switch-mac/triage.py
 ```

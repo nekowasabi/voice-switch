@@ -45,7 +45,7 @@ scripts/memo-import tested by tests/test_memo_import.py
 scripts/overnight_metrics.py tested by tests/test_wake_metrics.py
 scripts/pane_jev_probe.py no verification yet
 scripts/pane_route_proof.py a check itself, run by tests/check.sh
-scripts/superwhisper_mode_proof.py no verification yet
+scripts/superwhisper_mode_proof.py a check itself, run by tests/check.sh
 scripts/triage_gate_eval.py no verification yet
 scripts/triage_probe.py no verification yet
 scripts/verify_no_wake_word.sh no verification yet

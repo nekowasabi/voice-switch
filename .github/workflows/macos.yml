@@ -75,6 +75,10 @@ jobs:
       - name: Triage service cases
         run: python3 tests/triage_service_cases.py
 
+      # Breaks Config.swift and ConfigLoader in temp copies and expects the config launch check to catch each (about 20 s; R11).
+      - name: Config launch mutants
+        run: sh .claude/skills/verify-config-launch/mutants.sh
+
       # Informational only: says whether this PR could merge without the human (docs/renewal-2026-11-29/merge-conditions.md).
       # Not a required check; a "human" verdict exits 1 and continue-on-error keeps the job green.
       # Why: the base branch's judge reads the PR as data, so a PR cannot rewrite the rules that judge it.

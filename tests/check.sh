@@ -28,6 +28,11 @@ step "os boundary entries" python3 tests/boundary_os_entries.py
 step "boundary list matches the code" python3 tests/boundary_list.py
 # Why: nothing ran this proof, so it went stale for seven weeks (a18e184 dropped the paste it required).
 step "pane route proof (source anchors, fixtures)" python3 scripts/pane_route_proof.py
+# Why: nothing ran these either, and 281bab0 and cdc939d left two of them failing on main (R11).
+step "superwhisper mode proof (source anchors)" python3 scripts/superwhisper_mode_proof.py
+step "grokbot swift mirror (baseline)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py baseline
+step "grokbot swift mirror (grokbot)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py grokbot
+step "sticky anchors (model to code)" sh .claude/skills/verify-sticky-mode/anchors.sh
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
 # side-by-side steps: verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
 model "tla+ send path" sh .claude/skills/verify-triage-execution/check.sh design
@@ -40,6 +45,10 @@ model "tla+ mic fallback" sh .claude/skills/verify-mic-fallback/check.sh
 model "tla+ mic live (zeros)" sh .claude/skills/verify-mic-live/check.sh .claude/skills/verify-mic-live/MicLive.tla Design
 model "tla+ mic port (windows)" sh .claude/skills/verify-mic-port-windows/check.sh .claude/skills/verify-mic-port-windows/MicPortWindows.tla Design
 model "tla+ sticky delivery" sh .claude/skills/verify-sticky-mode/check.sh
+# Why: these prove the models above still catch a removed guard, and that finding F1 still stands (R11: nothing ran them).
+model "tla+ sticky breaks" sh .claude/skills/verify-sticky-mode/break.sh
+model "tla+ sticky finding F1" sh .claude/skills/verify-sticky-mode/finding.sh
+model "tla+ hud blip break" sh .claude/skills/verify-hud-blip/break.sh
 
 # Why: run one after another these steps took 124-134 s (2026-11-30), over the budget; each compiles its own harness
 # into its own temp dir, so from here on step starts them side by side. Each keeps its output in its own log, printed
@@ -66,6 +75,7 @@ step "swift pane triage (DeliveredNotListed)" sh tests/macos/PaneTriage/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh
+step "swift sticky step" sh tests/macos/StickyMode/run.sh
 step "url actions" make url-test
 # Why: this step runs one TLC model of its own; the models above have ended, so it is the only TLC running.
 step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
