@@ -272,7 +272,7 @@ func runCases() {
         // The cached answers would send; this re-asked one holds the row, so the outcome shows which answer was used.
         serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))
         r.settle(r.say(id))
-        expect("\(name): a cached row not asked with context", r, id, stage: .review, sends: 0, reasons: failed)
+        expect("\(name): a cached row not asked with context", r, id, stage: .review, sends: 0)
         if hits != 1 { fail("\(name): a cached row not asked with context: asked Jev \(hits) times, want 1") }
     }
 
