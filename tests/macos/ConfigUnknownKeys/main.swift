@@ -101,6 +101,54 @@ let gaps = (contract["allowed_config_field_gaps"] as? [[String: Any]] ?? [])
 var withGaps = json("config.example.json")
 for key in gaps { withGaps = setting(withGaps, key, NSNull()) }
 expect(check(data(withGaps)) == nil, "macOS-ignored keys \(gaps) pass --check (\(check(data(withGaps)) ?? ""))")
+// The loop above checks nothing while the list is empty, and macOS excludes only the windows section: a macos gap
+// would need its own exclusion in UnknownConfigKeys, so the list must stay empty until one is added there.
+expect(gaps.isEmpty, "platform_parity.json lists no config key macOS ignores (\(gaps))")
+
+// 7. The windows section is read by the Windows app, which matches names ignoring case, so every casing of it passes;
+// the same name below the root is a real typo.
+for name in ["windows", "Windows", "WINDOWS"] {
+    var other = json("config.example.json")
+    other[name] = ["actions": [["name": "x", "wakeWords": ["x"], "url": "alter://action/x"]]]
+    expect(check(data(other)) == nil, "a root \(name) section passes --check (\(check(data(other)) ?? ""))")
+}
+let nestedWindows = check(data(setting(json("config.example.json"), "dictation.windows", 1)))
+expect(nestedWindows?.contains("dictation.windows") == true, "--check names dictation.windows (\(nestedWindows ?? "passed"))")
+
+// 8. A literal key holding "." or "[n]" is not the nested setting it spells.
+for (literal, example) in [("dictation.endSilenceMs", "config.example.json"), ("macOS.actions[0].url", "config.example.macos-url.json")] {
+    var spelled = json(example)
+    expect(spelled[literal.components(separatedBy: ".")[0]] != nil, "\(example) has the section \(literal) spells")
+    spelled[literal] = 1
+    let error = check(data(spelled))
+    expect(error?.contains(literal) == true, "--check names the root key \(literal) (\(error ?? "passed"))")
+    let warned = unknownLines(launch(data(spelled)) ?? [])
+    expect(warned.count == 1 && warned[0].contains(literal), "launch warns once naming the root key \(literal) \(warned)")
+}
+
+/// The example config with raw JSON members spliced in before its own, for values JSONSerialization cannot write.
+func spliced(_ members: String) -> Data {
+    let text = String(decoding: data(json("config.example.json")), as: UTF8.self)
+    return Data(("{" + members + "," + text.dropFirst()).utf8)
+}
+
+// 9. A value JSONDecoder skips but JSONSerialization rejects (1e9999) neither hides its key nor breaks the check.
+let huge = spliced(#""unrecognized": 1e9999"#)
+let hugeLines = launch(huge)
+expect(hugeLines != nil, "a config with an unknown 1e9999 value still loads at launch")
+expect(unknownLines(hugeLines ?? []).count == 1 && unknownLines(hugeLines ?? [])[0].contains("unknown key unrecognized"),
+       "launch warns naming unrecognized \(hugeLines ?? [])")
+let hugeError = check(huge)
+expect(hugeError?.contains("unrecognized") == true, "--check names unrecognized (\(hugeError ?? "passed"))")
+let hugeWindows = spliced(#""windows": {"unused": 1e9999}"#)
+expect(check(hugeWindows) == nil, "a 1e9999 inside the windows section passes --check (\(check(hugeWindows) ?? ""))")
+let hugeWindowsLines = launch(hugeWindows)
+expect(hugeWindowsLines.map { $0.filter { $0.contains("config warning") }.isEmpty } == true,
+       "a 1e9999 inside the windows section logs no config warning \(hugeWindowsLines ?? [])")
+
+// 10. A key written twice is reported once.
+let twice = launch(spliced(#""typo": 1, "typo": 2"#)) ?? []
+expect(unknownLines(twice).count == 1, "a duplicated typo key warns once \(unknownLines(twice))")
 
 // 6. A member a type only computes (NoWakeWordConfig.enabled) is not a setting.
 let computed = check(data(setting(json("config.example.json"), "dictation.noWakeWord.enabled", true)))

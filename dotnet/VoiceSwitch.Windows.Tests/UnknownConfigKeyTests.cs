@@ -104,6 +104,78 @@ public static class UnknownConfigKeyTests
             & Report(Warnings(path).Count == 0, $"macOS-only keys {string.Join(", ", gaps)} and macOS log no warning: {string.Join(" | ", Warnings(path))}");
     }
 
+    // A literal key holding "." or "[n]" is not the setting it spells, nor a macOS-only key it collides with.
+    public static bool LiteralDottedKeysAreNamed()
+    {
+        var config = Example();
+        string[] literals = ["dictation.endSilenceMs", "dictation.triage", "microphones[123]", "macOS.actions[0].url"];
+        foreach (var literal in literals)
+        {
+            config[literal] = null;
+        }
+
+        var keys = UnknownConfigKeys.In(Write(config));
+        var ok = Report(keys.Count == literals.Length, $"{literals.Length} unknown keys: [{string.Join(", ", keys)}]");
+        foreach (var literal in literals)
+        {
+            ok &= Report(keys.Any(key => key.Contains(literal, StringComparison.Ordinal)), $"{literal} is named: [{string.Join(", ", keys)}]");
+        }
+
+        return ok;
+    }
+
+    // macOS reads its keys with their exact case, so only that spelling is excused on Windows.
+    public static bool MacOnlyKeysFollowTheMacCase()
+    {
+        var config = Example();
+        config["macos"] = new JsonObject { ["stickyTarget"] = true };
+        config["Microphones"] = null;
+        config["macOS"] = new JsonObject { ["stickyTarget"] = true };
+        var keys = UnknownConfigKeys.In(Write(config)).Order(StringComparer.Ordinal).ToArray();
+        return Report(keys is ["Microphones", "macos"], $"unknown keys are [Microphones, macos]: [{string.Join(", ", keys)}]");
+    }
+
+    // A key written twice is reported once, at launch and by --check.
+    public static bool DuplicateKeyIsReportedOnce()
+    {
+        var json = Example().ToJsonString();
+        var path = Path.Combine(Path.GetTempPath(), $"voice-switch-unknown-keys-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, "{\"typo\":1,\"typo\":2," + json[1..]);
+        var keys = UnknownConfigKeys.In(path);
+        var warnings = Warnings(path);
+        return Report(keys is ["typo"], $"unknown keys are [typo]: [{string.Join(", ", keys)}]")
+            & Report(warnings.Count == 1, $"launch warns once: {string.Join(" | ", warnings)}");
+    }
+
+    // Program.Run without --check logs the warning before it starts: --input-wav with no dictation section stops right
+    // after it, so nothing listens or launches. The tray's own call (TrayHost) needs a Windows desktop and is not run here.
+    public static bool LaunchLogsTheWarning()
+    {
+        var config = Example();
+        config.Remove("dictation");
+        config["typoKey"] = 1;
+        var configPath = Write(config);
+        var previousOut = Console.Out;
+        var previousError = Console.Error;
+        using var output = new StringWriter();
+        Console.SetOut(output);
+        Console.SetError(output);
+        int code;
+        try
+        {
+            code = VoiceSwitch.Windows.Program.Run(["--input-wav", Path.Combine(Path.GetTempPath(), "voice-switch-unknown-keys-absent.wav"), "--config", configPath]);
+        }
+        finally
+        {
+            Console.SetOut(previousOut);
+            Console.SetError(previousError);
+        }
+
+        var text = output.ToString();
+        return Report(text.Contains("config warning: unknown key typoKey", StringComparison.Ordinal),
+            $"launch logs the unknown key typoKey (exit {code}): {text}");
+    }
+
     private static List<string> Warnings(string path)
     {
         var lines = new List<string>();

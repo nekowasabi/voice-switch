@@ -44,6 +44,7 @@ step "url actions" make url-test
 step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
 step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
 step "build" make build
+step "swift --check names unknown keys (real binary)" sh tests/macos/ConfigUnknownKeys/binary.sh
 total=$(( $(date +%s) - start ))
 # Why: the budget keeps every-change runs fast; a full run before a push is allowed to take longer.
 if [ "${full}" = false ] && [ "${total}" -gt "${CHECK_BUDGET_SECONDS:-120}" ]; then
