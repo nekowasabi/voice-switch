@@ -26,8 +26,8 @@ public static class TmuxPaneRouter
         "&& { printf '%s\\n%s' \"$b\" \"$s\"; exit 0; }; done; done; exit 1";
 
     // Sent when send-keys ran and exited 0. SkippedNoBody when a pane was chosen but had no extractable body
-    // (must not fall through to paste). SendFailed when pane+body were known but send-keys failed; it carries the
-    // exact body send-keys tried so the handoff pastes that. NotRouted when nothing took the dictation.
+    // (must not fall through to paste). SendFailed when pane+body were known but send-keys failed (Superwhisper's
+    // auto-paste delivers the full text; voice-switch pastes nothing). NotRouted when nothing took the dictation.
     public static Task<RouteResult> RouteAsync(string text) => RouteAsync(text, Process.Start);
 
     // start is the process seam: production passes Process.Start, tests pass a stand-in for wsl.exe.
@@ -79,7 +79,7 @@ public static class TmuxPaneRouter
         Log.Info(PaneRoute.ScanLog(panes, text));
         Log.Info(PaneRoute.LogLine(hits.Count, jevField, decision, bodySource));
         var sent = decision.Pane is { } pane && body is not null && await SendKeysAsync(start, server, pane, body);
-        return PaneRoute.Disposition(decision, sent, body);
+        return PaneRoute.Disposition(decision, sent);
     }
 
     private static async Task<TmuxServer?> FindServerAsync(Func<ProcessStartInfo, Process?> start)
@@ -281,8 +281,8 @@ public static class TmuxPaneRouter
                 }
 
                 // shortcut: killing the client does not cancel keys a stopped tmux server already queued, so a timed-out
-                // send-keys may still arrive while the handoff pastes the body too (Mac does the same; a duplicated line is
-                // visible, a lost dictation is not), upgrade to checking the pane before pasting if duplicates show up.
+                // send-keys may still arrive after the route already reads as SendFailed (Mac does the same; a duplicated line
+                // is visible, a lost dictation is not), upgrade to checking the pane if duplicates show up.
                 var outcome = label == "send-keys" ? "the text may still arrive" : "nothing sent";
                 Log.Info($"tmux: {label} timed out after {TmuxTimeout.TotalSeconds:0} s; {outcome}");
                 return new TmuxCall.TimedOut();

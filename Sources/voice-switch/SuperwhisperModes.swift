@@ -5,24 +5,22 @@ import CoreFoundation
 
 /// How the pane router disposed of a dictation. Same semantics as Windows `RouteDisposition`.
 /// SkippedNoBody: pane chosen but no extractable body — must not paste the full text.
-/// SendFailed: pane+body known but send-keys failed — paste `RouteResult.body` only when mode is set.
-public enum RouteDisposition: Equatable {
+/// SendFailed: pane+body known but send-keys failed; Superwhisper's auto-paste delivers the full text, voice-switch pastes nothing.
+public enum RouteDisposition: Equatable, Sendable {
     case sent
     case skippedNoBody
     case sendFailed
     case notRouted
 }
 
-/// What the router did, plus for SendFailed the exact body send-keys tried (Windows `RouteResult`).
-/// The handoff pastes that body instead of re-extracting: an unquoted (body Jev) body would otherwise be lost.
-public struct RouteResult: Equatable {
+/// What the router did (Windows `RouteResult`).
+public struct RouteResult: Equatable, Sendable {
     public let disposition: RouteDisposition
-    let body: String?
 
-    static let sent = RouteResult(disposition: .sent, body: nil)
-    static let skippedNoBody = RouteResult(disposition: .skippedNoBody, body: nil)
-    static let notRouted = RouteResult(disposition: .notRouted, body: nil)
-    static func sendFailed(_ body: String?) -> RouteResult { RouteResult(disposition: .sendFailed, body: body) }
+    static let sent = RouteResult(disposition: .sent)
+    static let skippedNoBody = RouteResult(disposition: .skippedNoBody)
+    static let notRouted = RouteResult(disposition: .notRouted)
+    static let sendFailed = RouteResult(disposition: .sendFailed)
 }
 
 public enum DictationDelivery: Equatable {
@@ -51,7 +49,7 @@ public func activeSuperwhisperMode(_ preferencesJson: String?) -> String? {
 
 /// With a no-auto-paste mode in use, a dictation no pane took would otherwise land nowhere.
 /// SkippedNoBody must not Paste (that would be a full-text fallback after extract failure).
-/// SendFailed pastes via `.paste`; handoff uses `RouteResult.body` (the body send-keys tried), not the full text.
+/// SendFailed decides `.paste` only when a mode was requested; no handoff pastes on `.paste` (a18e184, 223e91a).
 public func decideDictationDelivery(modeRequested: Bool, route: RouteDisposition) -> DictationDelivery {
     switch route {
     case .sent, .skippedNoBody:

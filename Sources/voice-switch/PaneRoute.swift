@@ -490,11 +490,11 @@ func requireSendBody(pane: String?, reason: String, body: String?) -> (pane: Str
     return (pane, reason, false)
 }
 
-/// SendFailed carries the same body send-keys tried so the handoff pastes it (quoted or body Jev), never a re-extract.
-func routeDisposition(pane: String?, suppressFallback: Bool, sent: Bool, body: String? = nil) -> RouteResult {
+/// SendFailed: a pane and body were known but send-keys failed; Superwhisper's auto-paste delivers the full text.
+func routeDisposition(pane: String?, suppressFallback: Bool, sent: Bool) -> RouteResult {
     if sent { return .sent }
     if suppressFallback { return .skippedNoBody }
-    if pane != nil { return .sendFailed(body) }
+    if pane != nil { return .sendFailed }
     return .notRouted
 }
 
@@ -580,7 +580,7 @@ func scanLog(_ panes: [PaneLabel], matchKey: String) -> String {
 }
 
 /// One log line per dictation, e.g. `tmux: hits=2 jev=%2@0.87 -> send %2 (jev narrowed)`.
-/// Returns the same RouteResult Windows `TmuxPaneRouter.RouteAsync` does (disposition for Decide, body for SendFailed paste).
+/// Returns the same RouteResult Windows `TmuxPaneRouter.RouteAsync` does (the disposition for Decide).
 /// False when no tmux pane matches locally. Then routeDictation never sends to a pane (decideRoute case 0), so the
 /// journal can record superwhisper's paste before DictationHistory.add. True leaves the route to routeDictation.
 public func dictationMayRouteToPane(_ text: String) -> Bool {
@@ -643,7 +643,7 @@ public func routeDictation(_ text: String) async -> RouteResult {
     if let id = required.pane, let body {
         log("\(prefix) -> send \(id) (\(required.reason))")
         let sent = sendKeysToPane(id, body)
-        return routeDisposition(pane: id, suppressFallback: false, sent: sent, body: body)
+        return routeDisposition(pane: id, suppressFallback: false, sent: sent)
     }
     log("\(prefix) -> skip (\(required.reason))")
     return routeDisposition(pane: required.pane, suppressFallback: required.suppressFallback, sent: false)
