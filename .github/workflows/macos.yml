@@ -63,6 +63,11 @@ jobs:
       - name: Lint ratchet (Swift, Python, shell)
         run: sh tests/lint/ratchet.sh
 
+      # The merge gate's cases build two dozen scratch git repos (about 20 s), past the 120 s every-change
+      # budget of tests/check.sh, and only CI uses the gate, so they run here instead of in unittest discover.
+      - name: Merge gate cases
+        run: python3 -m unittest tests/merge_gate_cases.py
+
       # Informational only: says whether this PR could merge without the human (docs/renewal-2026-11-29/merge-conditions.md).
       # Not a required check; a "human" verdict exits 1 and continue-on-error keeps the job green.
       # Why: the base branch's judge reads the PR as data, so a PR cannot rewrite the rules that judge it.
