@@ -62,3 +62,16 @@ jobs:
       # Fails on a diagnostic missing from tests/lint/*-baseline.txt and on a baseline line that no longer occurs.
       - name: Lint ratchet (Swift, Python, shell)
         run: sh tests/lint/ratchet.sh
+
+      # Why: the baseline must come from the runner's pinned tool versions, not a developer's newer Swift.
+      # On failure this regenerates it here for review; commit it only after reading the diff.
+      - name: Regenerate the lint baseline for review
+        if: failure()
+        run: sh tests/lint/ratchet.sh --update
+
+      - name: Upload the regenerated baseline
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-baseline
+          path: tests/lint/*-baseline.txt
