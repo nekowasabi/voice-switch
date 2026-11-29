@@ -781,10 +781,8 @@ static bool PaneRouteSkipsWhenSendBodyMissing()
         && without.SuppressFallback
         && !withBody.SuppressFallback
         && PaneRoute.Disposition(without, sent: false) == RouteResult.SkippedNoBody
-        && PaneRoute.Disposition(withBody, sent: true, "ハローワールド") == RouteResult.Sent
-        && PaneRoute.Disposition(withBody, sent: false, "ハローワールド") == RouteResult.SendFailed("ハローワールド")
-        && PaneRoute.Disposition(withBody, sent: false, "ハローワールド").Disposition == RouteDisposition.SendFailed
-        && PaneRoute.Disposition(withBody, sent: false, "ハローワールド").Body == "ハローワールド"
+        && PaneRoute.Disposition(withBody, sent: true) == RouteResult.Sent
+        && PaneRoute.Disposition(withBody, sent: false).Disposition == RouteDisposition.SendFailed
         && PaneRoute.Disposition(alreadySkipped, sent: false) == RouteResult.NotRouted
         && PaneRoute.LogLine(1, "off", without, "no candidates") == "tmux: hits=1 jev=off body=no candidates -> skip (no send body for %2; not sending)";
 }
