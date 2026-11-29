@@ -76,6 +76,37 @@ let staleRoute = await deliver(stale, "codexに「古い依頼」と送って", 
 expect(staleRoute == nil && sentKeys() == before && journalDelivery(stale) == "missing", "stale generation is not sent",
        "route=\(String(describing: staleRoute?.disposition)) sent-changed=\(sentKeys() != before) journal=\(journalDelivery(stale))")
 
+// Sticky paste, wake action, local-transcription paste (MacApp.swift) go through deliverThenJournal: the journal gets what the
+// attempt says happened. An attempt that delivered nothing answers .history (StickySession.journalDelivery with no paste),
+// so the utterance stays a row triage sees instead of a row marked delivered.
+@MainActor func attemptSticky(_ id: UUID, _ text: String, generation: Int? = nil, answer: JournalDelivery) async -> (JournalDelivery?, Bool) {
+    var ran = false
+    let recorded = await deliverThenJournal(id: id, text: text, origin: wake, expectedGeneration: generation ?? history.generation,
+                                            policy: .disabled, history: history) { ran = true; return answer }
+    return (recorded, ran)
+}
+
+let stickyFailed = UUID()
+let (stickyFailedDelivery, _) = await attemptSticky(stickyFailed, "請求書を確認するよう依頼して", answer: .history)
+expect(stickyFailedDelivery == .history && triaged.contains(stickyFailed) && journalDelivery(stickyFailed) == "history",
+       "failed sticky paste is listed", "triage=\(triaged.contains(stickyFailed)) journal=\(journalDelivery(stickyFailed))")
+
+let stickyPasted = UUID()
+_ = await attemptSticky(stickyPasted, "明日の会議の資料をまとめて", answer: .sticky)
+expect(!triaged.contains(stickyPasted) && journalDelivery(stickyPasted) == "sticky", "sticky paste is not listed",
+       "triage=\(triaged.contains(stickyPasted)) journal=\(journalDelivery(stickyPasted))")
+
+let stickyPaned = UUID()
+_ = await attemptSticky(stickyPaned, "ビルドを走らせて", answer: .pane)
+expect(!triaged.contains(stickyPaned) && journalDelivery(stickyPaned) == "pane", "sticky pane paste is not listed",
+       "triage=\(triaged.contains(stickyPaned)) journal=\(journalDelivery(stickyPaned))")
+
+// History cleared while Superwhisper ran: nothing is pasted and nothing is journaled.
+let stickyStale = UUID()
+let (stickyStaleDelivery, staleRan) = await attemptSticky(stickyStale, "古い口述", generation: history.generation + 1, answer: .sticky)
+expect(stickyStaleDelivery == nil && !staleRan && journalDelivery(stickyStale) == "missing", "stale sticky is not attempted",
+       "attempted=\(staleRan) journal=\(journalDelivery(stickyStale))")
+
 if failures > 0 {
     print("FAIL DeliveredNotListed: \(failures) check(s) failed")
     exit(1)
