@@ -28,6 +28,11 @@ step "os boundary entries" python3 tests/boundary_os_entries.py
 step "boundary list matches the code" python3 tests/boundary_list.py
 # Why: nothing ran this proof, so it went stale for seven weeks (a18e184 dropped the paste it required).
 step "pane route proof (source anchors, fixtures)" python3 scripts/pane_route_proof.py
+# Why: nothing ran these either, and 281bab0 and cdc939d left two of them failing on main (R11).
+step "superwhisper mode proof (source anchors)" python3 scripts/superwhisper_mode_proof.py
+step "grokbot swift mirror (baseline)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py baseline
+step "grokbot swift mirror (grokbot)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py grokbot
+step "sticky anchors (model to code)" sh .claude/skills/verify-sticky-mode/anchors.sh
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
 # side-by-side steps: verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
 model "tla+ send path" sh .claude/skills/verify-triage-execution/check.sh design
@@ -66,6 +71,7 @@ step "swift pane triage (DeliveredNotListed)" sh tests/macos/PaneTriage/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh
+step "swift sticky step" sh tests/macos/StickyMode/run.sh
 step "url actions" make url-test
 # Why: this step runs one TLC model of its own; the models above have ended, so it is the only TLC running.
 step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
