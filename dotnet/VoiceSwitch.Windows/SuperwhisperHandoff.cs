@@ -491,7 +491,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
     // dictation. Fall back to the folder's 8.3 short name, then to a folder under ProgramData that only this user can open.
     public static HandoffRoot DecideRoot(string preferred, Func<string, string?> shortPath, string shared)
     {
-        if (IsIntakeSafe(Path.GetFullPath(preferred)))
+        if (IsIntakeSafe(IntakePath(preferred)))
         {
             return new PreferredRoot(preferred);
         }
@@ -500,8 +500,9 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         {
             // A short name exists only for a folder that exists, and only where the volume generates 8.3 names.
             Directory.CreateDirectory(preferred);
-            // Judge the alias as given: on Windows Path.GetFullPath expands an existing 8.3 name back to the long name.
-            if (shortPath(preferred) is { } shortened && IsIntakeSafe(shortened))
+            // A relative answer (only a test resolver gives one) is judged as given.
+            if (shortPath(preferred) is { } shortened
+                && IsIntakeSafe(Path.IsPathFullyQualified(shortened) ? IntakePath(shortened) : shortened))
             {
                 return new ShortNameRoot(shortened);
             }
@@ -719,9 +720,31 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
 
     private static string? BuildFileIntakeArgument(string wavPath)
     {
-        // A fully qualified root may be an 8.3 alias, which Path.GetFullPath would expand back to the long name on Windows.
-        var fullPath = Path.IsPathFullyQualified(wavPath) ? wavPath : Path.GetFullPath(wavPath);
+        var fullPath = IntakePath(wavPath);
         return IsIntakeSafe(fullPath) ? "superwhisper://file//" + fullPath : null;
+    }
+
+    // The path Superwhisper reads, used by both the root decision and the submit. Folds "." and ".." and mixed separators
+    // by text: Path.GetFullPath would also expand an 8.3 alias back to the long name on Windows.
+    private static string IntakePath(string path)
+    {
+        if (!Path.IsPathFullyQualified(path)) return Path.GetFullPath(path);
+        var root = Path.GetPathRoot(path)!;
+        var segments = new List<string>();
+        foreach (var segment in path[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (segment == "..")
+            {
+                if (segments.Count > 0) segments.RemoveAt(segments.Count - 1);
+            }
+            else if (segment != ".")
+            {
+                segments.Add(segment);
+            }
+        }
+
+        return root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar)
+            + Path.DirectorySeparatorChar + string.Join(Path.DirectorySeparatorChar, segments);
     }
 
     private static bool IsIntakeSafe(string fullPath) =>
