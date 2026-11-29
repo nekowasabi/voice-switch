@@ -16,6 +16,7 @@ no network and score the answers kept with the labels; C10 label writes one line
 
 JOURNAL_TRIAGE points the test at another copy of the script (run.sh mutants uses it).
 """
+import ast
 import contextlib
 import hashlib
 import importlib.util
@@ -520,6 +521,22 @@ class CacheContext(unittest.TestCase):
         self.seed(1)
         self.assertEqual(self.asked(), 1, "C4 reused context 1, which the app cannot decode as a Bool")
 
+    def test_a_duplicate_context_key_is_read_as_the_app_reads_it(self):
+        line = self.seed(True)[:-1] + ', "context": false}'
+        (self.world.cache / "private" / f"{DAY}.jsonl").write_text(line + "\n", encoding="utf-8")
+        self.assertEqual(self.asked("--no-context"), 1, "C4 reused the line JSONDecoder reads as context:true")
+        self.assertIn(line, self.world.cached(), "C5 a --no-context run deleted the app's context:true line")
+
+    def test_a_line_without_a_bool_context_goes_when_its_id_is_asked_again(self):
+        for context, args in itertools.product((None, 1, "true", "missing"), ([], ["--no-context"])):
+            where = f"context={context} args={args}"
+            seeded = self.seed(context)
+            if context == "missing":  # an app line written before the field
+                seeded = seeded.replace(', "context": "missing"', "")
+                (self.world.cache / "private" / f"{DAY}.jsonl").write_text(seeded + "\n", encoding="utf-8")
+            self.assertEqual(self.asked(*args), 1, "C4 reused a line the app cannot decode " + where)
+            self.assertNotIn(seeded, self.world.cached(), "C5 kept a line nobody can reuse " + where)
+
     def test_question_keys_the_app_does_not_decode_keep_the_wording(self):
         self.seed(True)
         stored = json.loads(triage.QUESTIONS_PATH.read_text(encoding="utf-8"))
@@ -543,6 +560,14 @@ class CacheContext(unittest.TestCase):
                 code, _, net = run(self.world, ["list", DAY, "--root", str(self.world.root)], reply=answers())
             self.assertEqual((code, len(net.requests)), (2, 0), f"C4 {name} question: exit and requests")
             self.assertEqual(self.world.snapshot(), before, f"C5 {name} question wrote")
+
+
+
+class PythonVersion(unittest.TestCase):
+    """README runs the CLI with plain python3, so it must still parse on Python 3.11."""
+
+    def test_the_script_parses_as_python_3_11(self):
+        ast.parse(SCRIPT.read_text(encoding="utf-8"), filename=str(SCRIPT), feature_version=(3, 11))
 
 
 def label_world(tmp, specs):
