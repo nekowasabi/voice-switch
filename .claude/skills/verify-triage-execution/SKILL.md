@@ -83,6 +83,7 @@ sh tests/check.sh
 Before a PR only (minutes; they prove the checks still bite and drive the real binary):
 
 ```sh
+sh .claude/skills/verify-triage-execution/check.sh design        # must pass; moved out of tests/check.sh on 2026-11-29 (the slowest step, over the 120 s budget)
 sh .claude/skills/verify-triage-execution/check.sh risk          # must print only FAIL StrictNoWrongExecution
 sh .claude/skills/verify-triage-execution/mutants.sh
 sh .claude/skills/verify-triage-execution/code-mutants.sh

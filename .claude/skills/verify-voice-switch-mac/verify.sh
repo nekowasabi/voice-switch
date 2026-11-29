@@ -15,6 +15,12 @@ die() { echo "error: $*" >&2; exit 1; }
 cmd_build() {
   mkdir -p "$ROOT"
   # A separate build path: `make` would also install and relaunch the user's VoiceSwitch.app.
+  # Why: github.com/microsoft/onnxruntime-swift-package-manager answers "Repository not found" (2026-11-29), so a
+  # fresh build path cannot fetch it. Seed SwiftPM's caches from the repo's own .build when this path has none.
+  if [ ! -d "$BUILD/checkouts" ] && [ -d "$REPO/.build/checkouts" ]; then
+    mkdir -p "$BUILD"
+    cp -R "$REPO/.build/repositories" "$REPO/.build/checkouts" "$REPO/.build/artifacts" "$REPO/.build/workspace-state.json" "$BUILD/" 2>/dev/null || true
+  fi
   swift build -c release --package-path "$REPO" --build-path "$BUILD" > "$ROOT/build.log" 2>&1 || { tail -n 20 "$ROOT/build.log"; exit 1; }
   git -C "$REPO" rev-parse --short HEAD > "$BUILD/built-from.txt"
   git -C "$REPO" status --porcelain | wc -l | tr -d ' ' > "$BUILD/built-dirty.txt"
@@ -220,6 +226,54 @@ cmd_latency_log() {
     }' "$log"
 }
 
+# config-reject: a config the code rejects at launch (the safe config minus wakeWords) must stop --check with "fatal:" and
+# exit 1. The menu app hits the same ConfigFile(path:) call and shows the 設定ファイルを読めません alert instead.
+cmd_config_reject() {
+  [ -x "$BIN" ] || die "no binary; run build"
+  out=$EVID/${VS_RUN_ID:-config-reject-$(date +%Y%m%d-%H%M%S)}/config-reject
+  mkdir -p "$out"
+  grep -v '"wakeWords"' "$SKILL/config.safe.json" > "$out/config.json"
+  VOICE_SWITCH_CONFIG=$out/config.json "$BIN" --check > "$out/stdout.txt" 2> "$out/stderr.txt" &
+  pid=$!
+  # A rejected config stops at once; 30 s means the code accepted it and went on to the recognizer.
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then kill "$pid"; echo timeout > "$out/exitcode.txt"; else wait "$pid" && echo 0 > "$out/exitcode.txt" || echo $? > "$out/exitcode.txt"; fi
+  grep -h 'fatal:' "$out/stdout.txt" "$out/stderr.txt" || true
+  echo "exit=$(cat "$out/exitcode.txt") evidence=$out"
+  if [ "$(cat "$out/exitcode.txt")" = 1 ] && grep -qh 'fatal:' "$out/stdout.txt" "$out/stderr.txt"; then echo "ok   rejected config stops --check with fatal: and exit 1"; else echo "FAIL expected fatal: and exit 1"; return 1; fi
+}
+
+# config-reload: a --simulate run whose config file is overwritten with broken JSON after the first wake word. The second
+# utterance (9 s later) makes reloadIfChanged log "config reload failed, keeping previous" and must still wake on the old word.
+cmd_config_reload() {
+  [ -x "$BIN" ] || die "no binary; run build"
+  out=$EVID/${VS_RUN_ID:-config-reload-$(date +%Y%m%d-%H%M%S)}/config-reload
+  mkdir -p "$out" "$FIX"
+  say -v Kyoko -o "$FIX/config-reload.aiff" "音声入力 [[slnc 9000]] 音声入力"
+  cp "$FIX/config-reload.aiff" "$out/input.aiff"
+  sed "s#__EVIDENCE__#$out#g" "$SKILL/config.safe.json" > "$out/config.json"
+  cp "$out/config.json" "$out/config.good.json"
+  SIMULATE_REALTIME=1 VOICE_SWITCH_CONFIG=$out/config.json "$BIN" --simulate "$out/input.aiff" > "$out/stdout.txt" 2> "$out/stderr.txt" &
+  pid=$!
+  echo "$pid" > "$out/pid.txt"
+  # Break the file only after the first wake ran its command, so the first utterance cannot see the break.
+  i=0
+  while [ ! -f "$out/wake.marker" ] && kill -0 "$pid" 2>/dev/null && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
+  [ -f "$out/wake.marker" ] || { kill "$pid" 2>/dev/null || true; echo killed > "$out/exitcode.txt"; die "the first wake never ran its command"; }
+  rm -f "$out/wake.marker"
+  printf '{ "wakeWords": [' > "$out/config.json"
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ $i -lt 90 ]; do sleep 1; i=$((i + 1)); done
+  if kill -0 "$pid" 2>/dev/null; then kill "$pid"; echo timeout > "$out/exitcode.txt"; else wait "$pid" && echo 0 > "$out/exitcode.txt" || echo $? > "$out/exitcode.txt"; fi
+  grep -E 'heard|config reload|fatal' "$out/stdout.txt" || true
+  rc=0
+  grep -q 'config reload failed, keeping previous' "$out/stdout.txt" && echo "ok   log has config reload failed, keeping previous" || { echo "FAIL no reload-failed line"; rc=1; }
+  [ -f "$out/wake.marker" ] && echo "ok   wake.marker re-created after the break: the old wake word still works" || { echo "FAIL the old wake word stopped working"; rc=1; }
+  echo "exit=$(cat "$out/exitcode.txt") evidence=$out"
+  return $rc
+}
+
 cmd_cleanup() {
   for p in "$EVID"/*/*/pid.txt; do
     [ -f "$p" ] || continue
@@ -234,7 +288,7 @@ cmd_cleanup() {
   echo "removed $BUILD; kept $EVID and $FIX"
 }
 
-[ $# -ge 1 ] || die "usage: verify.sh build|doctor|say|run|hud|latency sim|log|cleanup"
+[ $# -ge 1 ] || die "usage: verify.sh build|doctor|say|run|hud|latency sim|log|config-reject|config-reload|cleanup"
 c=$1; shift
 case $c in
   build) cmd_build ;;
@@ -243,6 +297,8 @@ case $c in
     [ $# -ge 1 ] || die "usage: latency sim [word] | latency log [file]"
     sub=$1; shift
     case $sub in sim) cmd_latency_sim "$@" ;; log) cmd_latency_log "$@" ;; *) die "unknown latency $sub" ;; esac ;;
+  config-reject) cmd_config_reject ;;
+  config-reload) cmd_config_reload ;;
   doctor) cmd_doctor ;;
   say) cmd_say "$@" ;;
   run) cmd_run "$@" ;;

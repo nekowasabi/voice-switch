@@ -1,0 +1,79 @@
+---
+name: verify-config-launch
+description: 前のコミットで起動できた設定ファイルが、今のコードでも起動できるかを、同じ入力を前のコミットと今のコードに読ませて比べる検査。Config.swift の decoder や検証（ConfigFile.init / load / reloadIfChanged、TriageSettings、NoWakeWordConfig.valid）、config.example*.json、Platform.defaultConfigPath、AppDelegate の起動処理（設定を読めない時のアラート）を変えるとき、必須キーを足すとき、範囲の検査を厳しくするとき、および「設定ファイルを読めません」が出るようになったと言われたときに使う。Windows の ConfigLoader.Validate と利用者の実際の設定ファイルは見ない。
+---
+
+# 設定ファイルの起動互換を確かめる
+
+守る性質は「前のコミットで起動できた設定ファイルは、今のコードでも起動できる」。破れると、何も変えていない利用者の起動時に「設定ファイルを読めません」のアラートが出て、待ち受けが始まらない（`MacApp.swift` の `ConfigFile(path:)` を呼ぶ起動処理。CLI の `--check` などは `fatal:` を出して終了コード 1 で止まる）。
+
+## いつ触れるか
+
+- `Sources/voice-switch/Config.swift` の `init(from:)`、`decodeIfPresent` と `decode` の切り替え、必須の型、範囲の検査、`ConfigFile.load`。
+- `WakeSafety.swift` の `NoWakeWordConfig.valid` のように、設定の値を読み込み時に検査する所。
+- `config.example*.json` の追加・編集・削除。
+- `Platform.defaultConfigPath`（`VOICE_SWITCH_CONFIG`）と、`AppDelegate` が設定を読む起動処理。
+
+## 実行は 2 段
+
+1. 変更のたび（`tests/check.sh` に入っている。6 秒ほど）。
+
+   ```sh
+   sh .claude/skills/verify-config-launch/check.sh [base-commit]
+   ```
+
+   基準は引数、無ければ `main` との merge-base。それが HEAD と同じで `Sources/` に未コミットの変更が無いときは、自分自身との比較で空振りしないよう HEAD~1 を使う。使った基準は先頭に表示する。
+2. PR の前。下の確認項目 1 と、検査が本当に壊れを拾うかの確認を行う。
+
+   ```sh
+   sh .claude/skills/verify-config-launch/mutants.sh
+   ```
+
+   作業ツリーの `Sources` を一時フォルダへ写し、そこの `Config.swift` などをわざと壊して「今」側にし、壊していない作業ツリーを基準にして同じ入力を読ませる。どの壊し版も FAIL を 1 つ以上出せば PASS。1 つでも見逃したら、検査（入力か比較）が弱くなっている。
+
+## 確認項目
+
+順に行う。項目 1 を先に置くのは、症状が実機で見えるものだから。モデルが通っても項目 1 の代わりにはならない。
+
+1. **実機の症状を見る。** `make build` のあと、読めない設定を指して `--check` を動かす。`--check` は `ConfigFile` の読み込みを最初に行い、失敗すると音声の処理に入る前に止まるので、読めない側はこれで確かめられる。
+
+   ```sh
+   make build
+   d=$(mktemp -d); python3 .claude/skills/verify-config-launch/make_inputs.py "$d"
+   VOICE_SWITCH_CONFIG="$d/config.example.json-minus-wakeWords.json" .build/release/voice-switch --check
+   ```
+
+   期待: `fatal: DecodingError.keyNotFound` を含む行が出て、終了コードが 1。今のコードが読めないと検査が言った入力（FAIL 行に出る名前）に差し替えて、同じ症状が出ることを確かめる。読める側は、`--check` が読み込みのあとに音声認識のモデルを用意して録音を処理するため、設定の読み込みだけを見る道具にならない（未検証）。読める側の確認は `check.sh` が担う。
+2. **差分検査。** `check.sh` が 0 で終わる。基準と、`PASS every config the base accepted is still accepted` が出る。
+3. **失敗した再読み込みの挙動。** `check.sh` の中で、正しい設定を読んだあと壊れた JSON に書き換えて `reloadIfChanged` を呼び、設定が前のままで、ログに `config reload failed` が出ることを確かめる（`log()` は標準出力へ書くので、呼び出しの間だけ標準出力をファイルへ付け替えて拾う）。
+4. **モデル。** `ConfigLaunch.tla` の Design（`Gate = TRUE`）が通り、Mutant（`Gate = FALSE`）が `NoLockout` の違反で落ちる。Mutant が通ってしまったら、モデルが何も守っていない。
+
+## 検査の中身
+
+- `make_inputs.py`: ルートの `config.example*.json` それぞれについて、そのもの、オブジェクトのキーを 1 つずつ抜いたもの（入れ子も配列の中も）、各オブジェクトに未知のキーを足したものを作る。名前は変えた中身を表す（例 `config.example.json-minus-dictation.endSilenceMs`）。コメント付きで JSON として読めない例（Windows 用）は、そのもの 1 つだけを使う。
+- `harness/main.swift`: 本物の `ConfigFile(path:)` に各ファイルを読ませ、`ACCEPT` か `REJECT` を 1 行ずつ出す。`tests/core_sources.py` の `config-launch` に入力ファイルを登録してあり、基準側は `git show <base>:<path>` で同じファイル群を取り出して同じ手順で組む。基準にそのファイルが無ければ、理由を書いて止まる。
+- 判定は受理か拒否だけ。エラー文や件数は比べない。基準が受理して今が拒否した入力があれば、その名前と「この設定の利用者は起動できなくなる」を表示して終了コード 1。新しく受理されるようになった入力は構わない。
+- `ConfigLaunch.tla`: 設定の編集、再読み込み、終了、起動、新しい版の導入の並びを全部試す。`Gate` は、この検査を通った版かどうか。不変条件 `NoLockout` は「設定ファイルを自分で壊していない利用者が、起動できない状態にならない」。
+
+## 本当の壊れか、検査側の誤りか
+
+- FAIL 行に入力名が出たら、まず確認項目 1 で本物のバイナリに同じ入力を読ませる。`fatal:` が出れば本物の壊れ。出なければ、ハーネスの入力ファイルの不足（`tests/core_sources.py` の `config-launch`）を疑う。
+- `harness did not compile` や `answered for a different number of files` は、検査側の誤り（ハーネスが基準か今のどちらかの API に合わなくなった）。設定の壊れではない。
+- TLA+ の Design が落ちたら、モデルの動作か `Gate` の意味を変えていないか見る。Mutant が通ったら、モデルから「古い版だけが受理するファイル」が消えている。結果は必ず `/statechart` スキルで読む（違反は最短の並びを平易な言葉で、通過は状態の図で）。
+
+## 意図した変更のとき
+
+キーの削除や検査の厳格化を意図して行う場合でも、この検査を弱めたり、許可リストに入れたりしない。利用者（リポジトリの持ち主）が、起動できなくなる人が出ることを承知で決める。決まったら、PR の説明に「どの入力が読めなくなり、利用者は何を直すか」を書き、利用者の了承を引用する。検査はその PR では落ちたままで、マージ後に基準が進んで通る。決まっていないなら、キーは任意のまま残し、新しい検査は警告ログにとどめる。
+
+## 見ないもの
+
+- Windows の `ConfigLoader.Validate`（`dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs`）。この Mac に dotnet が無い。
+- 利用者の実際の設定ファイル。見るのはリポジトリにコミットされた `config.example*.json` と、そこから作った変種だけ。例に無いキー（たとえば `dictation.triage` 以下）の検査の厳格化は、この検査では拾えない。
+- Python 側（`scripts/`）の設定の読み方。
+- 実行中の再読み込みでの、受理した値の中身の正しさ。
+
+## 対象と同期
+
+対象（`covers.txt`）: `Config.swift` の各設定型と `ConfigFile`、`WakeSafety.swift` の `NoWakeWordConfig`、`Platform.defaultConfigPath`、`MacApp.swift` の `AppDelegate`、`main.swift` の `--check`、`config.example*.json`。
+
+Sync commit: `2cbbbba`。検査が今のコードを説明していると確かめたあとにだけ、この値を進める。

@@ -50,6 +50,8 @@ VS_RUN_ID=<name> $V run <fixture> [config.json]
 
 HUD glyphs have their own drive, `VS_RUN_ID=<name> $V hud`. It runs `voice-switch --hud-labels <evidence>/hud`, which shows every HUD glyph on the real `HUD` class and checks it, then compares the Mac and Windows glyph names. See [features/hud-labels.md](features/hud-labels.md).
 
+Config launch and reload have two drives (see [features/config-launch.md](features/config-launch.md)). `VS_RUN_ID=<name> $V config-reject` runs `--check` on a config the code rejects and must see `fatal:` and exit 1. `VS_RUN_ID=<name> $V config-reload` overwrites the config with broken JSON between two wake words of a `--simulate` run and must see `config reload failed, keeping previous` and a second `wake.marker`.
+
 Action HUD latency has its own drive. `$V latency log` reads the real app's log (read-only) and splits each action launch into HAL tail, hangover, and STT. `VS_RUN_ID=<name> $V latency sim [word]` runs the lone word through `--simulate` at several `hangoverMs` and writes `latency.tsv`. See [features/action-hud-latency.md](features/action-hud-latency.md).
 
 The `run` command prints the exit code, the evidence folder, any marker files, and the `heard` / `dictation` / `phase` / `whisper` lines (the last covers `whisper: ready` and `superwhisper mode:`). The fixture text and expected lines for each feature are in [features/README.md](features/README.md).
@@ -72,7 +74,11 @@ It runs the binary as `--simulate - --triage-fixture <fixture.json>`. The binary
 | `destinations` | `delegate` has three candidates A (default, grace 2 s), B (grace 5 s) and C, each appending to its own file. (g) 送る with candidate 1 on 確認が要るもの reaches B only and `proposals.jsonl` keeps `routeIndex` 1 and B's `name`. (h) a sure request pending for A is switched to B: a second `pending` line 3 s later, then one `sending`, B only. (f) a sure request nobody touches reaches A only (B's request 10 s earlier is no repeat for A). (i) SIGKILL right after a switch to B; the relaunch sends once, to B only. (j) a switch to C, never sent to, logs `exception 送り先の最初の5件` and sends nothing |
 | `disabled` | `triage.enabled: false` logs no `triage` line and writes no `proposals.jsonl` |
 
-The last line compares the user's real `proposals.jsonl`, triage cache, changelogmemo and memo inbox before and after, and looks for the test texts in today's real journals. Evidence is under `$VS_VERIFY_ROOT/evidence/triage-<time>/<scenario>/` (`runN-stdout.txt`, `home/`, `starts.txt`, `sent.txt`). It takes about 8 min (`destinations` alone about 3 min). The window itself is out of reach here; `verify-triage-execution` check item 1 lists the steps on the real app.
+The last line compares the user's real `proposals.jsonl`, triage cache, changelogmemo and memo inbox before and after, and looks for the test texts in today's real journals. Evidence is under `$VS_VERIFY_ROOT/evidence/triage-<time>/<scenario>/` (`runN-stdout.txt`, `home/`, `starts.txt`, `sent.txt`). It takes about 8 min (`destinations` alone about 3 min). The window itself is out of reach here (including the kind and destination buttons and their number keys, 178abcf); `verify-triage-execution` check item 1 lists the steps on the real app.
+
+## Formal checks and the state machine
+
+[features/README.md](features/README.md) has a "Formal check" column that names, for each feature, the `verify-*` skill that model-checks or exhaustively checks its ordering or inputs. Run that skill for the order of events and this skill for what the built binary does. `boundary/` holds a state machine of one utterance crossing config, Superwhisper, the journal, the tmux pane, triage and send; read its results with the `/statechart` skill. Its rule `DeliveredNotListed` is proposed and breaks today. [features/pane-triage.md](features/pane-triage.md) is the runtime journey for it, expected to fail, and says what blocks driving it here.
 
 ## Evidence
 

@@ -14,6 +14,7 @@ JOURNAL = ("SecretLog", "Config", "Platform", "DictationJournal", "WakeSafety", 
 SEGMENTER = (*JOURNAL, "Segmenter", "SuperwhisperModes", "PaneRoute")
 TRIAGE = ("TriageClassifier", "TriageExecution")
 HARNESSES = {
+    "config-launch": JOURNAL,
     "journal": JOURNAL,
     "listening-policy": ("ListeningPolicy",),
     "mac-dictation-session": (*SEGMENTER, "MacDictationSession"),
