@@ -27,8 +27,9 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
     private readonly string preferencesPath;
     private readonly string modesDir;
     private readonly Func<WakeAction, string, CancellationToken, Task> post;
+    private readonly string? sharedRoot;
     private static readonly SemaphoreSlim ModeOwner = new(1, 1);
-    private string JournalPath => Path.Combine(root, "mode-restore.json");
+    private static string JournalPath(string dir) => Path.Combine(dir, "mode-restore.json");
 
     public RegisteredSuperwhisperHandoff(
         string root,
@@ -41,9 +42,12 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         string? superwhisperMode = null,
         string? preferencesPath = null,
         string? modesDir = null,
-        Func<WakeAction, string, CancellationToken, Task>? post = null)
+        Func<WakeAction, string, CancellationToken, Task>? post = null,
+        string? sharedRoot = null)
     {
         this.root = root;
+        // Earlier versions put a non-ASCII profile's root there, and a crash may have left its mode recovery behind.
+        this.sharedRoot = string.Equals(sharedRoot, root, StringComparison.OrdinalIgnoreCase) ? null : sharedRoot;
         this.post = post ?? PostAction.SendAsync;
         this.recordingsDir = recordingsDir;
         this.startProcess = startProcess ?? Process.Start;
@@ -88,15 +92,15 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
                 $"Superwhisper file intake needs an ASCII path without spaces; nothing was written or sent: {Path.GetFullPath(wavPath)}");
         }
 
-        if (!TryOwnMode(out var ownership))
+        if (!TryOwnMode(root, out var ownership))
             return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "mode ownership unavailable; local history required");
         using var heldOwnership = ownership;
-        if (File.Exists(JournalPath) && !await AwaitRunsSettledAsync())
+        if (File.Exists(JournalPath(root)) && !await AwaitRunsSettledAsync())
         {
             Log.Info($"superwhisper mode: an earlier run is still in flight; recording goes to local history sid={audio.SessionId}");
             return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "an earlier run is still in flight; local history required");
         }
-        if (!await RecoverOwnedAsync(audio.Target))
+        if (!await RecoverOwnedAsync(root, audio.Target) || !await RecoverFromAsync(sharedRoot, audio.Target))
             return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "mode recovery is unresolved");
         var actionMode = string.IsNullOrWhiteSpace(audio.Action?.SuperwhisperMode) ? null : audio.Action.SuperwhisperMode.Trim();
         // An action's text goes only to its URL, so it also needs the no-auto-paste mode unless the action names its own.
@@ -172,7 +176,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
             if (previousMode is not null)
             {
                 if (!launched || text is not null || ReadRuns(recordingsDir, since, previousRuns).Any(meta => SuperwhisperRuns.Classify(meta) != SuperwhisperRun.Unjudged))
-                    await RecoverOwnedAsync(audio.Target);
+                    await RecoverOwnedAsync(root, audio.Target);
                 else
                     Log.Info($"superwhisper mode: kept {wantedMode} until the run finishes sid={audio.SessionId}");
             }
@@ -334,30 +338,33 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
     {
         if (dryRun) return true;
         await ModeOwner.WaitAsync(cancellation);
-        try
-        {
-            if (!File.Exists(JournalPath)) return true;
-            if (!TryOwnMode(out var ownership)) return false;
-            using var heldOwnership = ownership;
-            if (!await AwaitRunsSettledAsync())
-            {
-                Log.Info("superwhisper mode: an earlier run is still in flight; the next handoff restores the mode");
-                return false;
-            }
-            return await RecoverOwnedAsync(0);
-        }
+        try { return await RecoverFromAsync(root, 0) && await RecoverFromAsync(sharedRoot, 0); }
         finally { ModeOwner.Release(); }
     }
 
-    private bool TryOwnMode(out FileStream? ownership)
+    // Owns dir's lock only while its journal exists, so a missing ProgramData folder is never created here.
+    private async Task<bool> RecoverFromAsync(string? dir, nint target)
+    {
+        if (dir is null || !File.Exists(JournalPath(dir))) return true;
+        if (!TryOwnMode(dir, out var ownership)) return false;
+        using var heldOwnership = ownership;
+        if (!await AwaitRunsSettledAsync())
+        {
+            Log.Info("superwhisper mode: an earlier run is still in flight; the next handoff restores the mode");
+            return false;
+        }
+        return await RecoverOwnedAsync(dir, target);
+    }
+
+    private static bool TryOwnMode(string dir, out FileStream? ownership)
     {
         ownership = null;
         try
         {
-            ValidateOwnedState(root);
-            Directory.CreateDirectory(root);
-            ValidateOwnedState(root);
-            ownership = new FileStream(Path.Combine(root, "mode-owner.lock"), FileMode.OpenOrCreate,
+            ValidateOwnedState(dir);
+            Directory.CreateDirectory(dir);
+            ValidateOwnedState(dir);
+            ownership = new FileStream(Path.Combine(dir, "mode-owner.lock"), FileMode.OpenOrCreate,
                 FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
             return true;
         }
@@ -371,9 +378,9 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
             ValidateOwnedState(root);
             Directory.CreateDirectory(root);
             ValidateOwnedState(root);
-            var temporary = JournalPath + "." + Guid.NewGuid().ToString("N");
+            var temporary = JournalPath(root) + "." + Guid.NewGuid().ToString("N");
             File.WriteAllText(temporary, JsonSerializer.Serialize(state));
-            File.Move(temporary, JournalPath, true);
+            File.Move(temporary, JournalPath(root), true);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -383,14 +390,15 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         }
     }
 
-    private async Task<bool> RecoverOwnedAsync(nint target)
+    private async Task<bool> RecoverOwnedAsync(string dir, nint target)
     {
+        var journal = JournalPath(dir);
         try
         {
-            ValidateOwnedState(root);
-            if (!File.Exists(JournalPath)) return true;
-            if (new FileInfo(JournalPath).Length > 8192) return false;
-            var state = JsonSerializer.Deserialize<ModeRestore>(File.ReadAllText(JournalPath));
+            ValidateOwnedState(dir);
+            if (!File.Exists(journal)) return true;
+            if (new FileInfo(journal).Length > 8192) return false;
+            var state = JsonSerializer.Deserialize<ModeRestore>(File.ReadAllText(journal));
             if (state is null) return false;
             switch (state.Decide(ReadActiveMode()))
             {
@@ -400,7 +408,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
                     Log.Info("superwhisper mode restored from recovery state");
                     break;
             }
-            File.Delete(JournalPath);
+            File.Delete(journal);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
@@ -461,27 +469,29 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         (startProcess(psi) ?? throw new InvalidOperationException("Process.Start returned null")).Dispose();
     }
 
+    // The ProgramData folder only this user can open; also where earlier versions put every non-ASCII profile's root.
+    public static string DefaultSharedRoot()
+    {
+        var sid = OperatingSystem.IsWindows() ? WindowsIdentity.GetCurrent().User?.Value ?? "user" : "user";
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "voice-switch", "dictation-handoffs", sid);
+    }
+
     // The production root, decided once per run start and logged.
     public static string DefaultRoot()
     {
         var preferred = WindowsPaths.DefaultHandoffPath();
-        var sid = OperatingSystem.IsWindows() ? WindowsIdentity.GetCurrent().User?.Value ?? "user" : "user";
-        var shared = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "voice-switch", "dictation-handoffs", sid);
-        var root = DecideRoot(preferred, ShortPath, shared);
+        var root = DecideRoot(preferred, ShortPath, DefaultSharedRoot());
         Log.Info(root is PreferredRoot or UnusableRoot
             ? $"dictation handoff: WAV folder {root.Path}"
             : $"dictation handoff: WAV folder {root.Path} (fallback: {preferred} is not a plain ASCII path)");
         return root.Path;
     }
 
-    public static string ResolveRoot(string preferred, Func<string, string?> shortPath, string shared) =>
-        DecideRoot(preferred, shortPath, shared).Path;
-
     // Superwhisper's file intake takes only plain ASCII paths, so a non-ASCII or spaced profile name would fail every
     // dictation. Fall back to the folder's 8.3 short name, then to a folder under ProgramData that only this user can open.
     public static HandoffRoot DecideRoot(string preferred, Func<string, string?> shortPath, string shared)
     {
-        if (IsIntakeSafe(Path.GetFullPath(preferred)))
+        if (IsIntakeSafe(IntakePath(preferred)))
         {
             return new PreferredRoot(preferred);
         }
@@ -490,8 +500,9 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         {
             // A short name exists only for a folder that exists, and only where the volume generates 8.3 names.
             Directory.CreateDirectory(preferred);
-            // Judge the alias as given: on Windows Path.GetFullPath expands an existing 8.3 name back to the long name.
-            if (shortPath(preferred) is { } shortened && IsIntakeSafe(shortened))
+            // A relative answer (only a test resolver gives one) is judged as given.
+            if (shortPath(preferred) is { } shortened
+                && IsIntakeSafe(Path.IsPathFullyQualified(shortened) ? IntakePath(shortened) : shortened))
             {
                 return new ShortNameRoot(shortened);
             }
@@ -502,7 +513,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             Log.Info($"dictation handoff: no intake-safe WAV folder: {ex.Message}");
-            return new UnusableRoot(preferred, ex.Message);
+            return new UnusableRoot(preferred);
         }
     }
 
@@ -709,9 +720,31 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
 
     private static string? BuildFileIntakeArgument(string wavPath)
     {
-        // A fully qualified root may be an 8.3 alias, which Path.GetFullPath would expand back to the long name on Windows.
-        var fullPath = Path.IsPathFullyQualified(wavPath) ? wavPath : Path.GetFullPath(wavPath);
+        var fullPath = IntakePath(wavPath);
         return IsIntakeSafe(fullPath) ? "superwhisper://file//" + fullPath : null;
+    }
+
+    // The path Superwhisper reads, used by both the root decision and the submit. Folds "." and ".." and mixed separators
+    // by text: Path.GetFullPath would also expand an 8.3 alias back to the long name on Windows.
+    private static string IntakePath(string path)
+    {
+        if (!Path.IsPathFullyQualified(path)) return Path.GetFullPath(path);
+        var root = Path.GetPathRoot(path)!;
+        var segments = new List<string>();
+        foreach (var segment in path[root.Length..].Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (segment == "..")
+            {
+                if (segments.Count > 0) segments.RemoveAt(segments.Count - 1);
+            }
+            else if (segment != ".")
+            {
+                segments.Add(segment);
+            }
+        }
+
+        return root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar)
+            + Path.DirectorySeparatorChar + string.Join(Path.DirectorySeparatorChar, segments);
     }
 
     private static bool IsIntakeSafe(string fullPath) =>
@@ -739,4 +772,4 @@ public sealed record ShortNameRoot(string Path) : HandoffRoot(Path);
 
 public sealed record SharedRoot(string Path) : HandoffRoot(Path);
 
-public sealed record UnusableRoot(string Path, string Reason) : HandoffRoot(Path);
+public sealed record UnusableRoot(string Path) : HandoffRoot(Path);
