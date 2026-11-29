@@ -59,7 +59,11 @@ def main() -> int:
 
 
 def load_json(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    """Read a contract or fixture file, which is always one JSON object; anything else stops the run here."""
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"{path}: expected a JSON object at the top level, got {type(value).__name__}")
+    return value
 
 
 def strip_json_line_comments(text: str) -> str:

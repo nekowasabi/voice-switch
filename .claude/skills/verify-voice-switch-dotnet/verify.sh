@@ -13,6 +13,11 @@ DLL="$DRIVER/bin/Release/net8.0-windows/voice-switch-verify-cli.dll"
 export PATH="${HOME}/.dotnet:${PATH}"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 
+# Wall clock in whole milliseconds. date +%s%3N is GNU only; macOS date prints a literal "3N".
+now_ms() {
+  python3 -c 'import time; print(time.time_ns() // 1000000)'
+}
+
 usage() {
   echo "usage: $0 doctor | build | cli -- [args...] | cleanup" >&2
   exit 2
@@ -166,7 +171,7 @@ cmd_cli() {
   # dotnet exec forwards every argument, including those that start with a dash.
   # elapsed-ms.txt is the app process only. Driver build time stays out of it.
   local start_ms end_ms
-  start_ms=$(date +%s%3N)
+  start_ms=$(now_ms)
   dotnet exec "$DLL" "$@" >"$dest/stdout.txt" 2>"$dest/stderr.txt" &
   pid=$!
   printf '%s\n' "$pid" >"$dest/pid.txt"
@@ -175,7 +180,7 @@ cmd_cli() {
   wait "$pid"
   code=$?
   set -e
-  end_ms=$(date +%s%3N)
+  end_ms=$(now_ms)
   printf '%s\n' "$code" >"$dest/exitcode.txt"
   printf '%s\n' "$((end_ms - start_ms))" >"$dest/elapsed-ms.txt"
   rm -f "$ROOT/active.pid"

@@ -31,17 +31,53 @@ from typing import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import (
+        Container,
+        Iterable,
+        Iterator,
+        Mapping,
+        Sequence,
+    )
 
 QUESTIONS_PATH = (
     Path(__file__).resolve().parents[1] / "Resources" / "triage_questions.json"
 )
 
 JsonObject = dict[str, object]
-Record = tuple[str, JsonObject, bytes]  # a line's id, object and bytes as written
 Answers = dict[str, float]  # Noul probability by question id
 Band = dict[str, float]  # {"no": edge, "yes": edge}
 Thresholds = dict[str, Band]
+
+
+class Question(TypedDict):
+    """One Jev question, as the app decodes it (TriageClassifier.Question)."""
+
+    type: str
+    instructions: str
+    criteria: dict[str, str]
+
+
+Questions = dict[str, Question]
+
+
+class CacheLine(TypedDict, total=False):
+    """The fields of a cache line this script reads; one of another type is left out."""
+
+    journal_hash: str
+    question_hash: str
+    context: bool
+    answers: Answers  # only when the app could reuse them
+
+
+class LabelLine(TypedDict):
+    """A label line whose target and timestamp are readable."""
+
+    target: list[str]
+    timestamp: str
+    answers: object  # checked when scored
+
+
+Record = tuple[str, CacheLine, bytes]  # a cache line's id, fields and bytes as written
 
 
 def json_object(value: object) -> JsonObject | None:
@@ -55,10 +91,31 @@ def json_list(value: object) -> list[object] | None:
     return cast("list[object]", value) if isinstance(value, list) else None
 
 
-def load_questions() -> dict[str, object]:
-    """Read the Jev questions this script asks, keyed by question id."""
-    questions = json.loads(QUESTIONS_PATH.read_text(encoding="utf-8"))
-    return {qid: questions[qid] for qid in (*QUESTION_IDS, *GATE_IDS)}
+def load_questions() -> Questions:
+    """Read the Jev questions this script asks, keyed by question id.
+
+    Checks only the ids this script asks: each must be an object whose type and
+    instructions are strings and whose criteria is an object of strings, else a
+    ValueError. Other keys are dropped, so the hash matches the app's for the
+    same wording. The app decodes the whole file, so a broken question this
+    script does not ask stops the app but not this script.
+    """
+    stored = json_object(json.loads(QUESTIONS_PATH.read_text(encoding="utf-8")))
+    questions: Questions = {}
+    for qid in (*QUESTION_IDS, *GATE_IDS):
+        question = json_object((stored or {}).get(qid)) or {}
+        kind, instructions = question.get("type"), question.get("instructions")
+        criteria = json_object(question.get("criteria"))
+        strings = {key: value for key, value in (criteria or {}).items()
+                   if isinstance(value, str)}
+        if not (isinstance(kind, str) and isinstance(instructions, str)
+                and criteria is not None and len(strings) == len(criteria)):
+            message = f"invalid question {qid} in {QUESTIONS_PATH}"
+            raise ValueError(message)
+        questions[qid] = {
+            "type": kind, "instructions": instructions, "criteria": strings,
+        }
+    return questions
 
 
 LOCAL_MARKERS = {
@@ -445,39 +502,47 @@ def jev_nouls(raw: object) -> Answers | None:
     return nouls
 
 
-def cached_answers(row: JsonObject, digest: str | None) -> Answers | None:
-    """Return a cache line's answers when the app would reuse the line, else None.
+def cache_line(row: JsonObject) -> CacheLine:
+    """Read a cache line; its answers only when the app could reuse them.
 
     The app's rule (TriageFiles.cached): the line decodes as TriageFiles.Cached,
-    so one unreadable answer drops the whole line, and it is complete for digest.
+    so one unreadable answer drops the whole line, and the answers are complete.
     """
+    line: CacheLine = {}
+    if isinstance(journal_hash := row.get("journal_hash"), str):
+        line["journal_hash"] = journal_hash
+    if isinstance(question_hash := row.get("question_hash"), str):
+        line["question_hash"] = question_hash
+    if isinstance(context := row.get("context"), bool):
+        line["context"] = context
     answers = json_object(row.get("answers"))
-    if not (answers is not None and all(map(text, row))
+    if (answers is not None and all(map(text, row))
             and all(text(row.get(field))
                     for field in ("id", "question_hash", "journal_hash"))
             and all(text(qid) and number(value) for qid, value in answers.items())
-            and row.get("question_hash") == digest):
-        return None
-    return triage_answers(answers)
+            and (complete := triage_answers(answers)) is not None):
+        line["answers"] = complete
+    return line
 
 
 def reused(
-    line: JsonObject | None, digest: str | None, *, include_context: bool,
+    row: CacheLine | None, digest: str | None, *, include_context: bool,
 ) -> Answers | None:
     """Return the answers list reuses from a cache line, else None."""
     # Why: an answer given without context must not stand in for one asked
     # with it (and the reverse).
-    if line is None or line.get("context") != include_context:
+    if not (row is not None and row.get("context") == include_context
+            and row.get("question_hash") == digest):
         return None
-    return cached_answers(line, digest)
+    return row.get("answers")
 
 
 def cache_lines(
     path: Path, digest: str | None, *, include_context: bool,
-) -> dict[str, JsonObject]:
+) -> dict[str, CacheLine]:
     """Read a cache file by id: the last line list reuses, else the last line."""
-    lines: dict[str, JsonObject] = {}
-    for entry_id, line, _ in records(path, strict=True):
+    lines: dict[str, CacheLine] = {}
+    for entry_id, line, _ in cache_records(path, strict=True):
         # Why: the app reuses the last line it can, so a later line it cannot
         # use must not hide an earlier one it can.
         if (reused(lines.get(entry_id), digest, include_context=include_context) is None
@@ -490,7 +555,7 @@ jev_failures: list[str] = []  # the first failure of this process, reported once
 
 
 def ask_jev(
-    key: str, state: JsonObject, questions: Mapping[str, object],
+    key: str, state: JsonObject, questions: Mapping[str, Question],
 ) -> Answers | None:
     """Ask Jev the table questions and both gates about a state."""
     body = json.dumps(
@@ -540,7 +605,7 @@ def local_category(text: str) -> list[str]:
     return matches if len(matches) == 1 else ["unjudged:no-jev"]
 
 
-def question_hash(questions: Mapping[str, object]) -> str:
+def question_hash(questions: Mapping[str, Question]) -> str:
     """Hash the question wording, so a reworded question asks again."""
     encoded = json.dumps(questions, sort_keys=True).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
@@ -558,11 +623,12 @@ def cache_path(device: str, day: date) -> Path:
 
 def records(
     path: Path, *, strict: bool = False, unread: bool = False,
-) -> Iterator[Record]:
-    """Yield (id, object, bytes) for each JSON object line of a file that has an id.
+) -> Iterator[tuple[str, JsonObject, bytes]]:
+    """Yield (id, object, bytes) for each JSON object line that has an id.
 
-    strict reads a cache line as the app's JSONDecoder does (see ask_jev).
-    unread also yields each other line as ("", {}, bytes), for a rewrite to keep.
+    A repeated key keeps its first value, as JSONDecoder does. strict also reads
+    numbers and nesting as JSONDecoder does (see ask_jev). unread also yields
+    each other line as ("", {}, bytes), for a rewrite to keep.
     """
     try:
         stream = path.open("rb")
@@ -573,7 +639,7 @@ def records(
             try:
                 body = line.decode(json.detect_encoding(line), "surrogatepass")
                 if not strict:
-                    parsed = json.loads(body)
+                    parsed = json.loads(body, object_pairs_hook=first_key)
                 elif nested_too_deep(body):
                     parsed = None
                 else:
@@ -589,6 +655,14 @@ def records(
                 yield entry_id, row, line
             elif unread:
                 yield "", {}, line
+
+
+def cache_records(
+    path: Path, *, strict: bool = False, unread: bool = False,
+) -> Iterator[Record]:
+    """Yield records(path) with each object read as a cache line."""
+    for entry_id, row, line in records(path, strict=strict, unread=unread):
+        yield entry_id, cache_line(row), line
 
 
 def write_atomic(path: Path, content: str | bytes) -> None:
@@ -668,7 +742,7 @@ def prune_other_days(
         paths = sources.get(path.parent.name, [])
         if paths and cached_day == day:
             continue
-        stored = list(records(path, unread=True))
+        stored = list(cache_records(path, unread=True))
         if not any(row.get("journal_hash") == journal_hash for _, row, _ in stored):
             continue
         ids = {
@@ -733,11 +807,15 @@ def classify_day(
                         }
                 destinations = decide(answers, thresholds)
             output.append((entry, device, destinations, answers))
-        written = list(records(path, unread=True))
-        kept = [line for line in prune_cache(written, {entry.id for entry in entries},
-                                             journal_hash)
-                if line[0] not in asked]
-        kept += [(entry_id, row, (json.dumps(row) + "\n").encode("utf-8"))
+        written = list(cache_records(path, unread=True))
+        # Why: the app reads this file too; a re-asked id keeps only its lines
+        # asked the other way, so a --no-context run keeps the app's line, and
+        # drops the lines nobody can reuse (no context, or one not a bool).
+        kept = [(entry_id, row, line) for entry_id, row, line in prune_cache(
+                    written, {entry.id for entry in entries}, journal_hash)
+                if entry_id not in asked
+                or row.get("context") == (not include_context)]
+        kept += [(entry_id, cache_line(row), (json.dumps(row) + "\n").encode("utf-8"))
                  for entry_id, row in asked.items()]
         if kept != written:
             write_cache(path, kept)
@@ -1047,17 +1125,24 @@ class ScoredLabel(TypedDict):
     answers: Answers
 
 
+def label_line(row: JsonObject) -> LabelLine | None:
+    """Read a label line, or None when its target or timestamp is unreadable."""
+    target, timestamp = row.get("target"), row.get("timestamp")
+    if not valid_destinations(target) or not isinstance(timestamp, str):
+        return None
+    return {"target": target, "timestamp": timestamp, "answers": row.get("answers")}
+
+
 def read_labels(directory: Path) -> list[Label]:
     """Return the latest label of each utterance."""
     latest: dict[str, tuple[str, Label]] = {}
     for path in sorted(directory.glob("*.jsonl")):
-        for entry_id, row, _ in records(path):
-            target, timestamp = row.get("target"), row.get("timestamp")
-            if not valid_destinations(target) or not isinstance(timestamp, str):
+        for entry_id, line, _ in records(path):
+            if (row := label_line(line)) is None:
                 continue
-            if entry_id not in latest or timestamp >= latest[entry_id][0]:
-                latest[entry_id] = timestamp, {
-                    "id": entry_id, "target": target, "answers": row.get("answers"),
+            if entry_id not in latest or row["timestamp"] >= latest[entry_id][0]:
+                latest[entry_id] = row["timestamp"], {
+                    "id": entry_id, "target": row["target"], "answers": row["answers"],
                 }
     return [label for _, label in latest.values()]
 
