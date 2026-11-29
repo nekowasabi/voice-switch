@@ -1599,22 +1599,39 @@ public sealed class SpeechPowerShellDictationRecognizer : IDictationRecognizer, 
     }
 
     // One request and its answer over the child's pipes. Null when stdout closed before an answer.
+    // timeout is a total from the start of the request (monotonic clock): "ready" or malformed lines do not restart it.
     internal static async Task<RecognitionDto?> ExchangeAsync(Stream stdin, TextReader stdout, RecognitionRequest request, byte[] pcm, TimeSpan timeout, CancellationToken cancellation)
     {
+        var started = Stopwatch.GetTimestamp();
+        TimeSpan Remaining()
+        {
+            var left = timeout - Stopwatch.GetElapsedTime(started);
+            return left > TimeSpan.Zero ? left : throw new TimeoutException("dictation recognizer timed out.");
+        }
+
         var header = new byte[28];
         System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(0), request.Id);
         System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(8), request.Range.Start);
         System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(16), request.Range.End);
         System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(24), pcm.Length);
-        await stdin.WriteAsync(header, cancellation).ConfigureAwait(false);
-        await stdin.WriteAsync(pcm, cancellation).ConfigureAwait(false);
-        await stdin.FlushAsync(cancellation).ConfigureAwait(false);
+        try
+        {
+            // A child that stops reading stdin blocks the write, so the write counts against the deadline too.
+            await stdin.WriteAsync(header, cancellation).AsTask().WaitAsync(Remaining(), cancellation).ConfigureAwait(false);
+            await stdin.WriteAsync(pcm, cancellation).AsTask().WaitAsync(Remaining(), cancellation).ConfigureAwait(false);
+            await stdin.FlushAsync(cancellation).WaitAsync(Remaining(), cancellation).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            throw new TimeoutException("dictation recognizer timed out.");
+        }
+
         while (true)
         {
             string? line;
             try
             {
-                line = await stdout.ReadLineAsync(cancellation).AsTask().WaitAsync(timeout, cancellation).ConfigureAwait(false);
+                line = await stdout.ReadLineAsync(cancellation).AsTask().WaitAsync(Remaining(), cancellation).ConfigureAwait(false);
             }
             catch (TimeoutException)
             {

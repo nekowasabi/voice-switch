@@ -85,59 +85,38 @@ public static class TmuxPaneRouter
 
     private static async Task<TmuxServer?> FindServerAsync(Func<ProcessStartInfo, Process?> start)
     {
-        var psi = Wsl("sh", ["-c", FindServerScript]);
-        psi.RedirectStandardOutput = true;
-        psi.StandardOutputEncoding = Encoding.UTF8;
-        try
+        var call = await RunAsync(start, Wsl("sh", ["-c", FindServerScript]), "server probe");
+        if (call is not TmuxCall.Exited { Code: 0 } exited)
         {
-            using var process = start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
-            var stdout = await process.StandardOutput.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            var lines = stdout.Split('\n');
-            return process.ExitCode == 0 && lines.Length == 2 && lines.All(line => line.StartsWith('/'))
-                ? new TmuxServer(lines[0], lines[1])
-                : null;
-        }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
-        {
-            Log.Info($"tmux: server probe failed to start: {ex.Message}");
             return null;
         }
+
+        var lines = exited.Stdout.Split('\n');
+        return lines.Length == 2 && lines.All(line => line.StartsWith('/'))
+            ? new TmuxServer(lines[0], lines[1])
+            : null;
     }
 
     // Does not start a tmux server. Failure or no server returns null and sends nothing.
     private static async Task<IReadOnlyList<PaneLabel>?> ListPanesAsync(Func<ProcessStartInfo, Process?> start, TmuxServer server)
     {
-        var psi = Wsl(server.Binary, ["-S", server.Socket, .. PaneRoute.ListPanesArguments]);
-        psi.RedirectStandardOutput = true;
-        psi.RedirectStandardError = true;
-        psi.StandardOutputEncoding = Encoding.UTF8;
-        psi.StandardErrorEncoding = Encoding.UTF8;
-        try
+        var call = await RunAsync(start, Wsl(server.Binary, ["-S", server.Socket, .. PaneRoute.ListPanesArguments]), "list-panes");
+        switch (call)
         {
-            using var process = start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            if (process.ExitCode != 0)
-            {
-                var detail = (await stderr).Trim();
-                Log.Info($"tmux: list-panes exited {process.ExitCode}{(detail.Length == 0 ? "" : ": " + detail)}; nothing sent");
+            case TmuxCall.Exited { Code: 0 } exited:
+                var panes = PaneRoute.ParsePanes(exited.Stdout);
+                if (panes is null)
+                {
+                    Log.Info("tmux: list-panes output was not a four-field catalog; nothing sent");
+                }
+
+                return panes;
+            case TmuxCall.Exited exited:
+                var detail = exited.Stderr.Trim();
+                Log.Info($"tmux: list-panes exited {exited.Code}{(detail.Length == 0 ? "" : ": " + detail)}; nothing sent");
                 return null;
-            }
-
-            var panes = PaneRoute.ParsePanes(await stdout);
-            if (panes is null)
-            {
-                Log.Info("tmux: list-panes output was not a four-field catalog; nothing sent");
-            }
-
-            return panes;
-        }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
-        {
-            Log.Info($"tmux: list-panes failed to start: {ex.Message}");
-            return null;
+            default:
+                return null;
         }
     }
 
@@ -223,24 +202,77 @@ public static class TmuxPaneRouter
 
     private static async Task<bool> SendKeysAsync(Func<ProcessStartInfo, Process?> start, TmuxServer server, string pane, string body)
     {
-        var psi = Wsl(server.Binary, ["-S", server.Socket, "send-keys", "-t", pane, "-l", "--", body]);
+        var call = await RunAsync(start, Wsl(server.Binary, ["-S", server.Socket, "send-keys", "-t", pane, "-l", "--", body]), "send-keys");
+        if (call is TmuxCall.Exited { Code: not 0 } exited)
+        {
+            Log.Info($"tmux: send-keys exited {exited.Code}");
+        }
+
+        if (call is not TmuxCall.Exited { Code: 0 })
+        {
+            return false;
+        }
+
+        Log.Info($"dictation delivered: pane {pane}");
+        return true;
+    }
+
+    // What one wsl.exe tmux call came to. Exited with code 0 is the only outcome that counts as done.
+    private abstract record TmuxCall
+    {
+        public sealed record Exited(int Code, string Stdout, string Stderr) : TmuxCall;
+
+        public sealed record TimedOut : TmuxCall;
+
+        public sealed record NotStarted : TmuxCall;
+    }
+
+    // Same deadline as Mac waitForTmux: a wedged tmux server must not hold dictation delivery.
+    private static readonly TimeSpan TmuxTimeout = TimeSpan.FromSeconds(5);
+
+    // Logs its own line for a timeout or a start failure; the caller only maps the outcome.
+    private static async Task<TmuxCall> RunAsync(Func<ProcessStartInfo, Process?> start, ProcessStartInfo psi, string label)
+    {
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+        psi.StandardOutputEncoding = Encoding.UTF8;
+        psi.StandardErrorEncoding = Encoding.UTF8;
+        Process process;
         try
         {
-            using var process = start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
-            await process.WaitForExitAsync();
-            if (process.ExitCode != 0)
-            {
-                Log.Info($"tmux: send-keys exited {process.ExitCode}");
-                return false;
-            }
-
-            Log.Info($"dictation delivered: pane {pane}");
-            return true;
+            process = start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
         {
-            Log.Info($"tmux: send-keys failed to start: {ex.Message}");
-            return false;
+            Log.Info($"tmux: {label} failed to start: {ex.Message}");
+            return new TmuxCall.NotStarted();
+        }
+
+        using (process)
+        {
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            try
+            {
+                // Reads are inside the deadline too: a child that keeps its pipe open blocks ReadToEnd, not only exit.
+                await Task.WhenAll(process.WaitForExitAsync(), stdout, stderr).WaitAsync(TmuxTimeout);
+            }
+            catch (TimeoutException)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+                {
+                    // Exited between the deadline and the kill: nothing is left to stop.
+                }
+
+                Log.Info($"tmux: {label} timed out after {TmuxTimeout.TotalSeconds:0} s; nothing sent");
+                return new TmuxCall.TimedOut();
+            }
+
+            return new TmuxCall.Exited(process.ExitCode, await stdout, await stderr);
         }
     }
 
