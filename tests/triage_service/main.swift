@@ -1,0 +1,231 @@
+// TriageService end to end with Jev's HTTP 200 stubbed through a URLProtocol (as tests/jev_contract/main.swift does):
+// the real classification, restore and cache, checked by the stage each row ends in and how many sends ran.
+// Built and run by tests/test_triage_service.py. Usage: triage-service <Resources/triage_questions.json>
+import Foundation
+import Synchronization
+
+var failures = 0
+func fail(_ message: String) {
+    failures += 1
+    print("FAIL triage service: \(message)")
+}
+
+guard CommandLine.arguments.count == 2 else {
+    print("usage: triage-service <Resources/triage_questions.json>")
+    exit(2)
+}
+let questions = URL(fileURLWithPath: CommandLine.arguments[1])
+
+/// Serves the current body as Jev's HTTP 200 and counts the requests that reached it.
+final class StubJev: URLProtocol {
+    static let served = Mutex((body: Data(), hits: 0))
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "api.typesafe.ai" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        let body = Self.served.withLock { state in
+            state.hits += 1
+            return state.body
+        }
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+func serve(_ body: Data) { StubJev.served.withLock { $0 = (body: body, hits: 0) } }
+var hits: Int { StubJev.served.withLock { $0.hits } }
+
+/// A sure, light computer_change request said with a wake word: it goes out on its own once its 0 s grace ends.
+let nine: [String: Double] = [
+    "wants_action": 0.95, "is_filler": 0.02, "kind_self_task": 0.02, "kind_look_up": 0.02, "kind_write_text": 0.02,
+    "kind_computer_change": 0.95, "kind_delegate": 0.02, "needs_local": 0.05, "keep_note": 0.05,
+]
+let table = nine.filter { TriageClassifier.questionIDs.contains($0.key) }
+
+func body(_ answers: [String: Double], extra: [String: Any] = [:]) -> Data {
+    let typed = answers.mapValues { ["type": "noul", "noul": $0] as [String: Any] }.merging(extra) { _, given in given }
+    return (try? JSONSerialization.data(withJSONObject: ["answers": typed, "model": "jev-latest"])) ?? Data()
+}
+
+final class Sends { var count = 0 }
+
+@MainActor
+final class Run {
+    let home: URL
+    let sends = Sends()
+    let service: TriageService
+
+    init?(home: URL, grace: Double) {
+        let json = "{\"enabled\": true, \"graceSeconds\": \(grace), \"routes\": {\"computer_change\": "
+            + "{\"command\": \"/usr/bin/true\", \"heavy\": false, \"name\": \"stub\"}}}"
+        guard let settings = try? JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8)) else { return nil }
+        self.home = home
+        let sends = sends
+        service = TriageService(settings: settings, journalDir: home.appendingPathComponent("journal").path, home: home,
+                                questionsURL: { questions }, runAction: { _, _, _, _ in
+                                    sends.count += 1
+                                    return true
+                                })
+        service.start()
+    }
+
+    func stage(_ id: UUID) -> TriageExecution.Stage? { service.stage(of: id.uuidString.lowercased()) }
+
+    func reasons(_ id: UUID) -> [String]? { service.review.first { $0.id == id.uuidString.lowercased() }?.reasons }
+
+    /// Spins the main run loop until the row leaves the waiting stages (by default said, pending and executing), then a
+    /// little more for a late send.
+    func settle(_ id: UUID, waiting: [TriageExecution.Stage] = [.said, .pending, .approved, .executing, .ran]) {
+        let end = Date().addingTimeInterval(10)
+        while Date() < end, stage(id).map(waiting.contains) ?? true {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    }
+
+    @discardableResult
+    func say(_ id: UUID = UUID()) -> UUID {
+        DictationHistory.shared.add(id: id, text: "画面を明るくして \(id.uuidString.prefix(8))",
+                                    origin: WakeOrigin(rule: .strict, inputIdleSeconds: nil))
+        return id
+    }
+}
+
+func freshHome(_ name: String) -> URL {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("triage-service-\(name)-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    return home
+}
+
+@MainActor
+func expect(_ name: String, _ run: Run, _ id: UUID, stage: TriageExecution.Stage, sends: Int, reasons: [String]? = nil) {
+    let got = run.stage(id)
+    if got != stage || run.sends.count != sends {
+        fail("\(name): stage \(got.map(\.rawValue) ?? "nil"), \(run.sends.count) sends; want \(stage.rawValue), \(sends) sends")
+    }
+    if let reasons, run.reasons(id) != reasons {
+        fail("\(name): reasons \(run.reasons(id) ?? []), want \(reasons)")
+    }
+}
+
+URLProtocol.registerClass(StubJev.self)
+setenv("TYPESAFE_API_KEY", "k-triage-service", 1)  // requestJev is off without a key; the stub answers before any network
+var runs: [Run] = []  // a service whose row is still pending keeps its timer; holding it keeps the cases apart
+@MainActor
+func run(_ name: String, home: URL? = nil, grace: Double = 0) -> Run? {
+    guard let made = Run(home: home ?? freshHome(name), grace: grace) else {
+        fail("\(name): the triage settings did not load")
+        return nil
+    }
+    runs.append(made)
+    return made
+}
+
+// Top-level code is not isolated in Swift 5 mode; the service and its timers live on the main actor.
+@MainActor
+func runCases() {
+    // 1. The classification read, Jev answering over HTTP 200.
+    let failed = ["振り分けに失敗"]
+    if let r = run("nine") {
+        serve(body(nine))
+        let id = r.say()
+        r.settle(id)
+        expect("nine Noul answers", r, id, stage: .done, sends: 1)
+    }
+    if let r = run("gate-choice") {
+        serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))
+        let id = r.say()
+        r.settle(id)
+        expect("a gate given as a choice", r, id, stage: .review, sends: 0, reasons: failed)
+    }
+    if let r = run("unrequested") {
+        serve(body(nine, extra: ["extra": ["type": "score", "score": 0.5]]))
+        let id = r.say()
+        r.settle(id)
+        expect("an unreadable answer nobody asked for", r, id, stage: .review, sends: 0, reasons: failed)
+    }
+
+    // 2. Restore: a row left pending with its grace over sends on start, unless its stored answers miss a gate.
+    func pendingRow(_ name: String, strip: Bool) -> (home: URL, id: UUID)? {
+        guard let first = run(name, grace: 3600) else { return nil }
+        serve(body(nine))
+        let id = first.say()
+        first.settle(id, waiting: [.said])  // its 3600 s grace keeps it pending
+        let file = first.home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
+        guard first.stage(id) == .pending, let text = try? String(contentsOf: file, encoding: .utf8),
+              let line = text.split(separator: "\n").last,
+              var row = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+              var answers = row["answers"] as? [String: Double] else {
+            fail("\(name): no pending row to restore (stage \(first.stage(id).map(\.rawValue) ?? "nil"))")
+            return nil
+        }
+        if strip { answers["needs_local"] = nil }  // what the #109 build stored for a gate it read as missing
+        row["answers"] = answers
+        row["deadline"] = (Date().timeIntervalSince1970 - 1) * 1000  // the grace ran out while the app was closed
+        guard let edited = try? JSONSerialization.data(withJSONObject: row),
+              (try? (edited + Data("\n".utf8)).write(to: file)) != nil else {
+            fail("\(name): could not rewrite proposals.jsonl")
+            return nil
+        }
+        return (first.home, id)
+    }
+    if let (home, id) = pendingRow("restore-complete", strip: false), let r = run("restore-complete", home: home) {
+        r.settle(id)
+        expect("a restored pending row with every answer", r, id, stage: .done, sends: 1)
+    }
+    if let (home, id) = pendingRow("restore-gateless", strip: true), let r = run("restore-gateless", home: home) {
+        r.settle(id)
+        expect("a restored pending row without needs_local", r, id, stage: .review, sends: 0, reasons: failed)
+    }
+
+    // 3. The cache: a cached row is reused only with both gates; one without them is asked again.
+    func cachedRun(_ name: String, answers: [String: Double]) -> (run: Run, id: UUID)? {
+        guard let source = run(name + "-source") else { return nil }
+        serve(body(nine))
+        source.settle(source.say())
+        let cacheDir = source.home.appendingPathComponent("Library/Caches/voice-switch/triage/journal")
+        guard let day = try? FileManager.default.contentsOfDirectory(atPath: cacheDir.path).first,
+              let text = try? String(contentsOf: cacheDir.appendingPathComponent(day), encoding: .utf8),
+              let line = text.split(separator: "\n").last,
+              let cached = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+              let hash = cached["question_hash"] as? String else {
+            fail("\(name): the first read left no cache row")
+            return nil
+        }
+        let home = freshHome(name)
+        let id = UUID()
+        let row: [String: Any] = ["id": id.uuidString.lowercased(), "answers": answers, "question_hash": hash, "journal_hash": "x"]
+        let file = home.appendingPathComponent("Library/Caches/voice-switch/triage/journal/\(day)")
+        guard (try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)) != nil,
+              let data = try? JSONSerialization.data(withJSONObject: row),
+              (try? (data + Data("\n".utf8)).write(to: file)) != nil, let r = run(name, home: home) else {
+            fail("\(name): could not write the cache row")
+            return nil
+        }
+        return (r, id)
+    }
+    if let (r, id) = cachedRun("cache-complete", answers: nine) {
+        serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))
+        r.settle(r.say(id))
+        expect("a cached row with both gates", r, id, stage: .done, sends: 1)
+        if hits != 0 { fail("a cached row with both gates: asked Jev \(hits) times, want 0") }
+    }
+    if let (r, id) = cachedRun("cache-gateless", answers: table) {
+        serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))
+        r.settle(r.say(id))
+        expect("a cached row without the gates", r, id, stage: .review, sends: 0, reasons: failed)
+        if hits != 1 { fail("a cached row without the gates: asked Jev \(hits) times, want 1") }
+    }
+}
+MainActor.assumeIsolated { runCases() }
+
+if failures == 0 { print("PASS triage service: 7 cases over a stubbed HTTP 200 (classification, restore, cache)") }
+exit(failures == 0 ? 0 : 1)

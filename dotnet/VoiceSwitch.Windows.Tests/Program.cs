@@ -545,6 +545,8 @@ static TestOutcome JevContractMatchesSharedFixture()
         return TestOutcome.Fail($"requests: built {built.GetValueOrDefault("pane")} pane and {built.GetValueOrDefault("body")} body rows; both are required");
     }
 
+    // "<kind> accepted" or "<kind> rejected": an empty or one-sided list would pass without reading anything.
+    var seen = new HashSet<string>();
     foreach (var row in fixture.GetProperty("responses").EnumerateArray())
     {
         var body = row.GetProperty("body").GetString()!;
@@ -561,6 +563,15 @@ static TestOutcome JevContractMatchesSharedFixture()
         {
             return TestOutcome.Fail($"response {row.GetProperty("name").GetString()}: pane {pane?.ToString() ?? "null"}, body {bodyPick?.ToString() ?? "null"}");
         }
+
+        seen.Add(wantPane is null ? "pane rejected" : "pane accepted");
+        seen.Add(wantBody is null ? "body rejected" : "body accepted");
+    }
+
+    var missing = new[] { "pane accepted", "pane rejected", "body accepted", "body rejected" }.Where(k => !seen.Contains(k)).ToList();
+    if (missing.Count > 0)
+    {
+        return TestOutcome.Fail($"responses: no row for {string.Join(", ", missing)}");
     }
 
     return TestOutcome.Pass();

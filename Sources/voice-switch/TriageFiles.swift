@@ -125,7 +125,7 @@ struct TriageFiles {
 
     func cached(_ id: String, at date: Date, questionHash: String) -> Cached? {
         guard let rows = try? read(Cached.self, at: cacheFile(date)) else { return nil }
-        return rows.last { $0.id == id && $0.question_hash == questionHash && TriageClassifier.valid($0.answers) }
+        return rows.last { $0.id == id && $0.question_hash == questionHash && TriageClassifier.complete($0.answers) }
     }
 
     func cache(_ answers: [String: Double], id: String, at date: Date, questionHash: String) throws {

@@ -228,7 +228,7 @@ enum JevReply: Equatable {
     case off, error, answers([String: JevAnswer])
 }
 
-func requestJev(_ body: Data?, logPrefix: String = "jev") async -> JevReply {
+func requestJev(_ body: Data?, logPrefix: String = "jev", strict: Bool = false) async -> JevReply {
     if CommandLine.arguments.dropFirst().first == "--simulate", CommandLine.arguments.contains("--triage-fixture") { return .off }
     let env = ProcessInfo.processInfo.environment
     guard let key = ["TYPESAFE_API_KEY", "JEV_API_KEY"].compactMap({ env[$0] }).first(where: { !$0.isEmpty }) else { return .off }
@@ -246,7 +246,7 @@ func requestJev(_ body: Data?, logPrefix: String = "jev") async -> JevReply {
             log("\(logPrefix): http \(status)")
             return .error
         }
-        return .answers(parseJevAnswers(data))
+        return .answers(parseJevAnswers(data, strict: strict))
     } catch {
         log("\(logPrefix): request failed or timed out")
         return .error

@@ -54,8 +54,14 @@ public final class TriageService {
         do {
             proposals = try files.loadProposals()
             proposals = proposals.mapValues { saved in
-                guard saved.routeIndex == nil, let kind = saved.kind, let destination = savedRoute(saved) else { return saved }
                 var proposal = saved
+                if saved.stage == .pending, !TriageClassifier.complete(saved.answers) {
+                    // Left pending without every asked answer (the #109 build read a gate it could not read as missing):
+                    // back to review with the reason a failed read gives.
+                    proposal.reasons = [reason(for: "unjudged:error")]
+                    proposal.deadline = nil
+                }
+                guard proposal.routeIndex == nil, let kind = proposal.kind, let destination = savedRoute(proposal) else { return proposal }
                 select(destination, kind: kind, index: 0, for: &proposal)
                 return proposal
             }
@@ -205,7 +211,7 @@ public final class TriageService {
                 : simulation.verification.map { ["verify_route": $0] } ?? [:]
             return .answers(values.mapValues(JevAnswer.noul))
         }
-        return await requestJev(try? request.body(), logPrefix: "triage jev")
+        return await requestJev(try? request.body(), logPrefix: "triage jev", strict: true)
     }
 
     private func classify(_ entry: DictationHistoryEntry, note: JournalNote, task: String?, history: [DictationHistoryEntry]) async {

@@ -100,6 +100,7 @@ func describe(_ outcome: JevBodyOutcome) -> String {
 URLProtocol.registerClass(StubJev.self)
 setenv("TYPESAFE_API_KEY", "k-contract", 1)  // requestJev is off without a key; the stub answers before any network
 let panes = [PaneLabel(id: "%0", window: "a", title: "", command: ""), PaneLabel(id: "%1", window: "b", title: "", command: "")]
+var seen: Set<String> = []  // "<kind> accepted" or "<kind> rejected": an empty or one-sided list proves nothing
 for row in responses {
     let name = row["name"] as? String ?? "?"
     let body = Data((row["body"] as? String ?? "").utf8)
@@ -107,6 +108,9 @@ for row in responses {
     let wantTriage = row["triage"] as? [String: Double]
     let got = parseJevAnswers(body)
     if got != want { fail("response \(name): got \(got), want \(want)") }
+    seen.insert("pane " + (parseJevPick(want, catalog: panes.map(\.id)) == nil ? "rejected" : "accepted"))
+    seen.insert("body " + (parseJevBodyPick(want, catalog: ["c0", "c1"]) == nil ? "rejected" : "accepted"))
+    seen.insert("triage " + (wantTriage == nil ? "rejected" : "accepted"))
     if TriageClassifier.probabilities(got) != wantTriage {
         fail("response \(name): triage read \(String(describing: TriageClassifier.probabilities(got))), want \(String(describing: wantTriage))")
     }
@@ -125,6 +129,12 @@ for row in responses {
     if bodyPick != wantBody { fail("response \(name) over HTTP 200: jevBodyPick gave \(bodyPick), want \(wantBody)") }
     let hits = StubJev.served.withLock { $0.hits }
     if hits != 3 { fail("response \(name): the stub served \(hits) of 3 requests") }
+}
+
+for kind in ["pane", "body", "triage"] {
+    for outcome in ["accepted", "rejected"] where !seen.contains("\(kind) \(outcome)") {
+        fail("no response row has a \(kind) read that is \(outcome)")
+    }
 }
 
 if failures == 0 {
