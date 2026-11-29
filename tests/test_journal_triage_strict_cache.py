@@ -109,6 +109,30 @@ class ReplyRead(unittest.TestCase):
                 self.assertEqual(world.cached(), [], f"{name}: a reply the app cannot decode was cached")
 
 
+class ZeroWithAnExponent(unittest.TestCase):
+    # Not in the shared fixture: the app's JSONDecoder rejects 0e5, 0E5 and 0.000e5 yet reads 0e-5 and 0.0e1, so the
+    # script reads every zero with a nonzero digit as unreadable, which errs to asking again.
+    def test_zero_the_app_may_not_read_is_no_reply(self):
+        for literal in ("0e5", "0E5", "0.000e5", "-0.0e5", "0e-5"):
+            with self.subTest(literal), tempfile.TemporaryDirectory() as tmp:
+                world = World(tmp)
+                world.write([row("IDS-1", T0, "発話 QZX")])
+                body = ",".join(f'"{q}":{{"type":"noul","noul":{literal if q == "needs_local" else v}}}'
+                                for q, v in answers().items())
+                result, _ = listed(world, reply=('{"answers":{' + body + "}}").encode())
+                self.assertEqual([item["destinations"] for item in result["unjudged"]], [["unjudged:error"]], literal)
+
+    def test_plain_zero_is_read(self):
+        for literal in ("0", "0.0", "-0.0", "0.0e0"):
+            with self.subTest(literal), tempfile.TemporaryDirectory() as tmp:
+                world = World(tmp)
+                world.write([row("IDS-1", T0, "発話 QZX")])
+                body = ",".join(f'"{q}":{{"type":"noul","noul":{literal if q == "needs_local" else v}}}'
+                                for q, v in answers().items())
+                result, _ = listed(world, reply=('{"answers":{' + body + "}}").encode())
+                self.assertEqual(len(result["thoughts"]), 1, literal)
+
+
 class LabelReadsTheCacheLikeList(unittest.TestCase):
     def test_label_does_not_observe_a_line_list_asked_again(self):
         with tempfile.TemporaryDirectory() as tmp:
