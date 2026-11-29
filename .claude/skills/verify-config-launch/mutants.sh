@@ -45,4 +45,29 @@ mutant "range check tightened (endSilenceMs above 2000 rejected in ConfigFile.lo
   'config.applyDefaultStopWords()' 'if (config.dictation?.endSilenceMs ?? 0) > 2000 { throw NSError(domain: "mutant", code: 1) }; config.applyDefaultStopWords()'
 mutant "range check tightened (noWakeWord followupMs 1000...5000)" WakeSafety.swift \
   '(1000...30000).contains(followupMs ?? 8000)' '(1000...5000).contains(followupMs ?? 8000)'
+
+# Windows: the working tree's ConfigLoader is the base and a mutated copy of dotnet/VoiceSwitch.Windows.Core is current.
+git ls-files global.json dotnet/Directory.Build.props dotnet/VoiceSwitch.Windows.Core Sources/voice-switch/Resources/silero_vad.onnx > "${work}/cs.files"
+cs_mutant() { # cs_mutant <name> <old text> <new text>: replace <old> exactly once in VoiceSwitchConfig.cs, expect windows.sh to exit 1 naming an input.
+  n=$((n + 1)); m="${work}/cs${n}"
+  while IFS= read -r f; do mkdir -p "${m}/${f%/*}"; cp "${f}" "${m}/${f}"; done < "${work}/cs.files"
+  python3 -c 'import sys; p, o, w = sys.argv[1:]; s = open(p, encoding="utf-8").read(); sys.exit(1) if s.count(o) != 1 else open(p, "w", encoding="utf-8").write(s.replace(o, w))' \
+    "${m}/dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs" "$2" "$3" || {
+    echo "FAIL $1: the text to mutate was not found exactly once in VoiceSwitchConfig.cs (update mutants.sh)"; status=1; return
+  }
+  rc=0; sh "${dir}/windows.sh" --tree "${m}" > "${m}.log" 2>&1 || rc=$?
+  # Why: only exit 1 with a FAIL line naming an input is a caught break; a harness that failed to run proves nothing.
+  if [ "${rc}" = 1 ] && grep -Eq '^FAIL [^ ]+\.json: ' "${m}.log"; then
+    echo "PASS $1: caught"
+  elif [ "${rc}" = 0 ]; then
+    echo "FAIL $1: no input was ACCEPT before and REJECT after"; status=1
+  else
+    echo "FAIL $1: windows.sh could not run (exit ${rc})"; cat "${m}.log"; status=1
+  fi
+}
+cs_mutant "optional key becomes required (hangoverMs checked in ConfigLoader.Validate)" \
+  'if (string.IsNullOrWhiteSpace(config.Command))' \
+  'if (config.HangoverMs is null) { throw new InvalidDataException("mutant"); } if (string.IsNullOrWhiteSpace(config.Command))'
+cs_mutant "trailing commas no longer read (AllowTrailingCommas off in ConfigLoader)" \
+  'AllowTrailingCommas = true,' 'AllowTrailingCommas = false,'
 exit $status
