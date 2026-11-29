@@ -124,15 +124,13 @@ public final class TriageService {
 
     /// The send buttons of a row in 確認が要るもの, 下書き first so it keeps key 1. 自分の作業 is left to the classifier,
     /// except on a row that was going there on its own (still pending on disk, held back on restore): it keeps that
-    /// destination, last so the other keys stay put.
+    /// destination while the config still has it, last so the other keys stay put.
     public func sendChoices(for proposal: TriageProposal) -> [SendChoice] {
         let kinds = [TriageKind.writeText] + TriageKind.allCases.filter { $0 != .writeText && $0 != .selfTask }
         var choices = kinds.flatMap { kind in
             routeNames(kind).enumerated().map { SendChoice(kind: kind, route: $0.offset, name: $0.element) }
         }
-        let index = proposal.routeIndex ?? 0
-        if proposal.stage == .pending, let kind = proposal.kind, !kinds.contains(kind),
-           routeNames(kind).indices.contains(index) {
+        if proposal.stage == .pending, let kind = proposal.kind, !kinds.contains(kind), let index = savedIndex(proposal) {
             choices.append(SendChoice(kind: kind, route: index, name: routeNames(kind)[index]))
         }
         return choices
@@ -188,9 +186,9 @@ public final class TriageService {
     }
 
     public func send(_ id: String, as chosen: TriageKind? = nil, routeIndex: Int? = nil) {
-        guard var proposal = proposals[id], let kind = chosen ?? proposal.kind else { return }
-        let index = routeIndex ?? (kind == proposal.kind ? proposal.routeIndex : nil) ?? 0
-        guard let destination = route(kind, at: index) else { return }
+        guard var proposal = proposals[id], let kind = chosen ?? proposal.kind,
+              let index = routeIndex ?? (kind == proposal.kind ? savedIndex(proposal) : 0),
+              let destination = route(kind, at: index) else { return }
         let event: TriageExecution.Event = proposal.kind == kind
             ? .sendNow(id, kind, routeIndex: index) : .fix(id, kind, routeIndex: index)
         select(destination, kind: kind, index: index, for: &proposal)
@@ -407,9 +405,20 @@ public final class TriageService {
 
     private func savedRoute(_ proposal: TriageProposal) -> TriageSettings.Route? {
         guard let kind = proposal.kind, let route = route(kind, at: proposal.routeIndex ?? 0),
-              proposal.routeID == identity(route),
-              proposal.routeName == nil || proposal.routeName == (routeName(route) ?? kind.rawValue) else { return nil }
+              isSaved(route, kind: kind, of: proposal) else { return nil }
         return route
+    }
+
+    /// Where the saved destination sits now: the config may have reordered its candidates since the row was saved.
+    private func savedIndex(_ proposal: TriageProposal) -> Int? {
+        if savedRoute(proposal) != nil { return proposal.routeIndex ?? 0 }
+        guard let kind = proposal.kind else { return nil }
+        return routes[kind]?.firstIndex { isSaved($0, kind: kind, of: proposal) }
+    }
+
+    private func isSaved(_ route: TriageSettings.Route, kind: TriageKind, of proposal: TriageProposal) -> Bool {
+        proposal.routeID == identity(route)
+            && (proposal.routeName == nil || proposal.routeName == (routeName(route) ?? kind.rawValue))
     }
 
     private func canAutoSend(_ proposal: TriageProposal) -> Bool {
