@@ -20,25 +20,39 @@ echo "base: $(git log -1 --format='%h %s' "$base")  (current: working tree)"
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 
-# Why: the harness inputs come from the working tree's list; the base must have the same files.
+# Why: each side is built from its own commit's harness file list, so moving a type to a new file is not a break.
+base_list="$work/base_core_sources.py"
+if git show "$base:tests/core_sources.py" > "$base_list" 2>/dev/null &&
+  files=$(python3 "$base_list" config-launch Sources/voice-switch echo 2>/dev/null) && [ -n "$files" ]; then
+  :
+else
+  echo "note: base has no config-launch list in tests/core_sources.py; using the working tree's list for the base"
+  base_list=tests/core_sources.py
+  files=$(python3 "$base_list" config-launch Sources/voice-switch echo)
+  [ -n "$files" ] || { echo "FAIL tests/core_sources.py config-launch lists no files" >&2; exit 1; }
+fi
 mkdir "$work/base-src"
-for f in $(python3 tests/core_sources.py config-launch Sources/voice-switch echo); do
+for f in $files; do
   git show "$base:$f" > "$work/base-src/$(basename "$f")" 2>/dev/null || {
     echo "FAIL base $base has no $f, which the harness needs. Pass an older or newer base, or update the harness inputs in tests/core_sources.py." >&2
     exit 1
   }
 done
 
-build() { # $1 = source dir, $2 = output binary
-  python3 tests/core_sources.py config-launch "$1" swiftc -module-name voice_switch -package-name voice-switch \
-    "$dir/harness/main.swift" -o "$2" > "$2.log" 2>&1 || { echo "FAIL harness did not compile against $1" >&2; cat "$2.log" >&2; return 1; }
+build() { # $1 = core_sources.py to list the inputs, $2 = source dir, $3 = output binary
+  python3 "$1" config-launch "$2" swiftc -module-name voice_switch -package-name voice-switch \
+    "$dir/harness/main.swift" -o "$3" > "$3.log" 2>&1 || { echo "FAIL harness did not compile against $2" >&2; cat "$3.log" >&2; return 1; }
 }
-build "$work/base-src" "$work/base-h" & p1=$!
-build Sources/voice-switch "$work/cur-h" & p2=$!
+build "$base_list" "$work/base-src" "$work/base-h" & p1=$!
+build tests/core_sources.py Sources/voice-switch "$work/cur-h" & p2=$!
 wait $p1 && wait $p2
 
-mkdir "$work/in"
-python3 "$dir/make_inputs.py" "$work/in"
+# Why: inputs are the union of the base's and the current examples, so an example deleted here is still checked.
+mkdir "$work/in" "$work/base-examples"
+for f in $(git ls-tree --name-only "$base"); do
+  case $f in config.example*.json) git show "$base:$f" > "$work/base-examples/$f" ;; esac
+done
+python3 "$dir/make_inputs.py" "$work/in" "$work/base-examples"
 total=$(ls "$work/in" | wc -l | tr -d ' ')
 for side in base cur; do
   "$work/$side-h" "$work/in" | grep -E '^(ACCEPT|REJECT) ' | sort > "$work/$side.txt" || true

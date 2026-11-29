@@ -1,0 +1,50 @@
+name: macos
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # macos-26 is the arm64 macOS 26 image (actions/runner-images README).
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      # Package.swift needs platforms .macOS("26.0"); Xcode 26.6 ships the macosx26.5 SDK
+      # (images/macos/macos-26-arm64-Readme.md). The image drops old Xcodes, so bump this pin when it goes.
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # verify-config-launch/check.sh runs git merge-base HEAD main, or HEAD~1 on main itself.
+          fetch-depth: 0
+
+      - name: Create local main for merge-base
+        run: git rev-parse -q --verify refs/heads/main >/dev/null || git branch main origin/main
+
+      - name: Toolchain versions
+        run: |
+          xcodebuild -version
+          xcrun --show-sdk-version
+          swift --version
+          java -version
+          dotnet --list-sdks
+          python3 --version
+
+      - name: swift build -c release
+        run: swift build -c release
+
+      - name: sh tests/check.sh
+        env:
+          # The TLA+ checks fetch the pinned tla2tools.jar with gh release download.
+          GH_TOKEN: ${{ github.token }}
+          # The 120 s budget is for local every-change runs with warm caches. A cold runner also
+          # downloads tla2tools.jar and NuGet packages and builds the .NET wake check from scratch.
+          # Unmeasured: tighten to the first green run's total plus a margin.
+          CHECK_BUDGET_SECONDS: "600"
+        run: sh tests/check.sh

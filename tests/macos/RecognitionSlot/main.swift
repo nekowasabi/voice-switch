@@ -13,28 +13,34 @@ func sleepMs(_ ms: UInt64) async {
 }
 
 // Feeds frames every 5 ms, as the mic does. Each frame takes the result and, every 40 frames, submits a
-// recognition job. Only the frame's own work is timed; the pacing sleep is not counted.
-func feedFrames(jobMs: UInt64) async -> (worstWorkMs: Double, wallSeconds: Double) {
+// recognition job. Only the frame's own work is timed; the pacing sleep is not counted, because a shared
+// runner oversleeps it (CI saw 5 ms sleeps take about 27 ms) and that says nothing about the slot.
+let submits = 5
+func feedFrames(jobMs: UInt64) async -> (worstWorkMs: Double, totalWorkMs: Double) {
     let slot = LatestRecognition<Int>()
     var worst = 0.0
-    let wallStart = Date()
-    for frame in 0 ..< 200 {
+    var total = 0.0
+    for frame in 0 ..< submits * 40 {
         let workStart = Date()
         if frame % 40 == 0 {
             slot.submit { await sleepMs(jobMs); return frame }
         }
         _ = slot.take()
-        worst = max(worst, Date().timeIntervalSince(workStart) * 1000)
+        let work = Date().timeIntervalSince(workStart) * 1000
+        worst = max(worst, work)
+        total += work
         await sleepMs(5)
     }
-    return (worst, Date().timeIntervalSince(wallStart))
+    return (worst, total)
 }
 
-// The recognition wait may grow; the frame loop's own work and its pace must not.
+// The recognition wait may grow; the frame loop's own work must not. A loop that waited for each job would
+// spend at least submits * jobMs inside the frames, so half of that is a bound only a waiting loop crosses.
 for jobMs in [UInt64(10), 2000] {
     let r = await feedFrames(jobMs: jobMs)
+    let bound = Double(submits) * Double(jobMs) / 2
     check(r.worstWorkMs < 20, "frame work stays under 20 ms with a \(jobMs) ms recognition (worst \(String(format: "%.2f", r.worstWorkMs)) ms)")
-    check(r.wallSeconds < 2.0, "200 frames finish in \(String(format: "%.2f", r.wallSeconds)) s with a \(jobMs) ms recognition")
+    check(r.totalWorkMs < bound, "the frames never wait for a \(jobMs) ms recognition (frame work \(String(format: "%.2f", r.totalWorkMs)) ms in total, bound \(String(format: "%.0f", bound)) ms)")
 }
 
 // Only the newest job's result survives; superseded results are dropped.

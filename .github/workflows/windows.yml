@@ -1,0 +1,69 @@
+# Builds every project under dotnet/ and runs the Windows checks of `make win-test` on a real Windows host.
+# The Makefile drives the same commands from WSL; this file runs them directly.
+name: windows
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      # Python on Windows defaults to cp1252; run_parity.py reads Japanese sources and subprocess output as text.
+      PYTHONUTF8: "1"
+    steps:
+      # No .gitattributes: keep LF so tests that read sources and fixtures as text see the same bytes as on macOS and Linux.
+      - name: Keep LF line endings
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Warnings fail only where the project sets TreatWarningsAsErrors (Core, Windows, Windows.Tests).
+      - name: Build VoiceSwitch.Windows.Core
+        run: dotnet build dotnet/VoiceSwitch.Windows.Core/VoiceSwitch.Windows.Core.csproj -c Release
+
+      - name: Build VoiceSwitch.Windows (win-x64, as make win-build)
+        run: dotnet build dotnet/VoiceSwitch.Windows/VoiceSwitch.Windows.csproj -c Release -r win-x64
+
+      - name: Build VoiceSwitch.Windows.Tests
+        run: dotnet build dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release
+
+      - name: Build VoiceSwitch.SharedChecks
+        run: dotnet build dotnet/VoiceSwitch.SharedChecks/VoiceSwitch.SharedChecks.csproj -c Release
+
+      - name: Build VoiceSwitch.WakeReplay
+        run: dotnet build dotnet/VoiceSwitch.WakeReplay/VoiceSwitch.WakeReplay.csproj -c Release
+
+      # The test projects are console runners that exit 1 on any FAIL line, not dotnet test projects.
+      - name: Windows behavior tests
+        run: dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release --no-build
+
+      - name: Shared checks
+        run: dotnet run --project dotnet/VoiceSwitch.SharedChecks/VoiceSwitch.SharedChecks.csproj -c Release --no-build
+
+      # Runs from the repository root, which JournalTests takes as the repo when given no argument.
+      - name: Journal tests
+        run: dotnet run --project tests/journal/JournalTests.csproj -c Release
+
+      # Without swiftc the Swift harnesses are skipped and the C# and source-contract checks still run.
+      - name: Parity
+        run: python tests/parity/run_parity.py

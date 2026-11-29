@@ -7,6 +7,16 @@
       "reason": "macOS selects a prioritized list of capture devices by CoreAudio name or UID; Windows does not expose this ordered fallback list."
     },
     {
+      "key": "dictation.missCaptureDir",
+      "platform": "windows",
+      "reason": "macOS only (README): keeps the audio of short utterances that did not wake, to replay missed wake words; the Windows port has no miss capture."
+    },
+    {
+      "key": "ignoredMicrophones",
+      "platform": "windows",
+      "reason": "macOS drops named CoreAudio inputs from the candidates it records from (PR #93); the Windows port has no microphone priority list to drop them from."
+    },
+    {
       "key": "pauseWhenMicrophoneConnected",
       "platform": "windows",
       "reason": "macOS can pause while a named input device is connected and resume when it disconnects; Windows has no matching setting."

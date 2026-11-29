@@ -535,3 +535,35 @@ sealed class GatedHandoff : IDictationHandoff
         gate.TrySetResult();
     }
 }
+
+// RegisteredSuperwhisperHandoff resolves Superwhisper.exe from HKCR before it calls the injected launcher, so on a
+// Windows host without Superwhisper (a hosted CI runner) every fake launcher is skipped. Register a placeholder under
+// HKCU only when Superwhisper is absent; the fake launchers never start it.
+sealed class FakeSuperwhisperRegistration : IDisposable
+{
+    private const string App = @"Applications\Superwhisper.exe";
+    private readonly bool created;
+
+    private FakeSuperwhisperRegistration(bool created) => this.created = created;
+
+    public static FakeSuperwhisperRegistration Install()
+    {
+        if (!OperatingSystem.IsWindows()) return new(false);
+        using (var existing = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(App))
+        {
+            if (existing is not null) return new(false);
+        }
+
+        using var command = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Classes\" + App + @"\shell\open\command");
+        command.SetValue(null, "\"" + Path.Combine(Path.GetTempPath(), "voice-switch-tests-no-superwhisper", "Superwhisper.exe") + "\" \"%1\"");
+        return new(true);
+    }
+
+    public void Dispose()
+    {
+        if (created && OperatingSystem.IsWindows())
+        {
+            Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\Classes\" + App, throwOnMissingSubKey: false);
+        }
+    }
+}

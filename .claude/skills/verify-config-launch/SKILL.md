@@ -50,8 +50,8 @@ description: 前のコミットで起動できた設定ファイルが、今の�
 
 ## 検査の中身
 
-- `make_inputs.py`: ルートの `config.example*.json` それぞれについて、そのもの、オブジェクトのキーを 1 つずつ抜いたもの（入れ子も配列の中も）、各オブジェクトに未知のキーを足したものを作る。名前は変えた中身を表す（例 `config.example.json-minus-dictation.endSilenceMs`）。コメント付きで JSON として読めない例（Windows 用）は、そのもの 1 つだけを使う。
-- `harness/main.swift`: 本物の `ConfigFile(path:)` に各ファイルを読ませ、`ACCEPT` か `REJECT` を 1 行ずつ出す。`tests/core_sources.py` の `config-launch` に入力ファイルを登録してあり、基準側は `git show <base>:<path>` で同じファイル群を取り出して同じ手順で組む。基準にそのファイルが無ければ、理由を書いて止まる。
+- `make_inputs.py`: ルートの `config.example*.json` と、基準のコミットにある `config.example*.json` のそれぞれについて、そのもの、オブジェクトのキーを 1 つずつ抜いたもの（入れ子も配列の中も）、各オブジェクトに未知のキーを足したものを作る。名前は変えた中身を表す（例 `config.example.json-minus-dictation.endSilenceMs`）。コメント付きで JSON として読めない例（Windows 用）は、そのもの 1 つだけを使う。基準の例から作った入力は、同じ名前・同じ中身のものが今の側にあれば重ねず、中身が違えば `base-` を頭に付けて足す。今の側で消した例も、これで検査に残る。
+- `harness/main.swift`: 本物の `ConfigFile(path:)` に各ファイルを読ませ、`ACCEPT` か `REJECT` を 1 行ずつ出す。`tests/core_sources.py` の `config-launch` に入力ファイルを登録してあり、両側とも、自分のコミットの `tests/core_sources.py` の一覧で組む。基準側は `git show <base>:tests/core_sources.py` で一覧を読み、そこに並ぶファイルを `git show <base>:<path>` で取り出す。型を別ファイルへ移しただけの変更は、これで壊れと見なされない。基準に `config-launch` の一覧が無いときだけ今の一覧を使い、その旨を `note:` で表示する。一覧にあるファイルが基準に無ければ、理由を書いて止まる。
 - 判定は受理か拒否だけ。エラー文や件数は比べない。基準が受理して今が拒否した入力があれば、その名前と「この設定の利用者は起動できなくなる」を表示して終了コード 1。新しく受理されるようになった入力は構わない。
 - `ConfigLaunch.tla`: 設定の編集、再読み込み、終了、起動、新しい版の導入の並びを全部試す。`Gate` は、この検査を通った版かどうか。不変条件 `NoLockout` は「設定ファイルを自分で壊していない利用者が、起動できない状態にならない」。
 
