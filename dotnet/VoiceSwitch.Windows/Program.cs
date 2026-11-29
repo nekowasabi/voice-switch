@@ -544,6 +544,7 @@ public static class UnknownConfigKeys
 {
     // Keys the macOS app reads and this port intentionally does not: the windows entries of allowed_config_field_gaps in
     // tests/parity/contracts/platform_parity.json (embedded at build time), plus `macOS`, the twin of `windows`.
+    // macOS reads names in their exact case, so these match ordinally (see ConfigLoader.UnknownKeys).
     private static readonly Lazy<IReadOnlySet<string>> MacOnly = new(() =>
     {
         using var stream = typeof(UnknownConfigKeys).Assembly.GetManifestResourceStream("platform_parity.json")
@@ -553,7 +554,7 @@ public static class UnknownConfigKeys
             .Where(gap => gap.GetProperty("platform").GetString() == "windows")
             .Select(gap => gap.GetProperty("key").GetString() ?? "")
             .Append("macOS")
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .ToHashSet(StringComparer.Ordinal);
     });
 
     public static IReadOnlyList<string> In(string configPath) => ConfigLoader.UnknownKeys(configPath, MacOnly.Value);

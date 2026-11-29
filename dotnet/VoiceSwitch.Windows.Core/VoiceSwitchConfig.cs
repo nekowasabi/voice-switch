@@ -211,33 +211,40 @@ public static class ConfigLoader
 
     // Key paths in the file that no config record reads (a typo, a removed setting). The file is walked against the
     // serializer's own contract for VoiceSwitchConfig, so the known keys are the records' properties, matched the way
-    // Load matches them. `ignored` holds dotted paths, without array indexes, that another platform reads and this one
-    // intentionally does not; their values are not looked into.
+    // Load matches them. `ignored` holds dotted paths, without array indexes, that macOS reads and this port
+    // intentionally does not; their values are not looked into. macOS reads names in their exact case, so each matches
+    // key by key, ordinally, never as joined text: a literal key "microphones[1]" or "dictation.triage" is not one.
     public static IReadOnlyList<string> UnknownKeys(string path, IReadOnlySet<string> ignored)
     {
+        var ignoredKeys = ignored.Select(dotted => dotted.Split('.')).ToArray();
         using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
         {
             CommentHandling = Options.ReadCommentHandling,
             AllowTrailingCommas = Options.AllowTrailingCommas,
         });
         var unknown = new List<string>();
-        Walk(document.RootElement, Options.GetTypeInfo(typeof(VoiceSwitchConfig)), "");
+        Walk(document.RootElement, Options.GetTypeInfo(typeof(VoiceSwitchConfig)), "", []);
         return unknown;
 
-        void Walk(JsonElement json, JsonTypeInfo type, string at)
+        // `keys` is the object keys on the way to `json`, array indexes left out; `at` is the same path for display.
+        void Walk(JsonElement json, JsonTypeInfo type, string at, string[] keys)
         {
             if (type.Kind == JsonTypeInfoKind.Object && json.ValueKind == JsonValueKind.Object)
             {
                 foreach (var member in json.EnumerateObject())
                 {
-                    var key = at.Length == 0 ? member.Name : $"{at}.{member.Name}";
+                    // A key holding ".", "[" or "]" is quoted so the path does not read as the nested one it spells.
+                    var name = member.Name.IndexOfAny(['.', '[', ']']) >= 0 ? $"\"{member.Name}\"" : member.Name;
+                    var key = at.Length == 0 ? name : $"{at}.{name}";
+                    string[] memberKeys = [.. keys, member.Name];
                     // Set is null for a get-only member (EffectiveLocale, NoWakeWordConfig.Enabled): written, never read.
                     var property = type.Properties.FirstOrDefault(p => p.Set is not null && string.Equals(p.Name, member.Name, StringComparison.OrdinalIgnoreCase));
                     if (property is not null)
                     {
-                        Walk(member.Value, Options.GetTypeInfo(property.PropertyType), key);
+                        Walk(member.Value, Options.GetTypeInfo(property.PropertyType), key, memberKeys);
                     }
-                    else if (!ignored.Contains(Regex.Replace(key, @"\[\d+\]", "")))
+                    // Why: JsonDocument keeps a key written twice; report its path once.
+                    else if (!ignoredKeys.Any(ignoredPath => ignoredPath.SequenceEqual(memberKeys, StringComparer.Ordinal)) && !unknown.Contains(key))
                     {
                         unknown.Add(key);
                     }
@@ -248,7 +255,7 @@ public static class ConfigLoader
                 var index = 0;
                 foreach (var item in json.EnumerateArray())
                 {
-                    Walk(item, Options.GetTypeInfo(element), $"{at}[{index++}]");
+                    Walk(item, Options.GetTypeInfo(element), $"{at}[{index++}]", keys);
                 }
             }
         }
