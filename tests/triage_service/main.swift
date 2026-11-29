@@ -233,8 +233,30 @@ func runCases() {
         expect("\(name): a cached row not asked with context", r, id, stage: .done, sends: 1)
         if hits != 1 { fail("\(name): a cached row not asked with context: asked Jev \(hits) times, want 1") }
     }
+
+    // 4. Only rows the app wrote itself: a first service asks Jev once and caches the answer; a second service on the
+    // same HOME, with no proposal for the utterance (proposals.jsonl removed), must reuse that row without asking.
+    // tests/test_triage_service.py then has the CLI read the same row from the HOME this prints.
+    if let first = run("cache-shared") {
+        serve(body(nine))
+        let id = first.say()
+        first.settle(id)
+        expect("cache-shared: the first read", first, id, stage: .done, sends: 1)
+        if hits != 1 { fail("cache-shared: the first read asked Jev \(hits) times, want 1") }
+        let file = first.home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
+        if (try? FileManager.default.removeItem(at: file)) == nil { fail("cache-shared: could not remove proposals.jsonl") }
+        DictationHistory.shared.clear()  // the history refuses an id it already holds
+        if let second = run("cache-shared-again", home: first.home) {
+            // A miss would read this body, whose gate is a choice, and hold the row in review.
+            serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))
+            second.settle(second.say(id))
+            expect("cache-shared: the app's own row read again", second, id, stage: .done, sends: 1)
+            if hits != 0 { fail("cache-shared: the app's own row read again asked Jev \(hits) times, want 0") }
+            print("cache-shared home \(first.home.path)")
+        }
+    }
 }
 MainActor.assumeIsolated { runCases() }
 
-if failures == 0 { print("PASS triage service: 9 cases over a stubbed HTTP 200 (classification, restore, cache)") }
+if failures == 0 { print("PASS triage service: 10 cases over a stubbed HTTP 200 (classification, restore, cache)") }
 exit(failures == 0 ? 0 : 1)
