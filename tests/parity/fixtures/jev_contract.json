@@ -721,6 +721,567 @@
         }
       },
       "triage": null
+    },
+    {
+      "name": "a whole number too large for a Double (10**309) under an unasked id drops only that answer and fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"verify_route\":{\"type\":\"noul\",\"noul\":1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a gate given as a whole number too large for a Double drops that gate and fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a gate that underflows to zero (1e-400) is unreadable and fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":1e-400}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a negative gate that underflows to zero (-1e-999) is unreadable and fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":-1e-999},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "an unasked choice confidence that underflows to zero fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"verify_route\":{\"type\":\"choice\",\"choice\":\"a\",\"confidence\":1e-400}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a number that underflows outside the answers is not read and does not fail the body",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1}},\"note\":1e-400}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": {
+        "is_filler": 0.1,
+        "keep_note": 0.1,
+        "kind_computer_change": 0.1,
+        "kind_delegate": 0.1,
+        "kind_look_up": 0.1,
+        "kind_self_task": 0.1,
+        "kind_write_text": 0.1,
+        "needs_local": 0.1,
+        "wants_action": 0.1
+      }
+    },
+    {
+      "name": "a repeated question id keeps its first answer",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"wants_action\":{\"type\":\"noul\",\"noul\":0.9}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": {
+        "is_filler": 0.1,
+        "keep_note": 0.1,
+        "kind_computer_change": 0.1,
+        "kind_delegate": 0.1,
+        "kind_look_up": 0.1,
+        "kind_self_task": 0.1,
+        "kind_write_text": 0.1,
+        "needs_local": 0.1,
+        "wants_action": 0.1
+      }
+    },
+    {
+      "name": "a repeated gate whose second answer is unreadable keeps the first",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":\"bad\"}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": {
+        "is_filler": 0.1,
+        "keep_note": 0.1,
+        "kind_computer_change": 0.1,
+        "kind_delegate": 0.1,
+        "kind_look_up": 0.1,
+        "kind_self_task": 0.1,
+        "kind_write_text": 0.1,
+        "needs_local": 0.1,
+        "wants_action": 0.1
+      }
+    },
+    {
+      "name": "a repeated noul inside an answer keeps the first, an unreadable one too",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":\"bad\",\"noul\":0.1}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a repeated answers object keeps the first",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1}},\"answers\":{}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": {
+        "is_filler": 0.1,
+        "keep_note": 0.1,
+        "kind_computer_change": 0.1,
+        "kind_delegate": 0.1,
+        "kind_look_up": 0.1,
+        "kind_self_task": 0.1,
+        "kind_write_text": 0.1,
+        "needs_local": 0.1,
+        "wants_action": 0.1
+      }
+    },
+    {
+      "name": "a lone surrogate in an unasked choice fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"verify_route\":{\"type\":\"choice\",\"choice\":\"\\ud800\",\"confidence\":0.9}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in a type fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"verify_route\":{\"type\":\"\\ud800\",\"noul\":0.5}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in a key of an answer fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1,\"\\ud800\":1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1}}}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in a string nobody reads does not fail the body",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1}},\"note\":\"\\ud800\"}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": {
+        "is_filler": 0.1,
+        "keep_note": 0.1,
+        "kind_computer_change": 0.1,
+        "kind_delegate": 0.1,
+        "kind_look_up": 0.1,
+        "kind_self_task": 0.1,
+        "kind_write_text": 0.1,
+        "needs_local": 0.1,
+        "wants_action": 0.1
+      }
+    },
+    {
+      "name": "a body nested 512 deep is read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1}},\"note\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "answers": {
+        "is_filler": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "wants_action": {
+          "noul": 0.1
+        }
+      },
+      "triage": {
+        "is_filler": 0.1,
+        "keep_note": 0.1,
+        "kind_computer_change": 0.1,
+        "kind_delegate": 0.1,
+        "kind_look_up": 0.1,
+        "kind_self_task": 0.1,
+        "kind_write_text": 0.1,
+        "needs_local": 0.1,
+        "wants_action": 0.1
+      }
+    },
+    {
+      "name": "a body nested 513 deep fails the whole body",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1}},\"note\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
+      "answers": {},
+      "triage": null
     }
   ]
 }
