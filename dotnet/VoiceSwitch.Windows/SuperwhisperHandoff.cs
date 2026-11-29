@@ -680,7 +680,10 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        // The ACL read maps unexpected Win32 errors to InvalidOperationException or NotSupportedException (a volume
+        // without security); the sweep is cleanup, so none of them may stop the start.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+                                       or InvalidOperationException or NotSupportedException or ArgumentException)
         {
             Log.Info($"dictation handoff: sweep skipped: {ex.Message}");
         }
