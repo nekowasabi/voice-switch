@@ -8,9 +8,72 @@ internal static class ProcessDeadlineTests
 {
     private const string Dictation = "editorに「ハロー」と送って";
 
-    // Mac waitForTmux gives each tmux call 5 s, kills it and logs "nothing sent". A hung send-keys then reads as
-    // SendFailed with the body (the handoff pastes it); a hung list-panes reads as NotRouted.
+    // Mac waitForTmux gives each tmux call 5 s and kills it. A hung list-panes reads as NotRouted ("nothing sent");
+    // a hung send-keys reads as SendFailed with the body (the handoff pastes it) and says the text may still arrive.
     public static TestOutcome HungTmuxCallSendsNothing()
+    {
+        var run = RunRoutes(FakeWsl("send-keys", Hang), FakeWsl("list-panes", Hang));
+        if (run.Error is not null)
+        {
+            return TestOutcome.Fail(run.Error);
+        }
+
+        var (results, text, killed) = (run.Results, run.Log, run.Killed);
+        return results[0] == RouteResult.SendFailed("ハロー")
+            && results[1] == RouteResult.NotRouted
+            && text.Contains("tmux: send-keys timed out after 5 s; the text may still arrive", StringComparison.Ordinal)
+            && text.Contains("tmux: list-panes timed out after 5 s; nothing sent", StringComparison.Ordinal)
+            && !text.Contains("dictation delivered", StringComparison.Ordinal)
+            && killed
+            ? TestOutcome.Pass()
+            : TestOutcome.Fail($"send={results[0]} list={results[1]} killed={killed}\n{text}");
+    }
+
+    // A live server with one pane: send-keys exits 0, so the dictation counts as sent and nothing is pasted.
+    public static TestOutcome HealthyTmuxCallDelivers() =>
+        ExpectSent(FakeWsl(null, default), "a healthy tmux");
+
+    // Mac checks isRunning after its deadline. A send-keys that already exited 0 while a leftover child still held
+    // its output pipe did its work, so it must count as sent, not as a timeout that also pastes the body.
+    public static TestOutcome ExitedAtDeadlineCountsAsSent() =>
+        ExpectSent(
+            FakeWsl("send-keys", ("sleep 7 & exit 0", "Start-Process -NoNewWindow powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 7'; exit 0")),
+            "a send-keys that exited 0 at the deadline");
+
+    // tmux explains a failed send-keys on stderr ("can't find pane"); the log line carries it like list-panes does.
+    public static TestOutcome SendKeysStderrIsLogged()
+    {
+        var run = RunRoutes(FakeWsl("send-keys", ("echo 'no such pane' >&2; exit 1", "[Console]::Error.Write('no such pane'); exit 1")));
+        if (run.Error is not null)
+        {
+            return TestOutcome.Fail(run.Error);
+        }
+
+        return run.Results[0] == RouteResult.SendFailed("ハロー")
+            && run.Log.Contains("tmux: send-keys exited 1: no such pane", StringComparison.Ordinal)
+            ? TestOutcome.Pass()
+            : TestOutcome.Fail($"send={run.Results[0]}\n{run.Log}");
+    }
+
+    private static TestOutcome ExpectSent(Func<List<int>, Func<ProcessStartInfo, Process?>> wsl, string what)
+    {
+        var run = RunRoutes(wsl);
+        if (run.Error is not null)
+        {
+            return TestOutcome.Fail(run.Error);
+        }
+
+        return run.Results[0] == RouteResult.Sent
+            && run.Log.Contains("dictation delivered: pane %1", StringComparison.Ordinal)
+            && !run.Log.Contains("timed out", StringComparison.Ordinal)
+            ? TestOutcome.Pass()
+            : TestOutcome.Fail($"{what} gave {run.Results[0]}\n{run.Log}");
+    }
+
+    private sealed record RouteRun(RouteResult[] Results, string Log, bool Killed, string? Error = null);
+
+    // Routes the dictation once per fake wsl.exe, side by side, with pane Jev off and the log captured.
+    private static RouteRun RunRoutes(params Func<List<int>, Func<ProcessStartInfo, Process?>>[] wsls)
     {
         var keys = new[] { "TYPESAFE_API_KEY", "JEV_API_KEY" };
         var savedKeys = keys.Select(Environment.GetEnvironmentVariable).ToArray();
@@ -27,27 +90,17 @@ internal static class ProcessDeadlineTests
             }
 
             Console.SetOut(log);
-            var hungSend = TmuxPaneRouter.RouteAsync(Dictation, FakeWsl("send-keys", started));
-            var hungList = TmuxPaneRouter.RouteAsync(Dictation, FakeWsl("list-panes", started));
+            var routes = wsls.Select(wsl => TmuxPaneRouter.RouteAsync(Dictation, wsl(started))).ToArray();
             try
             {
-                Task.WhenAll(hungSend, hungList).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
+                Task.WhenAll(routes).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
             }
             catch (TimeoutException)
             {
-                return TestOutcome.Fail("a hung tmux call still held the router after 30 s");
+                return new RouteRun([], "", false, "a tmux call still held the router after 30 s");
             }
 
-            var text = output.ToString();
-            var killed = started.All(Gone);
-            return hungSend.Result == RouteResult.SendFailed("ハロー")
-                && hungList.Result == RouteResult.NotRouted
-                && text.Contains("tmux: send-keys timed out after 5 s; nothing sent", StringComparison.Ordinal)
-                && text.Contains("tmux: list-panes timed out after 5 s; nothing sent", StringComparison.Ordinal)
-                && !text.Contains("dictation delivered", StringComparison.Ordinal)
-                && killed
-                ? TestOutcome.Pass()
-                : TestOutcome.Fail($"send={hungSend.Result} list={hungList.Result} killed={killed}\n{text}");
+            return new RouteRun(routes.Select(route => route.Result).ToArray(), output.ToString(), started.All(Gone));
         }
         finally
         {
@@ -126,12 +179,14 @@ internal static class ProcessDeadlineTests
     private static RecognitionRequest Request() =>
         new(7, RecognitionExtent.ClosedUtterance, new SampleRange(0, 10), ImmutableArray.Create(new short[10]));
 
-    // Stands in for wsl.exe: the named tmux call never exits, the others answer like a live server with one pane.
-    private static Func<ProcessStartInfo, Process?> FakeWsl(string hangOn, List<int> started) => psi =>
+    private static readonly (string Unix, string Windows) Hang = ("exec sleep 30", "Start-Sleep -Seconds 30");
+
+    // Stands in for wsl.exe: the named tmux call runs script, the others answer like a live server with one pane.
+    private static Func<List<int>, Func<ProcessStartInfo, Process?>> FakeWsl(string? scripted, (string Unix, string Windows) script) => started => psi =>
     {
         var args = psi.ArgumentList.ToList();
         var call = args.Contains("send-keys") ? "send-keys" : args.Contains("list-panes") ? "list-panes" : "probe";
-        var (unix, windows) = call == hangOn ? ("exec sleep 30", "Start-Sleep -Seconds 30")
+        var (unix, windows) = call == scripted ? script
             : call == "probe" ? ("printf '%s\\n%s' /usr/bin/tmux /tmp/tmux-test/default", "[Console]::Out.Write('/usr/bin/tmux' + [char]10 + '/tmp/tmux-test/default')")
             : call == "list-panes" ? ("printf '%s\\t%s\\t%s\\t%s\\n' %1 work editor vim", "[Console]::Out.Write('%1' + [char]9 + 'work' + [char]9 + 'editor' + [char]9 + 'vim' + [char]10)")
             : ("exit 0", "exit 0");
