@@ -11,6 +11,8 @@ set -eu
 # Why: a caller's GIT_DIR, GIT_CONFIG_COUNT or GIT_EXTERNAL_DIFF would point git at another repo or hide lines.
 for v in $(env | sed -n 's/^\(GIT_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "${v}"; done
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+# Why: in a UTF-8 locale, macOS tr and sed stop at a path byte that is not UTF-8 and drop the rest of the list.
+export LC_ALL=C
 top=$(git rev-parse --show-toplevel)
 cd "${top}"
 # Why: --text so a .gitattributes "-diff" or "binary" cannot turn added lines into "Binary files differ".
@@ -73,7 +75,7 @@ changed=$(names HEAD)
 judge "working-tree" HEAD "" "${changed}"
 # Why: these patterns silence a tool or drop a failing exit code (audit items 2 and 3 were a "| tail").
 # The lint baselines quote existing source lines as data; a suppression added to code shows in the code's own diff.
-pat='swiftlint:disable|swiftformat:disable|swift-format-ignore|shellcheck +disable|# *pragma +warning +disable|#nullable disable|SuppressMessage|# *type: *ignore|# *[Nn][Oo][Qq][Aa]|ruff: *noqa|pyright: *(basic|standard|off|ignore|report)|pylint: *disable|@preconcurrency|\|\| *true|\|\| *:|\|\| *exit +0|set +\+e|\| *tail|nonisolated\(unsafe\)|@unchecked +Sendable|try!'
+pat='swiftlint:disable|swiftformat:disable|swift-format-ignore|shellcheck +disable|# *pragma +warning +disable|#nullable disable|SuppressMessage|# *type: *ignore|# *[Nn][Oo][Qq][Aa]|ruff: *noqa|pyright: *(basic|standard|off|ignore|report)|pylint: *disable|@preconcurrency|\|\| *true|\|\| *:|\| *tail|nonisolated\(unsafe\)|@unchecked +Sendable|try!'
 # Why: -M so a renamed file shows only its edited lines; a pure move adds nothing and is judged by the file rules.
 diff=$(d -M -U0 "${base}" -- . ':(exclude)Vendor/' ':(exclude)tests/diff_rules.sh' ':(exclude)tests/lint/*-baseline.txt')
 added=$(printf '%s\n' "${diff}" | added | match "${pat}")

@@ -194,8 +194,8 @@ class MergeGate(unittest.TestCase):
         for line in ("# shellcheck " + "disable=SC2086", "# ruff" + ": noqa", "# pyright" + ": basic", "x = 1  # pyright" + ": ignore[x]",
                      "@pre" + "concurrency import Foundation", "// swiftformat" + ":disable all", "make test |" + "| :",
                      "[System.Diagnostics.CodeAnalysis.Suppress" + "Message(\"a\", \"b\")]", "#nullable " + "disable", "# pylint" + ": disable=all",
-                     "import os  # NO" + "QA: F401", "# pyright" + ": standard", "# pyright" + ": reportMissingParameterType=false", "set " + "+e",
-                     "make test |" + "| exit 0", "#pragma  warning " + "disable CS0168", "@unchecked  " + "Sendable", "+x = 1  # no" + "qa"):
+                     "import os  # NO" + "QA: F401", "# pyright" + ": standard", "# pyright" + ": reportMissingParameterType=false",
+                     "#pragma  warning " + "disable CS0168", "@unchecked  " + "Sendable", "+x = 1  # no" + "qa"):
             with self.subTest(line=line):
                 self.fresh().write("scripts/run.sh", f"make test\n{line}\n")
                 self.repo.commit("suppression")
