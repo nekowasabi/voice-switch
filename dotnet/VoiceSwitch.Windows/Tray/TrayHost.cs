@@ -33,6 +33,7 @@ public static class TrayHost
                 return 0;
             }
 
+            VoiceSwitch.Windows.UnknownConfigKeys.Warn(options.ConfigPath, VoiceSwitch.Windows.Log.Info);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             // Built on this STA thread before the runtime exists; the runtime reaches them only through the hooks below.

@@ -48,6 +48,7 @@ public static class Program
             var config = ConfigLoader.Load(configPath);
             if (options.CheckPaths.Count > 0)
             {
+                UnknownConfigKeys.Reject(configPath);
                 var recognizer = new SpeechPowerShellDictationRecognizer(config);
                 try
                 {
@@ -61,6 +62,7 @@ public static class Program
                 }
             }
 
+            UnknownConfigKeys.Warn(configPath, Log.Info);
             if (options.InputWavPath is not null && config.Dictation is null)
             {
                 throw new ArgumentException("--input-wav requires a config with dictation.");
@@ -534,6 +536,52 @@ public sealed class ResidentRuntime
         }
 
         return true;
+    }
+}
+
+// Keys in config.json that no Windows setting reads. Launch logs each one and starts anyway; --check fails on them.
+public static class UnknownConfigKeys
+{
+    // Keys the macOS app reads and this port intentionally does not: the windows entries of allowed_config_field_gaps in
+    // tests/parity/contracts/platform_parity.json (embedded at build time), plus `macOS`, the twin of `windows`.
+    private static readonly Lazy<IReadOnlySet<string>> MacOnly = new(() =>
+    {
+        using var stream = typeof(UnknownConfigKeys).Assembly.GetManifestResourceStream("platform_parity.json")
+            ?? throw new InvalidOperationException("platform_parity.json is not embedded in this build");
+        using var contract = JsonDocument.Parse(stream);
+        return contract.RootElement.GetProperty("allowed_config_field_gaps").EnumerateArray()
+            .Where(gap => gap.GetProperty("platform").GetString() == "windows")
+            .Select(gap => gap.GetProperty("key").GetString() ?? "")
+            .Append("macOS")
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    });
+
+    public static IReadOnlyList<string> In(string configPath) => ConfigLoader.UnknownKeys(configPath, MacOnly.Value);
+
+    // Never throws: this is advice, and launch must go on to report an unreadable file the way it already does.
+    public static void Warn(string configPath, Action<string> log)
+    {
+        try
+        {
+            foreach (var key in In(configPath))
+            {
+                log($"config warning: unknown key {key}; no setting reads it, so it has no effect");
+            }
+        }
+        // Why: any failure here (an unreadable file, a build without the embedded contract) must not stop the tray.
+        catch (Exception ex)
+        {
+            log($"config warning: unknown keys not checked: {ex.Message}");
+        }
+    }
+
+    public static void Reject(string configPath)
+    {
+        var keys = In(configPath);
+        if (keys.Count > 0)
+        {
+            throw new InvalidDataException($"unknown config keys, no setting reads them: {string.Join(", ", keys)}");
+        }
     }
 }
 

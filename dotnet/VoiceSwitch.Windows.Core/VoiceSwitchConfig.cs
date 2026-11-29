@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -207,6 +208,57 @@ public static class ConfigLoader
         config.StopWords is null && DefaultStopWords.TryGetValue(config.EffectiveLocale, out var words)
             ? config with { StopWords = [.. words] }
             : config;
+
+    // Key paths in the file that no config record reads (a typo, a removed setting). The file is walked against the
+    // serializer's own contract for VoiceSwitchConfig, so the known keys are the records' properties, matched the way
+    // Load matches them. `ignored` holds dotted paths, without array indexes, that another platform reads and this one
+    // intentionally does not; their values are not looked into.
+    public static IReadOnlyList<string> UnknownKeys(string path, IReadOnlySet<string> ignored)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(path), new JsonDocumentOptions
+        {
+            CommentHandling = Options.ReadCommentHandling,
+            AllowTrailingCommas = Options.AllowTrailingCommas,
+        });
+        var unknown = new List<string>();
+        Walk(document.RootElement, Options.GetTypeInfo(typeof(VoiceSwitchConfig)), "");
+        return unknown;
+
+        void Walk(JsonElement json, JsonTypeInfo type, string at)
+        {
+            if (type.Kind == JsonTypeInfoKind.Object && json.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var member in json.EnumerateObject())
+                {
+                    var key = at.Length == 0 ? member.Name : $"{at}.{member.Name}";
+                    // Set is null for a get-only member (EffectiveLocale, NoWakeWordConfig.Enabled): written, never read.
+                    var property = type.Properties.FirstOrDefault(p => p.Set is not null && string.Equals(p.Name, member.Name, StringComparison.OrdinalIgnoreCase));
+                    if (property is not null)
+                    {
+                        Walk(member.Value, Options.GetTypeInfo(property.PropertyType), key);
+                    }
+                    else if (!ignored.Contains(Regex.Replace(key, @"\[\d+\]", "")))
+                    {
+                        unknown.Add(key);
+                    }
+                }
+            }
+            else if (type.Kind == JsonTypeInfoKind.Enumerable && json.ValueKind == JsonValueKind.Array && ElementOf(type.Type) is { } element)
+            {
+                var index = 0;
+                foreach (var item in json.EnumerateArray())
+                {
+                    Walk(item, Options.GetTypeInfo(element), $"{at}[{index++}]");
+                }
+            }
+        }
+
+        // JsonTypeInfo.ElementType is .NET 9; on .NET 8 the element comes from the array or IEnumerable<T> itself.
+        static Type? ElementOf(Type type) => type.IsArray
+            ? type.GetElementType()
+            : type.GetInterfaces().Append(type)
+                .FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+    }
 
     public static string ToJsonArray(IEnumerable<string> values) =>
         JsonSerializer.Serialize(values.ToArray(), Options);
