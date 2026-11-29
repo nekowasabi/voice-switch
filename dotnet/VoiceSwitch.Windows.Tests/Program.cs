@@ -14,6 +14,7 @@ if (args is ["--child", var mode])
     return Child(mode);
 }
 
+using var superwhisper = FakeSuperwhisperRegistration.Install();
 var tests = new (string Name, Func<TestOutcome> Test)[]
 {
     ("controlled handoff ignores results already present before launch", () => Check(NoWakeTests.FreshResultsOnly())),
@@ -301,7 +302,10 @@ foreach (var (name, test) in tests)
         continue;
     }
 
-    var outcome = test();
+    TestOutcome outcome;
+    // An exception fails its test, not the run: the remaining tests still report and the exit stays 1.
+    try { outcome = test(); }
+    catch (Exception ex) { outcome = TestOutcome.Fail(ex.ToString()); }
     if (outcome.Status == TestStatus.Pass)
     {
         Console.WriteLine($"PASS {name}");
