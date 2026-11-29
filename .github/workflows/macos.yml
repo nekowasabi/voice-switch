@@ -39,6 +39,20 @@ jobs:
       - name: swift build -c release
         run: swift build -c release
 
+      # Pinned tools for tests/lint/ratchet.sh. GitHub sets CI=true, so a missing tool or another version fails.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.4"
+
+      - name: Install shellcheck 0.11.0
+        run: |
+          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.aarch64.tar.xz | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
+
+      # Fails on a diagnostic missing from tests/lint/*-baseline.txt and on a baseline line that no longer occurs.
+      - name: Lint ratchet (Swift, Python, shell)
+        run: sh tests/lint/ratchet.sh
+
       - name: sh tests/check.sh
         env:
           # The TLA+ checks fetch the pinned tla2tools.jar with gh release download.
