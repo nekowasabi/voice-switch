@@ -39,7 +39,9 @@ internal static class ProcessDeadlineTests
     // The fake hands the call over only once it has exited. On CI run 46265281671 the Windows fake had not exited by the
     // 5 s deadline (likely a slow PowerShell start), so the call was a real timeout. The child lives 30 s, so even after
     // the fake's 15 s exit wait it still holds the pipe past the deadline, and only the deadline can end the call.
-Wsl("send-keys", ("sleep 30 & exit 0", "Start-Process -NoNewWindow powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 30'; exit 0"), exitedFirst: true),
+    public static TestOutcome ExitedAtDeadlineCountsAsSent() =>
+        ExpectSent(
+            FakeWsl("send-keys", ("sleep 30 & exit 0", "Start-Process -NoNewWindow powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 30'; exit 0"), exitedFirst: true),
             "a send-keys that exited 0 at the deadline", atDeadline: true);
 
     // tmux explains a failed send-keys on stderr ("can't find pane"); the log line carries it like list-panes does.
