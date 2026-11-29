@@ -81,7 +81,7 @@ let staleRoute = await deliver(stale, "codexに「古い依頼」と送って", 
 expect(staleRoute == nil && sentKeys() == before && journalDelivery(stale) == "missing", "stale generation is not sent",
        "route=\(String(describing: staleRoute?.disposition)) sent-changed=\(sentKeys() != before) journal=\(journalDelivery(stale))")
 
-// Sticky paste, wake action, local-transcription paste (MacApp.swift) go through deliverThenJournal: the journal gets what the
+// Sticky paste and local-transcription paste (MacApp.swift) go through deliverThenJournal: the journal gets what the
 // attempt says happened. An attempt that delivered nothing answers .history (StickySession.journalDelivery with no paste),
 // so the utterance stays a row triage sees instead of a row marked delivered.
 @MainActor func attemptSticky(_ id: UUID, _ text: String, generation: Int? = nil, answer: JournalDelivery) async -> (JournalDelivery?, Bool) {
@@ -115,9 +115,9 @@ expect(stickyStaleDelivery == nil && !staleRan && journalDelivery(stickyStale) =
 // The table every path uses (JournalDelivery.reached): the target when it delivered, else Superwhisper's auto-paste, else
 // history. Each row is driven through deliverThenJournal so the journal and triage show it, not just the value.
 for (target, delivered, pasted, want) in [(JournalDelivery.sticky, true, false, "sticky"), (.pane, true, false, "pane"),
-                                          (.paste, true, false, "paste"), (.action, true, true, "action"),
+                                          (.paste, true, false, "paste"), (.pane, true, true, "pane"),
                                           (.sticky, false, false, "history"), (.paste, false, false, "history"),
-                                          (.action, false, false, "history"), (.action, false, true, "paste")] {
+                                          (.pane, false, true, "paste")] {
     let id = UUID()
     let (_, _) = await attemptSticky(id, "表の行 \(target) \(delivered) \(pasted)",
                                      answer: .reached(target, delivered: delivered, superwhisperPasted: pasted))
@@ -136,36 +136,15 @@ for (answer, want) in [(JournalDelivery.sticky, "sticky"), (.history, "history")
            "clear during delivery keeps the \(want) row", "journal=\(journalDelivery(id)) rows=\(rowCount(id)) listed=\(listed) triage=\(triaged.contains(id))")
 }
 
-// Wake actions (MacApp.swift handoff, deliverThenJournal + the real Platform runners): the row is written when the action
-// launches, so the handoff does not wait for the exit and the row is on disk even if the app quits. A launch that failed is
-// history, or paste only when Superwhisper ran in a mode known to auto-paste. A later exit writes nothing more.
-@MainActor func launchAction(_ id: UUID, pasted: Bool, _ launch: () -> Bool) async -> (row: String, rows: Int, seconds: Double) {
-    let started = Date()
-    await deliverThenJournal(id: id, text: "アクションの口述 \(id)", origin: wake, expectedGeneration: history.generation, policy: .disabled,
-                             history: history) { .reached(.action, delivered: launch(), superwhisperPasted: pasted) }
-    return (journalDelivery(id), rowCount(id), Date().timeIntervalSince(started))
-}
-let slowExit = { (code: Int) -> Process in
-    let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", "sleep 0.8; exit \(code)"]; return p
-}
-let unlaunchable = { () -> Process in let p = Process(); p.executableURL = URL(fileURLWithPath: "/nonexistent/open"); return p }
-var launchedActions: [UUID] = []
-for (name, pasted, want, launch) in [
-    ("command that exits 42 later", false, "action", { Platform.runCommand("cat >/dev/null; sleep 0.8; exit 42", stdin: "x", quiet: true) }),
-    ("open that exits 1 later", false, "action", { Platform.runURLProcess(slowExit(1), wait: false, quiet: true) }),
-    ("open that cannot launch", false, "history", { Platform.runURLProcess(unlaunchable(), wait: false, quiet: true) }),
-    ("open that cannot launch after a known auto-paste", true, "paste", { Platform.runURLProcess(unlaunchable(), wait: false, quiet: true) }),
-] as [(String, Bool, String, () -> Bool)] {
-    let id = UUID()
-    let (row, rows, seconds) = await launchAction(id, pasted: pasted, launch)
-    launchedActions.append(id)
-    expect(row == want && rows == 1 && seconds < 0.5 && triaged.contains(id) == (want == "history"), "action \(name) is journaled as \(want) at launch",
-           "journal=\(row) rows=\(rows) seconds=\(String(format: "%.2f", seconds)) triage=\(triaged.contains(id))")
-}
-try? await Task.sleep(nanoseconds: 1_200_000_000)  // the slow children have exited by now
-for id in launchedActions {
-    expect(rowCount(id) == 1, "action row stays one after its exit", "rows=\(rowCount(id)) journal=\(journalDelivery(id))")
-}
+// Wake actions (MacApp.swift handoff) are journaled as action and enter history before they run, as before R1: the row is on
+// disk even if the app quits while a POST waits, and an action row never reaches triage, so a POST the receiver already
+// processed is never sent again from the list, whatever the action returns.
+let actionRow = UUID()
+DictationJournal.note(actionRow, delivery: .action)
+let actionAdded = history.add(id: actionRow, text: "アクションの口述", origin: wake, expectedGeneration: history.generation, policy: .disabled)
+expect(actionAdded && journalDelivery(actionRow) == "action" && rowCount(actionRow) == 1 && !triaged.contains(actionRow),
+       "action row is journaled before it runs and not listed",
+       "added=\(actionAdded) journal=\(journalDelivery(actionRow)) rows=\(rowCount(actionRow)) triage=\(triaged.contains(actionRow))")
 
 if failures > 0 {
     print("FAIL DeliveredNotListed: \(failures) check(s) failed")

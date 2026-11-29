@@ -58,11 +58,13 @@ def check_wiring(repo):
     assert mode_override in handoff and enter_mode in handoff
     assert handoff.index(mode_override) < handoff.index(enter_mode)
     # Wake actions and triage routes share executeWakeAction; handoff runs it without waiting, before pane routing.
-    # The handoff journals the action at launch (PR R1): executeWakeAction's Bool is action, a failed launch is paste only when
-    # Superwhisper ran in a mode known to auto-paste, else history so triage lists it.
-    run_action = "let launched = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)"
-    assert "return .reached(.action, delivered: launched, superwhisperPasted: pasted)" in handoff
-    assert "let pasted = modeRequested && superwhisperAutoPaste(wantedMode, modeJsons: readSuperwhisperModeJsons()) == true" in handoff
+    run_action = "_ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)"
+    # An action is journaled as action and enters history before it runs: the row survives a quit during a POST, never reaches
+    # triage (a POST the receiver already processed is not sent again), and a refused add (history cleared) skips the action.
+    note_action = "DictationJournal.note(sessionID, delivery: .action)"
+    add_action = "guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }\n        " + run_action
+    assert note_action in handoff and add_action in handoff
+    assert handoff.index(note_action) < handoff.index(add_action)
     route_call = route_marker(handoff)
     assert run_action in handoff and route_call in handoff
     action_pos = handoff.index(run_action)
@@ -110,10 +112,9 @@ mutations = [
     ("MacApp.swift", "Platform.runCommand(command, stdin: text"),
     ("MacApp.swift", '"VOICE_SWITCH_APP": app'),
     ("MacApp.swift", "process.arguments = action.openArguments(input: text)"),
-    ("MacApp.swift", "let launched = await executeWakeAction(action"),
-    ("MacApp.swift", "delivered: launched, superwhisperPasted: pasted)"),
-    ("MacApp.swift", "modeRequested && superwhisperAutoPaste(wantedMode"),
-    ("MacApp.swift", "readSuperwhisperModeJsons()) == true"),
+    ("MacApp.swift", "app: target?.bundleIdentifier)\n        return .delivered\n"),
+    ("MacApp.swift", "DictationJournal.note(sessionID, delivery: .action)"),
+    ("MacApp.swift", "else { return .delivered }\n        _ = await executeWakeAction(action"),
     ("MacApp.swift", "delivered: state.deliveries > 0"),
     ("MacApp.swift", "return .reached(.paste, delivered:"),
     ("MacApp.swift", "if isHead && start == nil"),
