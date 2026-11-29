@@ -556,10 +556,13 @@ def cache_path(device: str, day: date) -> Path:
     return cache_directory() / device / f"{day}.jsonl"
 
 
-def records(path: Path, *, strict: bool = False) -> Iterator[Record]:
+def records(
+    path: Path, *, strict: bool = False, unread: bool = False,
+) -> Iterator[Record]:
     """Yield (id, object, bytes) for each JSON object line of a file that has an id.
 
     strict reads a cache line as the app's JSONDecoder does (see ask_jev).
+    unread also yields each other line as ("", {}, bytes), for a rewrite to keep.
     """
     try:
         stream = path.open("rb")
@@ -572,18 +575,20 @@ def records(path: Path, *, strict: bool = False) -> Iterator[Record]:
                 if not strict:
                     parsed = json.loads(body)
                 elif nested_too_deep(body):
-                    continue
+                    parsed = None
                 else:
                     parsed = json.loads(
                         body, parse_constant=non_json_constant,
                         parse_float=json_float, object_pairs_hook=first_key,
                     )
             except (ValueError, RecursionError):
-                continue
+                parsed = None
             row = json_object(parsed)
             entry_id = row.get("id") if row is not None else None
             if row is not None and isinstance(entry_id, str) and entry_id:
                 yield entry_id, row, line
+            elif unread:
+                yield "", {}, line
 
 
 def write_atomic(path: Path, content: str | bytes) -> None:
@@ -663,7 +668,7 @@ def prune_other_days(
         paths = sources.get(path.parent.name, [])
         if paths and cached_day == day:
             continue
-        stored = list(records(path))
+        stored = list(records(path, unread=True))
         if not any(row.get("journal_hash") == journal_hash for _, row, _ in stored):
             continue
         ids = {
@@ -728,7 +733,7 @@ def classify_day(
                         }
                 destinations = decide(answers, thresholds)
             output.append((entry, device, destinations, answers))
-        written = list(records(path))
+        written = list(records(path, unread=True))
         kept = [line for line in prune_cache(written, {entry.id for entry in entries},
                                              journal_hash)
                 if line[0] not in asked]
