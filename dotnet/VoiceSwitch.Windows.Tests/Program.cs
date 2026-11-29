@@ -49,6 +49,7 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("a handoff root with .. or mixed separators is normalized alike by the decision and the submit", () => Check(HandoffRootTests.DecisionAndSubmitNormalizeAlike())),
     ("after an upgrade off the shared folder, its crash-left temporary mode is restored once", () => Check(HandoffRootTests.RecoversTheSharedRootAfterAnUpgrade())),
     ("after an upgrade off the shared folder, the start sweep removes its stale WAVs and follows no link", HandoffRootTests.SweepsTheSharedRootAfterAnUpgrade),
+    ("the start sweep keeps stale WAVs whose names the handoff did not write", HandoffRootTests.SweepKeepsWavsTheHandoffDidNotName),
     ("normalizes punctuation and spaces", () => Check(Normalizes())),
     ("reading normalization folds katakana and width", () => Check(ReadingNormalizationFoldsKatakanaAndWidth())),
     ("decides wake and stop commands", () => Check(DecidesCommands())),
@@ -241,6 +242,7 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("dictation handoff launch failure deletes WAV", () => Check(DictationHandoffLaunchFailureDeletesWav())),
     ("dictation handoff accepts trusted ancestor junction only", DictationHandoffAcceptsTrustedAncestorJunctionOnly),
     ("handoff owned links never touch outside sentinel", HandoffOwnedLinksRejectSafely),
+    ("the start sweep skips a shared root behind a linked ancestor and logs one line", StartSweepSkipsSharedRootBehindLinkedAncestor),
     ("runtime keeps listening after every handoff status", () => Check(RuntimeKeepsListeningAfterEveryHandoffStatus())),
     ("runtime drops dictation while handoff in flight and awaits it at EOF", () => Check(RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof())),
     ("dictation dry-run keeps audio in memory", () => Check(DictationDryRunKeepsAudioInMemory())),
@@ -5675,6 +5677,85 @@ static TestOutcome DictationHandoffAcceptsTrustedAncestorJunctionOnly()
         {
             DeleteJunctionIfOwned(childJunction, temp.Dir);
         }
+    }
+}
+
+// The shared root is <ProgramData>\voice-switch\dictation-handoffs\<SID>. A link at any level of that layout may point the
+// sweep at another user's folder, so the start sweep leaves such a root alone, says so in one line, and still starts.
+static TestOutcome StartSweepSkipsSharedRootBehindLinkedAncestor()
+{
+    using var temp = RuntimeTemp();
+    var stale = DateTime.UtcNow.AddMinutes(-11);
+    var recordings = Path.Combine(temp.Dir, "recordings");
+    var active = Path.Combine(temp.Dir, "active");
+    var elsewhere = Path.Combine(temp.Dir, "elsewhere");
+    var link = Path.Combine(temp.Dir, "base", "voice-switch");
+    Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+    Directory.CreateDirectory(elsewhere);
+    try
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // Directory.CreateSymbolicLink needs a privilege on Windows; a junction does not.
+            if (!CreateJunction(link, elsewhere)) return TestOutcome.Skip("mklink /J is unavailable in this environment");
+        }
+        else
+        {
+            Directory.CreateSymbolicLink(link, elsewhere);
+        }
+
+        string PrivateRoot(string shared)
+        {
+            // Created the way the root decision creates it, so on Windows it carries the private ACL.
+            _ = RegisteredSuperwhisperHandoff.DecideRoot(Path.Combine(temp.Dir, "Jöhn Smith", "handoff"), _ => null, shared);
+            return shared;
+        }
+
+        string StaleWav(string dir)
+        {
+            Directory.CreateDirectory(dir);
+            var path = Path.Combine(dir, $"{Guid.NewGuid():N}.wav");
+            File.WriteAllBytes(path, [1]);
+            File.SetLastWriteTimeUtc(path, stale);
+            return path;
+        }
+
+        string Start(string shared)
+        {
+            var previous = Console.Out;
+            using var output = new StringWriter();
+            Console.SetOut(output);
+            try { _ = new RegisteredSuperwhisperHandoff(active, recordings, sharedRoot: shared); }
+            finally { Console.SetOut(previous); }
+            return output.ToString();
+        }
+
+        var plainShared = PrivateRoot(Path.Combine(temp.Dir, "plain", "voice-switch", "dictation-handoffs", "S-1-5-21-1"));
+        var plainOld = StaleWav(plainShared);
+        _ = Start(plainShared);
+        if (File.Exists(plainOld)) return TestOutcome.Fail("an unlinked shared root kept its stale WAV");
+
+        var linkedShared = PrivateRoot(Path.Combine(link, "dictation-handoffs", "S-1-5-21-1"));
+        var behindLink = StaleWav(Path.Combine(elsewhere, "dictation-handoffs", "S-1-5-21-1"));
+        var activeOld = StaleWav(active);
+        var log = Start(linkedShared);
+        var skipped = log.Split('\n').Count(line => line.Contains("dictation handoff: sweep skipped", StringComparison.Ordinal));
+        if (!File.Exists(behindLink) || File.Exists(activeOld) || skipped != 1)
+            return TestOutcome.Fail($"linked ancestor: behind link kept={File.Exists(behindLink)} active old kept={File.Exists(activeOld)} skip lines={skipped}\n{log}");
+
+        if (!OperatingSystem.IsWindows()) return TestOutcome.Pass();
+        // On Windows the leaf must also carry the private ACL the root decision gives it.
+        var inherited = Path.Combine(temp.Dir, "inherited", "voice-switch", "dictation-handoffs", "S-1-5-21-1");
+        var inheritedOld = StaleWav(inherited);
+        log = Start(inherited);
+        return File.Exists(inheritedOld) && log.Contains("dictation handoff: sweep skipped", StringComparison.Ordinal)
+            ? TestOutcome.Pass()
+            : TestOutcome.Fail($"a shared root without the private ACL: kept={File.Exists(inheritedOld)}\n{log}");
+    }
+    finally
+    {
+        if (OperatingSystem.IsWindows()) DeleteJunctionIfOwned(link, temp.Dir);
+        else if (Path.Exists(link)) File.Delete(link);
     }
 }
 

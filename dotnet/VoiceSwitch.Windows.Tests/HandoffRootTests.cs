@@ -240,4 +240,44 @@ internal static class HandoffRootTests
             temp.Delete(recursive: true);
         }
     }
+
+    // ProgramData is shared with other apps and users, and the active root may be that same folder: the start sweep
+    // deletes only the names the handoff writes (<session GUID in N format>.wav), whatever else is old there.
+    public static TestOutcome SweepKeepsWavsTheHandoffDidNotName()
+    {
+        var temp = Directory.CreateTempSubdirectory("vs-handoff-sweep-names-");
+        try
+        {
+            var stale = DateTime.UtcNow.AddMinutes(-11);
+            var foreignNames = new[] { "old.wav", "meeting.wav", $"{Guid.NewGuid():D}.wav", $"{Guid.NewGuid():N}.wav.wav", $"{Guid.NewGuid():N}x.wav" };
+            (string Ours, string[] Foreign) Fill(string dir)
+            {
+                Directory.CreateDirectory(dir);
+                string Stale(string name)
+                {
+                    var path = Path.Combine(dir, name);
+                    File.WriteAllBytes(path, [1]);
+                    File.SetLastWriteTimeUtc(path, stale);
+                    return path;
+                }
+
+                return (Stale($"{Guid.NewGuid():N}.wav"), foreignNames.Select(Stale).ToArray());
+            }
+
+            var active = Path.Combine(temp.FullName, "active");
+            var shared = Path.Combine(temp.FullName, "shared", "S-1-5-21-1");
+            _ = RegisteredSuperwhisperHandoff.DecideRoot(Path.Combine(temp.FullName, "Jöhn Smith", "handoff"), _ => null, shared);
+            var inActive = Fill(active);
+            var inShared = Fill(shared);
+            _ = new RegisteredSuperwhisperHandoff(active, Path.Combine(temp.FullName, "recordings"), sharedRoot: shared);
+            var kept = inActive.Foreign.Concat(inShared.Foreign).Where(File.Exists).Count();
+            return !File.Exists(inActive.Ours) && !File.Exists(inShared.Ours) && kept == foreignNames.Length * 2
+                ? TestOutcome.Pass()
+                : TestOutcome.Fail($"active ours kept={File.Exists(inActive.Ours)} shared ours kept={File.Exists(inShared.Ours)} foreign kept={kept}/{foreignNames.Length * 2}");
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
 }
