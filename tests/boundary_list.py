@@ -46,7 +46,7 @@ import sys
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import boundary_entries as entries  # the Swift scope scanner is reused, not copied
+import swift_scopes as swift_scope_scanner  # shared with the other boundary checks
 
 REPO = Path(__file__).resolve().parents[1]
 DOC = "docs/renewal-2026-11-29/boundaries.md"
@@ -344,28 +344,8 @@ def python_scopes(path: Path) -> set[str]:
 
 
 def swift_scopes(path: Path) -> set[str]:
-    """Dotted names of every Swift function or property with a body, using boundary_entries' scanner."""
-    names, stack, pending = set(), [], None
-    for m in entries.TOKEN.finditer(entries.swift_code(path.read_text(encoding="utf-8"))):
-        in_type = not stack or stack[-1][1] == "type"
-        if m["type"]:
-            pending = (m["tname"], "type")
-        elif m["func"]:
-            pending = (m["fname"] or m["func"].split()[0], "func")
-        elif m["prop"] and in_type:
-            pending = (m["pname"], "prop")
-        elif m["open"]:
-            if pending and pending[1] in ("func", "prop"):  # a lazy or computed property can be an entry too
-                names.add(".".join([n for n, _ in stack if n] + [pending[0]]))
-            stack.append(pending or (None, "block"))
-            pending = None
-        elif m["close"]:
-            if stack:
-                stack.pop()
-            pending = None
-        elif m["nl"] and pending and pending[1] == "prop":
-            pending = None
-    return names
+    """Dotted names of every Swift function or property with a body."""
+    return swift_scope_scanner.scan(path.read_text(encoding="utf-8"))[0]
 
 
 def csharp_has(path: Path, scope: str) -> bool:

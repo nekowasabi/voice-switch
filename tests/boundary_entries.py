@@ -15,6 +15,8 @@ from pathlib import Path
 import re
 import sys
 
+import swift_scopes
+
 ROOT = Path(__file__).resolve().parents[1]
 TRIAGE = ROOT / "scripts/journal_triage.py"
 
@@ -93,87 +95,12 @@ def python_scripts():
             yield path
 
 
-def blank(text):
-    return re.sub(r"[^\n]", " ", text)
-
-
-def string_end(src, i):
-    """Return the index after the Swift string literal starting at src[i] (# or quote)."""
-    hashes = len(src[i:]) - len(src[i:].lstrip("#"))
-    i += hashes
-    quote = '"""' if src.startswith('"""', i) else '"'
-    close, escape = quote + "#" * hashes, "\\" + "#" * hashes
-    i += len(quote)
-    while i < len(src) and not src.startswith(close, i):
-        if src.startswith(escape + "(", i):
-            i, depth = i + len(escape) + 1, 1
-            while i < len(src) and depth:
-                if src[i] in "\"#" and re.match(r'#*"', src[i:]):
-                    i = string_end(src, i)
-                    continue
-                depth += {"(": 1, ")": -1}.get(src[i], 0)
-                i += 1
-        elif src.startswith(escape, i):
-            i += len(escape) + 1
-        else:
-            i += 1
-    return i + len(close)
-
-
-def swift_code(src):
-    """The source with comments and string literals blanked, same length and line breaks."""
-    out, i = [], 0
-    while i < len(src):
-        if src.startswith("//", i):
-            j = src.find("\n", i)
-            j = len(src) if j < 0 else j
-        elif src.startswith("/*", i):
-            j = src.find("*/", i + 2)
-            j = len(src) if j < 0 else j + 2
-        elif re.match(r'#*"', src[i:i + 8]) and (src[i] == '"' or not re.match(r"\w", src[i - 1:i])):
-            j = min(string_end(src, i), len(src))
-        else:
-            out.append(src[i])
-            i += 1
-            continue
-        out.append(blank(src[i:j]))
-        i = j
-    return "".join(out)
-
-
 DECODE = re.compile(r"JSONDecoder\b|JSONSerialization\s*\.\s*jsonObject\b|\.decode\s*\((?:[^()]|\([^()]*\))*?\bfrom\s*:")
-TOKEN = re.compile(
-    r"(?P<type>\b(?:struct|class|enum|extension|protocol|actor)\s+(?!(?:func|var|let|subscript|init)\b)(?P<tname>[\w.]+))"
-    r"|(?P<func>\b(?:func\s+(?P<fname>[^\s(<]+)|(?<!\.)\binit\b|deinit\b|subscript\b))"
-    r"|(?P<prop>\b(?:var|let)\s+(?P<pname>\w+))"
-    r"|(?P<open>\{)|(?P<close>\})|(?P<nl>\n)|(?P<decode>" + DECODE.pattern + ")"
-)
 
 
 def swift_decode_sites(src):
     """Yield (enclosing declaration, line) for each raw JSON decode in one Swift file."""
-    code, stack, pending, sites = swift_code(src), [], None, []
-    for m in TOKEN.finditer(code):
-        in_type = not stack or stack[-1][1] == "type"
-        if m["type"]:
-            pending = (m["tname"], "type")
-        elif m["func"]:
-            pending = (m["fname"] or m["func"].split()[0], "func")
-        elif m["prop"] and in_type:  # only properties name a scope; a local let is part of its function
-            pending = (m["pname"], "prop")
-        elif m["open"]:
-            stack.append(pending or (None, "block"))
-            pending = None
-        elif m["close"]:
-            if stack:
-                stack.pop()
-            pending = None
-        elif m["nl"] and pending and pending[1] == "prop":
-            pending = None  # a stored property ends at its line; a computed one opens { on it
-        elif m["decode"]:
-            names = [name for name, _ in stack if name] + ([pending[0]] if pending and pending[1] != "type" else [])
-            sites.append((".".join(names) or "<top level>", code.count("\n", 0, m.start()) + 1))
-    return sites
+    return [(scope, line) for _, scope, line in swift_scopes.scan(src, DECODE.pattern)[1]]
 
 
 def check():

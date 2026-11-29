@@ -19,7 +19,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import boundary_entries as entries  # the Swift scanner is reused, not copied
+import swift_scopes  # the Swift scanner is shared, not copied
 from boundary_list import csharp_code
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -98,7 +98,6 @@ OS_SITES = {
     "process dotnet/VoiceSwitch.Windows/WordAgreement.cs:WordAgreement.SpeechWorker": "speech.cpp worker for the word check",
 }
 
-SWIFT_TOKEN = re.compile(entries.TOKEN.pattern + r"|(?P<paren>[()])" + "".join(f"|(?P<{f}>{p})" for f, p in SWIFT_FAMILIES.items()))
 CSHARP_TOKEN = re.compile(
     r"(?P<type>\b(?:class|struct|record|interface|enum)\s+(?P<tname>\w+))|(?P<open>\{)|(?P<close>\})|(?P<end>;)"
     + "".join(f"|(?P<{f}>{p})" for f, p in CSHARP_FAMILIES.items())
@@ -107,35 +106,8 @@ CSHARP_TOKEN = re.compile(
 
 def swift_sites(src):
     """Yield (family, enclosing declaration, line) for each OS call in one Swift file."""
-    code, stack, pending, sites = entries.swift_code(src), [], None, []
-    depth = 0  # parentheses open in the pending function's signature
-    for m in SWIFT_TOKEN.finditer(code):
-        in_type = not stack or stack[-1][1] == "type"
-        if m["type"]:
-            pending = (m["tname"], "type")
-        elif m["func"]:
-            pending, depth = (m["fname"] or m["func"].split()[0], "func"), 0
-        elif m["paren"]:
-            depth += 1 if m["paren"] == "(" else -1
-        elif m["open"] and pending and pending[1] == "func" and depth > 0:
-            stack.append((None, "default"))  # a closure default value such as `= { true }` is not the body
-        elif m["close"] and stack and stack[-1][1] == "default":
-            stack.pop()
-        elif m["prop"] and in_type:  # only properties name a scope; a local let is part of its function
-            pending = (m["pname"], "prop")
-        elif m["open"]:
-            stack.append(pending or (None, "block"))
-            pending = None
-        elif m["close"]:
-            if stack:
-                stack.pop()
-            pending = None
-        elif m["nl"] and pending and pending[1] == "prop":
-            pending = None  # a stored property ends at its line; a computed one opens { on it
-        elif family := next((f for f in SWIFT_FAMILIES if m[f]), None):
-            names = [name for name, _ in stack if name] + ([pending[0]] if pending and pending[1] != "type" else [])
-            sites.append((family, ".".join(names) or "<top level>", code.count("\n", 0, m.start()) + 1))
-    return sites
+    families = "|".join(f"(?P<{f}>{p})" for f, p in SWIFT_FAMILIES.items())
+    return [(next(f for f in SWIFT_FAMILIES if m[f]), scope, line) for m, scope, line in swift_scopes.scan(src, families)[1]]
 
 
 def csharp_sites(src):
