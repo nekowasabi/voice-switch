@@ -279,6 +279,7 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("pane route policy table matches the shared fixture", PaneRoutePolicyMatchesFixture),
     ("pane route parses jev answers like the shared fixture", PaneRouteParsesJevAnswersLikeFixture),
     ("pane route request body carries the catalog and none", () => Check(PaneRouteRequestBodyCarriesCatalog())),
+    ("jev contract: requests and choice answers match the shared fixture", JevContractMatchesSharedFixture),
     ("pane route log line names hits, pick, and reason", () => Check(PaneRouteLogLineNamesHitsPickAndReason())),
     ("pane route scan log caps cand and truncates key", () => Check(PaneRouteScanLogCapsCandAndTruncatesKey())),
     ("pane route extracts the quoted send body like the shared fixture", PaneRouteExtractsSendBodyLikeFixture),
@@ -488,6 +489,61 @@ static TestOutcome PaneRouteParsesJevAnswersLikeFixture()
         if (actual != FixturePick(row))
         {
             return TestOutcome.Fail($"{row.GetProperty("name").GetString()}: got {actual?.ToString() ?? "null"}");
+        }
+    }
+
+    return TestOutcome.Pass();
+}
+
+// The Jev contract shared with Swift and Python (tests/parity/fixtures/jev_contract.json): the two request builders and
+// the pane and body choice readers. Requests compare as JSON. Windows sends no triage request, so those rows are skipped.
+static TestOutcome JevContractMatchesSharedFixture()
+{
+    var fixture = ParityFixture("jev_contract.json");
+    static List<string> Strings(JsonElement array) => array.EnumerateArray().Select(v => v.GetString()!).ToList();
+    foreach (var row in fixture.GetProperty("requests").EnumerateArray())
+    {
+        var dictation = row.TryGetProperty("dictation", out var said) ? said.GetString()! : "";
+        string sent;
+        switch (row.GetProperty("kind").GetString())
+        {
+            case "pane":
+                var panes = row.GetProperty("panes").EnumerateArray()
+                    .Select(p => new PaneLabel(p.GetProperty("id").GetString()!, p.GetProperty("window").GetString()!,
+                        p.GetProperty("title").GetString()!, p.GetProperty("command").GetString()!))
+                    .ToList();
+                var agents = row.GetProperty("agents").EnumerateObject().ToDictionary(a => a.Name, a => Strings(a.Value).ToArray());
+                sent = PaneRoute.JevRequestBody(dictation, panes, agents);
+                break;
+            case "body":
+                sent = PaneRoute.JevBodyRequestBody(dictation, Strings(row.GetProperty("candidates")));
+                break;
+            default:
+                continue;
+        }
+
+        if (!System.Text.Json.Nodes.JsonNode.DeepEquals(
+                System.Text.Json.Nodes.JsonNode.Parse(sent), System.Text.Json.Nodes.JsonNode.Parse(row.GetProperty("body").GetRawText())))
+        {
+            return TestOutcome.Fail($"request {row.GetProperty("name").GetString()}: sent {sent}");
+        }
+    }
+
+    foreach (var row in fixture.GetProperty("responses").EnumerateArray())
+    {
+        var body = row.GetProperty("body").GetString()!;
+        var answers = row.GetProperty("answers");
+        (string? Choice, double Confidence)? Want(string id) =>
+            answers.TryGetProperty(id, out var answer) && answer.TryGetProperty("choice", out var choice)
+                ? (choice.GetString() == "none" ? null : choice.GetString(), answer.GetProperty("confidence").GetDouble())
+                : null;
+        var pane = PaneRoute.ParseJevPick(body, ["%0", "%1"]);
+        var wantPane = Want("pane") is { } p ? new JevPick(p.Choice, p.Confidence) : null;
+        var bodyPick = PaneRoute.ParseJevBodyPick(body, ["c0", "c1"]);
+        var wantBody = Want("body") is { } b ? new JevBodyPick(b.Choice, b.Confidence) : null;
+        if (pane != wantPane || bodyPick != wantBody)
+        {
+            return TestOutcome.Fail($"response {row.GetProperty("name").GetString()}: pane {pane?.ToString() ?? "null"}, body {bodyPick?.ToString() ?? "null"}");
         }
     }
 

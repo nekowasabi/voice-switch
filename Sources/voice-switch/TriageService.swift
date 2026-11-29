@@ -199,10 +199,8 @@ public final class TriageService {
 
     private func ask(_ request: TriageRequest) async -> JevReply {
         if let simulation {
-            struct Answer: Encodable { let noul: Double }
             let values = request.questions["verify_route"] == nil ? simulation.answers : simulation.verification.map { ["verify_route": $0] } ?? [:]
-            guard let reply = try? JSONEncoder().encode(["answers": values.mapValues(Answer.init)]) else { return .error }
-            return .data(reply)
+            return .answers(values.mapValues(JevAnswer.noul))
         }
         return await requestJev(try? request.body(), logPrefix: "triage jev")
     }
@@ -315,9 +313,8 @@ public final class TriageService {
         switch await ask(request) {
         case .off: return (nil, nil, true)
         case .error: return (nil, nil, false)
-        case .data(let bytes):
-            guard let response = try? JSONDecoder().decode(TriageClassifier.Response.self, from: bytes) else { return (nil, nil, false) }
-            let answers = response.answers.filter { TriageClassifier.requestIDs.contains($0.key) }.mapValues(\.noul)
+        case .answers(let reply):
+            let answers = reply.filter { TriageClassifier.requestIDs.contains($0.key) }.compactMapValues(\.noul)
             guard TriageClassifier.valid(answers) else { return (nil, nil, false) }
             if simulation == nil {
                 do { try files.cache(answers, id: proposal.id, at: proposal.createdAt, questionHash: hash) }
@@ -330,9 +327,8 @@ public final class TriageService {
     private func verify(_ kind: TriageKind, destination: String, context: TriageRequest.State) async -> Double? {
         let route = TriageRequest.Route(kind: kind, destination: destination)
         guard let questions, let request = TriageRequest.verification(questions, state: context, route: route),
-              case .data(let bytes) = await ask(request),
-              let response = try? JSONDecoder().decode(TriageClassifier.Response.self, from: bytes),
-              let probability = response.answers["verify_route"]?.noul, (0...1).contains(probability) else { return nil }
+              case .answers(let answers) = await ask(request),
+              let probability = answers["verify_route"]?.noul, (0...1).contains(probability) else { return nil }
         return probability
     }
 
