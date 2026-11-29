@@ -4,16 +4,30 @@ Usage: make_inputs.py <out dir> [base examples dir]
 Per example (current ones from the repo root, plus the base commit's when given): itself; one file per object key path with that key removed (every nesting level);
 one file per object with an unknown key added. Names say what changed.
 Arrays are walked into by index, so a key inside routes[0] is covered too.
+An example with // or /* */ comments or trailing commas (Windows, read by the C# loader) is used as written, and its variants
+are made from it with those stripped.
 A base variant whose name and content match a current one is not written twice; one that differs is written with a "base-" prefix.
 """
 import copy
 import glob
 import json
 import os
+import re
 import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 EXTRA_KEY = "unknownKeyFromTheFuture"
+# Why: strings are matched first and kept, so "//" inside a URL such as superwhisper://record is not taken for a comment.
+COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', re.DOTALL)
+TRAILING_COMMA = re.compile(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])')
+
+
+def strict_json(text):
+    """Return text with comments, then trailing commas, removed outside strings."""
+    def keep(match):
+        return match.group(1) or ""
+
+    return TRAILING_COMMA.sub(keep, COMMENT.sub(keep, text))
 
 
 def walk(node, path=()):
@@ -40,10 +54,9 @@ def label(path):
 def variants(name, text):
     """Return {file name: text} for one example: itself, one key removed per key, an unknown key per object."""
     try:
-        data = json.loads(text)
+        data = json.loads(strict_json(text))
     except ValueError:
-        # Windows-only examples carry // comments; keep the file as it is and make no variants.
-        print(f"note: {name} is not strict JSON, only the file itself is used", file=sys.stderr)
+        print(f"note: {name} is not JSON even with comments stripped, only the file itself is used", file=sys.stderr)
         return {name + ".json": text}
     out = {name: data}
     for path, obj in walk(data):
@@ -54,7 +67,9 @@ def variants(name, text):
         variant = copy.deepcopy(data)
         at(variant, path)[EXTRA_KEY] = "x"
         out[f"{name}-plus-{label(path + (EXTRA_KEY,)) if path else EXTRA_KEY}"] = variant
-    return {k + ".json": json.dumps(v, ensure_ascii=False) for k, v in out.items()}
+    files = {k + ".json": json.dumps(v, ensure_ascii=False) for k, v in out.items()}
+    files[name + ".json"] = text  # the example itself as committed, comments included
+    return files
 
 
 def examples(directory):
