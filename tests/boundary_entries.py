@@ -24,8 +24,8 @@ TRIAGE_ENTRIES = {
     "configured_journal": "the app's config.json, for dictation.journalDir only",
     "parse_line": "one dictation journal line into an Utterance",
     "read_thresholds": "the saved thresholds file, checked by json_object",
-    "ask_jev": "the Jev HTTP response, checked by valid_answers",
-    "records": "the id-keyed JSONL files under .triage, checked by json_object",
+    "ask_jev": "the Jev HTTP response, parsed as JSONDecoder reads it, then jev_nouls, valid_answers and both gates",
+    "records": "the id-keyed JSONL files under .triage, checked by json_object; cache lines strictly, as ask_jev",
 }
 
 # Other scripts under scripts/ that parse JSON today. Only triage_gate_eval.py reads triage data itself.
