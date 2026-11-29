@@ -9,6 +9,13 @@ func checkWakeHistory() {
     precondition(superwhisperAutoPasteDisabled("voice", modeJsons: [safeMode]))
     precondition(!superwhisperAutoPasteDisabled("safe", modeJsons: [safeMode, safeMode]))
     precondition(!superwhisperAutoPasteDisabled("safe", modeJsons: [#"{"key":"safe","autoPaste":0}"#]))
+    // Known auto-paste is true only for a boolean true; anything unread is nil, so a failed action journals history.
+    precondition(superwhisperAutoPaste("safe", modeJsons: [#"{"key":"safe","autoPaste":true}"#]) == true)
+    precondition(superwhisperAutoPaste("voice", modeJsons: [safeMode]) == false)
+    precondition(superwhisperAutoPaste("safe", modeJsons: [#"{"key":"safe","autoPaste":1}"#]) == nil)
+    precondition(superwhisperAutoPaste("safe", modeJsons: [#"{"key":"safe"}"#]) == nil)
+    precondition(superwhisperAutoPaste("safe", modeJsons: [safeMode, safeMode]) == nil)
+    precondition(superwhisperAutoPaste(nil, modeJsons: [safeMode]) == nil)
     precondition(NoWakePolicy.agreedCharacters("", "おかんのおかんのおかんの") == 0)
     precondition(NoWakePolicy.agreedCharacters("今日の会議は3時からです", "今日の会議は３時からです。") == 12)
     precondition(NoWakePolicy.agreedCharacters("はい", "はい!") < NoWakePolicy.minAgreedCharacters)

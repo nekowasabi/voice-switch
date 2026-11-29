@@ -56,7 +56,7 @@ SWIFT_DECODERS = {
     "MacWakeUI.swift:MacModeRestoreStore.read": "not this boundary: the saved Superwhisper mode",
     "SpeakerGate.swift:SpeakerGate.load": "not this boundary: the speaker enrollment",
     "SuperwhisperModes.swift:jsonStringField": "not this boundary: Superwhisper mode JSON",
-    "SuperwhisperModes.swift:superwhisperAutoPasteDisabled": "not this boundary: Superwhisper settings",
+    "SuperwhisperModes.swift:superwhisperAutoPaste": "not this boundary: Superwhisper settings",
     "SuperwhisperModes.swift:superwhisperRuns": "not this boundary: Superwhisper run metadata",
 }
 
