@@ -110,7 +110,8 @@ swift_lint() {
   # Collects without -warnings-as-errors, which stops at VoiceSwitchCore before voice-switch compiles.
   if ! swift build --build-path "${work}/swift-build" -Xswiftc -strict-concurrency=complete \
       -Xswiftc -diagnostic-style=llvm -Xswiftc -no-color-diagnostics > "${work}/swift.log" 2>&1; then
-    echo "FAIL swift: swift build failed"; grep -E ': error: ' "${work}/swift.log" || tail -n 30 "${work}/swift.log"; status=1; return
+    echo "FAIL swift: swift build failed"; if ! grep -E ': error: ' "${work}/swift.log"; then tail -n 30 "${work}/swift.log"; fi
+    status=1; return
   fi
   compare swift "${ver}" "${work}/swift.log"
 }

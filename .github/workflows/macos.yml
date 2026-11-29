@@ -39,6 +39,16 @@ jobs:
       - name: swift build -c release
         run: swift build -c release
 
+      - name: sh tests/check.sh
+        env:
+          # The TLA+ checks fetch the pinned tla2tools.jar with gh release download.
+          GH_TOKEN: ${{ github.token }}
+          # The 120 s budget is for local every-change runs with warm caches. A cold runner also
+          # downloads tla2tools.jar and NuGet packages and builds the .NET wake check from scratch.
+          # Unmeasured: tighten to the first green run's total plus a margin.
+          CHECK_BUDGET_SECONDS: "600"
+        run: sh tests/check.sh
+
       # Pinned tools for tests/lint/ratchet.sh. GitHub sets CI=true, so a missing tool or another version fails.
       - uses: astral-sh/setup-uv@v6
         with:
@@ -52,13 +62,3 @@ jobs:
       # Fails on a diagnostic missing from tests/lint/*-baseline.txt and on a baseline line that no longer occurs.
       - name: Lint ratchet (Swift, Python, shell)
         run: sh tests/lint/ratchet.sh
-
-      - name: sh tests/check.sh
-        env:
-          # The TLA+ checks fetch the pinned tla2tools.jar with gh release download.
-          GH_TOKEN: ${{ github.token }}
-          # The 120 s budget is for local every-change runs with warm caches. A cold runner also
-          # downloads tla2tools.jar and NuGet packages and builds the .NET wake check from scratch.
-          # Unmeasured: tighten to the first green run's total plus a margin.
-          CHECK_BUDGET_SECONDS: "600"
-        run: sh tests/check.sh
