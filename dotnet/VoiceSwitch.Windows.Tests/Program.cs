@@ -4665,15 +4665,13 @@ static bool DictationHandoffRootFallsBackToIntakeSafePath()
     using var temp = RuntimeTemp();
     var ascii = Path.Combine(temp.Dir, "handoff");
     var profile = Path.Combine(temp.Dir, "Jöhn Smith", "handoff");
-    // Under a parent with no long-named sibling: on Windows, Path.GetFullPath expands a ~ alias that exists on disk,
-    // and NTFS gives "Jöhn Smith" a real alias like JHNSMI~1 in temp.Dir.
-    var shortName = Path.Combine(temp.Dir, "alias", "JHNSMI~1", "handoff");
+    var shortName = Path.Combine(temp.Dir, "JHNSMI~1", "handoff");
     var shared = Path.Combine(temp.Dir, "shared", "S-1-5-21-1");
     var asked = new List<string>();
-    var kept = RegisteredSuperwhisperHandoff.ResolveRoot(ascii, path => { asked.Add(path); return null; }, shared);
-    var shortened = RegisteredSuperwhisperHandoff.ResolveRoot(profile, path => { asked.Add(path); return shortName; }, shared);
-    var unsafeShort = RegisteredSuperwhisperHandoff.ResolveRoot(profile, _ => Path.Combine(temp.Dir, "Jöhn~1"), shared);
-    var noShort = RegisteredSuperwhisperHandoff.ResolveRoot(profile, _ => null, shared);
+    var kept = RegisteredSuperwhisperHandoff.DecideRoot(ascii, path => { asked.Add(path); return null; }, shared).Path;
+    var shortened = RegisteredSuperwhisperHandoff.DecideRoot(profile, path => { asked.Add(path); return shortName; }, shared).Path;
+    var unsafeShort = RegisteredSuperwhisperHandoff.DecideRoot(profile, _ => Path.Combine(temp.Dir, "Jöhn~1"), shared).Path;
+    var noShort = RegisteredSuperwhisperHandoff.DecideRoot(profile, _ => null, shared).Path;
     return kept == ascii
         && shortened == shortName
         && asked.SequenceEqual([profile])
@@ -4693,7 +4691,7 @@ static TestOutcome DictationHandoffRootResolvesOnWindows()
     using var temp = RuntimeTemp();
     var profile = Path.Combine(temp.Dir, "sp ace 日本", "handoff");
     var shared = Path.Combine(temp.Dir, "shared", "S-1-5-21-1");
-    var root = RegisteredSuperwhisperHandoff.ResolveRoot(profile, RegisteredSuperwhisperHandoff.ShortPath, shared);
+    var root = RegisteredSuperwhisperHandoff.DecideRoot(profile, RegisteredSuperwhisperHandoff.ShortPath, shared).Path;
     var handoff = FakeSuperwhisper(root, Path.Combine(temp.Dir, "recordings"), _ => Process.GetCurrentProcess());
     var result = SubmitHandoff(handoff, new DictationAudio(Guid.NewGuid(), new SampleRange(0, 3), ImmutableArray.Create<short>(1, 2, 3)));
     return root != profile && result.Status != HandoffStatus.FailedBeforeDispatch
