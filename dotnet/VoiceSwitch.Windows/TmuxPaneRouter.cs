@@ -201,7 +201,19 @@ public static class TmuxPaneRouter
         }
     }
 
-    internal static Task<string> ReadJevBodyAsync(HttpContent content) => content.ReadAsStringAsync();
+    // Any failure reading the body is no answer: an unknown charset in Content-Type throws InvalidOperationException
+    // before the JSON is parsed, and "" parses as no answer.
+    internal static async Task<string> ReadJevBodyAsync(HttpContent content)
+    {
+        try
+        {
+            return await content.ReadAsStringAsync();
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
 
     private static async Task<bool> SendKeysAsync(Func<ProcessStartInfo, Process?> start, TmuxServer server, string pane, string body)
     {
