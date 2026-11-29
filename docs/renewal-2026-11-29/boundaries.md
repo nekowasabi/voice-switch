@@ -26,12 +26,15 @@
 - 済み（#99）: 1 と 2。ウェイクの発話は、ペインへの配送を試した後で delivery を書くようになった（PaneRoute.swift の deliverWakeDictation）。ペインや欄に届いた発話は振り分けに渡らない（DeliveredNotListed）。
 - 未解決（sticky と貼り付けの delivery は配送の前に書く）: 1。MacApp.swift:962（sticky、履歴、アクション）と MacApp.swift:2235（手元の文字起こし）は、配送の前に意図した delivery を書く。記録は追記だけで書き直さないので、配送に失敗しても直らない。振り分けに渡るのは delivery が無いか history の行だけ（WakeSafety.swift の eligibleForTriage）なので、sticky の貼り付けに失敗して stickyFallback に回った発話も、sticky か pane と記録されたまま依頼の一覧に載らない。
 - 済み（#118）: 1。DeliveredNotListed の回帰テスト tests/macos/PaneTriage/run.sh は tests/check.sh からも CI からも呼ばれていなかった（tests/boundary_list.py の (b) で見つけた）。#118 で check.sh に登録した。
-- 未解決（5d）: 2。Swift のキャッシュの行（TriageFiles.swift の Cached）は context を書かず、TriageFiles.cached も context を比べない。TriageService.swift の probabilities は Jev に問い合わせる前にその答えを返す（TriageService.swift:318-320）。そのため、文脈なしで出した答えが、文脈ありの分類に使われ得る。逆向きは起きない。journal_triage.py は context の一致を再利用の条件にし（journal_triage.py:541-543）、Swift の行には問い直す。並行する工程 5d で直している。
-- 未解決（Python の質問と行が型になっていない）: 2。journal_triage.py の load_questions は質問を dict[str, object] のまま返し、records は JSON の行を JsonObject のまま返す（scripts/journal_triage.py:48-51、403-417）。受け取る形を型にした入口ではなく、形の確認は使う側に散っている。
+- 済み（#119）: 2。Swift のキャッシュの行に context を書き、TriageFiles.cached は context が true の行だけを返す（TriageFiles.swift:135、140）。CLI の --no-context が書いた行や context の無い古い行は使わず、Jev に聞き直す。印の無いまま まもなく送る に残った依頼は、再起動で 確認が要るもの に戻す。
+- 未解決（Python の質問と行が型になっていない）: 2。journal_triage.py の load_questions は質問を dict[str, object] のまま返し、records は JSON の行を JsonObject のまま返す（scripts/journal_triage.py:58、559）。受け取る形を型にした入口ではなく、形の確認は使う側に散っている。
 - 済み（#114）: 3。未知のキーは Swift も C# も起動時に警告し、--check で失敗する（UnknownConfigKeys.paths、ConfigLoader.UnknownKeys）。
 - 済み（#107）: 3。Windows にも起動互換の検査ができた（.claude/skills/verify-config-launch/windows.sh、check.sh から走る）。
-- 未解決（5c）: 4。journal_triage.py の ask_jev は門の質問の答えを任意として扱い、valid_answers は表の質問しか見ない。門の答えが欠けていても、0 から 1 の確率でなくても受け取る。並行する工程 5c で直している。
+- 済み（#120）: 4。journal_triage.py の ask_jev とキャッシュの読み取りは、表の 7 問と門の 2 問の答えがすべて読めるときだけ答えを使う。門の答えが欠けた応答や、NaN・Infinity・重複キー・深い入れ子の応答は、アプリの JSONDecoder と同じく答えなしにする。
 - 未解決（C# の Jev の状態が文字列）: 4。TmuxPaneRouter.cs の AskJevAsync と AskJevBodyAsync は、鍵が無いときと失敗したときを "off" と "error" の文字列で返す。Swift と Python は型（JevReply、Answers | None）で返す。残りはこの二つを型にすること。この値はログの欄にもそのまま出るので、型にしたときにログの行が変わるかは未検証。
+- 済み（#121）: 4。C# の ParseJevPick と ParseJevBodyPick は一つの ReadChoice で読み、読めない本文（孤立サロゲート、知らない charset、double に収まらない確信度）では例外を投げず答えなしにする。重複キーは Swift と同じく最初の値を使う。
+- 未解決（不正な UTF-8 のバイト）: 4。Jev の応答の answers のキーに生の不正な UTF-8 のバイトがあると、Swift の JSONDecoder と Python は本文を読めないが、C# は HttpContent.ReadAsStringAsync が U+FFFD に置き換えて読む（TmuxPaneRouter.cs:206-216 の ReadJevBodyAsync）。手元で JSONDecoder と ReadAsStringAsync を 0xff を含む本文で走らせて確かめた。共有の見本には入っていない。
+- 未解決（聞き直した id の別の文脈の行を消す）: 2。journal_triage.py の classify_day は、聞き直した id のキャッシュ行を、文脈の違う行も含めてすべて消してから新しい行を書く（journal_triage.py:737-741）。そのため、CLI の --no-context で聞き直すと、アプリが使う context が true の行も消え、アプリは次に Jev に聞き直す。
 - 済み（#108）: 5。C# の tmux 呼び出しに 5 秒の期限が付いた（TmuxPaneRouter.RunAsync、出力の読み取りも期限の内側）。認識の子プロセスにも期限がある（SpeechPowerShellDictationRecognizer.ExchangeAsync、長さは TranscribeDeadline）。
 - 未解決（期限の後に届くことがある）: 5。tmux の send-keys が 5 秒で打ち切られても、止まった tmux サーバーがキーを受け取っていれば後から届く。そのとき貼り付けと二重になる。Mac も同じ。失った発話より二重の行の方が見えるので、既知の限界として残している（TmuxPaneRouter.cs の shortcut の注記）。
 - 未解決（一つの入口が無い）: 5 と 7。Mac の open・osascript の呼び出しと、CoreAudio・AXUIElement・CGEventTap の読み取りには、型にする入口が一つに決まっていない。表に書いたのは、状態の判断を純関数に移した場所（#115 の hudView、#116 の RunEnded）と、期限をまとめた場所だけ。
@@ -39,3 +42,6 @@
 - 未解決（ProgramData の古い WAV が消えない）: 6。RegisteredSuperwhisperHandoff の Sweep は今の受け渡し先だけを掃除する（SuperwhisperHandoff.cs:636-660）。前の版が ProgramData に置いた WAV は、受け渡し先が移った後は誰も消さない。sharedRoot は mode-restore.json を戻すためにだけ使っている。
 - 未解決（見本を読む入口が型を確かめない）: 8。tests/parity/run_parity.py の load_json は dict と注釈するが、json.loads の結果をそのまま返すので、配列などの JSON も通す（run_parity.py:61-62）。
 - 未解決（macOS で時間を測れない）: 5。.claude/skills/verify-voice-switch-dotnet/verify.sh:169 と :178 の date +%s%3N は GNU date の書き方で、macOS の date ではミリ秒にならない。この検査は Linux の .NET で走らせる前提で、check.sh からも CI からも呼ばれない。
+- 未解決（Windows のテストが時間で落ちる）: 5。Windows のテスト「process deadline: a send-keys that exited 0 at the deadline counts as sent」（ProcessDeadlineTests.cs）が、PR #120 の CI の run 46265281671 の 1 回目で SendFailed になって落ち、2 回目で通った。期限の時刻に終わる子プロセスの扱いが時間に左右される。
+- 未解決（マージの判定は助言）: 8。tests/merge_gate.py の判定は不注意な変更を人に回すためのもので、判定を欺く PR は止めない。人の確認なしのマージには、PR のコードを実行しない信頼できる実行環境が要る。作るかは利用者が決める（merge-conditions.md）。
+- 未解決（手元の check.sh が 120 秒を越えることがある）: 8。tests/check.sh は変更ごとの検査が 120 秒を越えると落ちる（check.sh:53-54）。手元の機械が重いときは、検査を変えなくても越えることがある。
