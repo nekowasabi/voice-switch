@@ -1952,26 +1952,6 @@ tests/check.sh:SC2250:Prefer putting braces around variable references even when
 tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
 tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
 tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "FAIL quick checks took ${total} s, over ${CHECK_BUDGET_SECONDS:-120} s. Slowest: $slow (${slowest} s). Move it to the pre-PR list in .claude/skills/verify-triage-execution/SKILL.md instead of adding time here." >&2
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:$(git diff --name-status "$c^" "$c")
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:$(git diff --name-status "$c^" "$c")
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:[ "$fail" -eq 0 ] && echo "PASS diff rules (base $(git rev-parse --short "$base"))"
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:[ "$fail" -eq 0 ] && echo "PASS diff rules (base $(git rev-parse --short "$base"))"
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:[ -n "$prod" ] || return 0
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:added=$(git diff -U0 "$base" -- . ':(exclude)Vendor/' ':(exclude)tests/diff_rules.sh' ':(exclude)tests/lint/*-baseline.txt' | grep -E '^\+[^+]' | grep -E "$pat" || true)
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:added=$(git diff -U0 "$base" -- . ':(exclude)Vendor/' ':(exclude)tests/diff_rules.sh' ':(exclude)tests/lint/*-baseline.txt' | grep -E '^\+[^+]' | grep -E "$pat" || true)
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "FAIL $1 $f: existing check file changed together with production code; land the check change in its own commit"
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:exit "$fail"
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:for c in $(git rev-list --no-merges "$base"..HEAD); do
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:for f in $touched; do
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -n "$added" ]; then
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:printf '%s\n' "$added" | sed 's/^/FAIL added suppression: /'
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:prod=$(printf '%s\n' "$changed" | awk '{print $2}' | grep -E "$prod_re" || true)
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:prod=$(printf '%s\n' "$changed" | awk '{print $2}' | grep -E "$prod_re" || true)
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:touched=$(printf '%s\n' "$changed" | awk '$1 ~ /^(M|D|R)/ {print $2}' | grep -E "$check_re" || true)
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:touched=$(printf '%s\n' "$changed" | awk '$1 ~ /^(M|D|R)/ {print $2}' | grep -E "$check_re" || true)
-tests/diff_rules.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:$(git diff --name-status "$c^" "$c")
-tests/diff_rules.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:$(git diff --name-status HEAD)
-tests/diff_rules.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:[ "$fail" -eq 0 ] && echo "PASS diff rules (base $(git rev-parse --short "$base"))"
 tests/macos/ListeningPolicy/run.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$work/listening-policy"
 tests/macos/ListeningPolicy/run.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:-module-name voice_switch -package-name voice-switch tests/macos/ListeningPolicy/main.swift -o "$work/listening-policy"
 tests/macos/MacDictationSession/run.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:-module-name voice_switch -package-name voice-switch tests/macos/MacDictationSession/main.swift -o "$work/session"
