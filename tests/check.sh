@@ -39,6 +39,7 @@ step "swift macOS dictation session" sh tests/macos/MacDictationSession/run.sh
 step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
+step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh
 step "url actions" make url-test
 step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
 step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh

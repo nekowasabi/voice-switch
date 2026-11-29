@@ -17,6 +17,11 @@ if (args is ["--child", var mode])
 using var superwhisper = FakeSuperwhisperRegistration.Install();
 var tests = new (string Name, Func<TestOutcome> Test)[]
 {
+    ("every committed example config has no unknown key on Windows", () => Check(UnknownConfigKeyTests.ExamplesHaveNoUnknownKeys())),
+    ("a typo key in config.json warns once at launch and fails --check naming its path", () => Check(UnknownConfigKeyTests.TypoWarnsAtLaunchAndFailsCheck())),
+    ("an unknown key inside an array element is named with its index", () => Check(UnknownConfigKeyTests.NestedTypoIsNamedWithItsIndex())),
+    ("members the config records only compute or ignore are unknown keys", () => Check(UnknownConfigKeyTests.ComputedMembersAreUnknown())),
+    ("keys only macOS reads (platform_parity.json gaps, macOS) never warn on Windows", () => Check(UnknownConfigKeyTests.MacOnlyKeysDoNotWarn())),
     ("controlled handoff ignores results already present before launch", () => Check(NoWakeTests.FreshResultsOnly())),
     ("overlapping handoffs restore modes serially and suppress duplicate delivery", () => Check(NoWakeTests.OverlappingHandoffs())),
     ("mode recovery survives restart and preserves a user mode change", () => Check(NoWakeTests.ModeRecovery())),
