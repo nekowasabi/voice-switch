@@ -144,7 +144,7 @@ public static class TmuxPaneRouter
                 return (null, "error");
             }
 
-            var pick = PaneRoute.ParseJevPick(await response.Content.ReadAsStringAsync(), panes.Select(pane => pane.Id));
+            var pick = PaneRoute.ParseJevPick(await ReadJevBodyAsync(response.Content), panes.Select(pane => pane.Id));
             if (pick is null)
             {
                 Log.Info("jev: answer was not a catalog choice");
@@ -185,7 +185,7 @@ public static class TmuxPaneRouter
             }
 
             var catalog = Enumerable.Range(0, candidates.Count).Select(i => $"c{i}").ToList();
-            var pick = PaneRoute.ParseJevBodyPick(await response.Content.ReadAsStringAsync(), catalog);
+            var pick = PaneRoute.ParseJevBodyPick(await ReadJevBodyAsync(response.Content), catalog);
             if (pick is null)
             {
                 Log.Info("jev body: answer was not a catalog choice");
@@ -200,6 +200,8 @@ public static class TmuxPaneRouter
             return (null, "error");
         }
     }
+
+    internal static Task<string> ReadJevBodyAsync(HttpContent content) => content.ReadAsStringAsync();
 
     private static async Task<bool> SendKeysAsync(Func<ProcessStartInfo, Process?> start, TmuxServer server, string pane, string body)
     {
