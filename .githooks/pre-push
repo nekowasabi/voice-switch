@@ -1,4 +1,6 @@
 #!/bin/sh
 # Let checks discover the worktree root when they run Git from subdirectories.
 unset GIT_DIR GIT_WORK_TREE
+# Why: the TLA+ models run on this machine only (not in CI), so every push runs them here.
+export CHECK_FULL=1
 exec sh tests/check.sh
