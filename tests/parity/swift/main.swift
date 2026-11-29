@@ -288,7 +288,7 @@ for item in paneFixture.policy {
           "pane policy \(item.name) expected=\(item.send ?? "nil") (\(item.reason)) actual=\(decision.pane ?? "nil") (\(decision.reason))")
 }
 for item in paneFixture.jev_responses {
-    let actual = parseJevPick(Data(item.body.utf8), catalog: item.catalog)
+    let actual = parseJevPick(parseJevAnswers(Data(item.body.utf8)), catalog: item.catalog)
     let expected = item.pick.map { JevPick(pane: $0.pane, confidence: $0.confidence) }
     check(actual == expected, "jev parse \(item.name)")
 }
@@ -301,7 +301,7 @@ for item in paneFixture.candidates {
     check(actual == item.candidates, "pane candidates \(item.name) expected=\(item.candidates) actual=\(actual)")
 }
 for item in paneFixture.body_jev_responses {
-    let actual = parseJevBodyPick(Data(item.body.utf8), catalog: item.catalog)
+    let actual = parseJevBodyPick(parseJevAnswers(Data(item.body.utf8)), catalog: item.catalog)
     let expected = item.pick.map { JevBodyPick(choice: $0.choice, confidence: $0.confidence) }
     check(actual == expected, "body jev parse \(item.name)")
 }

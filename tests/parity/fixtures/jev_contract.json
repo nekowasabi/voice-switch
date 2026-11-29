@@ -1,0 +1,223 @@
+{
+  "_doc": "Jev (TypeSafe SystemOne, https://api.typesafe.ai/v1/systemone) の契約。requests は各クライアントの本物の組み立て（Swift jevRequestBody / jevBodyRequestBody、C# PaneRoute.JevRequestBody / JevBodyRequestBody、Python journal_triage.ask_jev）が作る本文で、JSON として比べる。responses は応答の本文と、それを読んだ型付きの値（質問 id ごとに choice と confidence、または noul の確率。読めない本文は答えなし）。Swift は parseJevAnswers、C# は ParseJevPick / ParseJevBodyPick（pane と body の choice だけ）、Python は ask_jev（表の 7 問がそろったときだけ、noul を表の 7 問と門 2 問の分だけ）で読む。片側でキー名を変えると、その側の検査（tests/test_jev_contract.py、VoiceSwitch.Windows.Tests）が落ちる。",
+  "requests": [
+    {
+      "name": "pane choice over two panes",
+      "kind": "pane",
+      "dictation": "dotfiles の claude で、コミットして",
+      "panes": [
+        {
+          "id": "%0",
+          "window": "voice-switch",
+          "title": "editor",
+          "command": "nvim"
+        },
+        {
+          "id": "%1",
+          "window": "dotfiles",
+          "title": "",
+          "command": "node"
+        }
+      ],
+      "agents": {
+        "%1": [
+          "claude"
+        ]
+      },
+      "body": {
+        "state": {
+          "dictation": "dotfiles の claude で、コミットして"
+        },
+        "model": "jev-latest",
+        "questions": {
+          "pane": {
+            "type": "choice",
+            "instructions": "`dictation` is speech-to-text output, so pane names may be misheard or written in katakana. Which listed tmux pane does the speaker address by name (window, title, command, or agent)?",
+            "criteria": {
+              "%0": {
+                "window": "voice-switch",
+                "title": "editor",
+                "command": "nvim",
+                "agents": []
+              },
+              "%1": {
+                "window": "dotfiles",
+                "title": "",
+                "command": "node",
+                "agents": [
+                  "claude"
+                ]
+              },
+              "none": "The dictation does not name or clearly address any one of the listed panes."
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "body choice over two candidates",
+      "kind": "body",
+      "dictation": "claude に git status を送って",
+      "candidates": [
+        "git status",
+        "claude に git status"
+      ],
+      "body": {
+        "state": {
+          "dictation": "claude に git status を送って",
+          "candidates": {
+            "c0": "git status",
+            "c1": "claude に git status"
+          }
+        },
+        "model": "jev-latest",
+        "questions": {
+          "body": {
+            "type": "choice",
+            "instructions": "`dictation` is speech-to-text. Pick which listed candidate is the literal text to type into the pane. Do not invent wording; choose only from the candidates, or none.",
+            "criteria": {
+              "c0": "git status",
+              "c1": "claude に git status",
+              "none": "None of these candidates is the literal text to type into the pane."
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "triage table questions",
+      "kind": "triage",
+      "state": {
+        "utterance": {
+          "text": "明日の天気を調べて",
+          "started": "ウェイク"
+        }
+      },
+      "questions": {
+        "wants_action": {
+          "type": "noul",
+          "instructions": "Does the speaker ask for something to be done?"
+        }
+      },
+      "body": {
+        "state": {
+          "utterance": {
+            "text": "明日の天気を調べて",
+            "started": "ウェイク"
+          }
+        },
+        "model": "jev-latest",
+        "questions": {
+          "wants_action": {
+            "type": "noul",
+            "instructions": "Does the speaker ask for something to be done?"
+          }
+        }
+      }
+    }
+  ],
+  "responses": [
+    {
+      "name": "the table and its gates as Noul answers, integers included",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}},\"model\":\"jev-latest\",\"usage\":{}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "noul": 0.4
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      }
+    },
+    {
+      "name": "verify_route alone",
+      "body": "{\"answers\":{\"verify_route\":{\"type\":\"noul\",\"noul\":0.72}}}",
+      "answers": {
+        "verify_route": {
+          "noul": 0.72
+        }
+      }
+    },
+    {
+      "name": "a pane choice with extra fields",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%1\",\"confidence\":0.87,\"probabilities\":{\"%0\":0.1,\"%1\":0.87,\"none\":0.03}}},\"model\":\"jev-latest\",\"usage\":{}}",
+      "answers": {
+        "pane": {
+          "choice": "%1",
+          "confidence": 0.87
+        }
+      }
+    },
+    {
+      "name": "a pane none keeps its confidence",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"none\",\"confidence\":0.91}}}",
+      "answers": {
+        "pane": {
+          "choice": "none",
+          "confidence": 0.91
+        }
+      }
+    },
+    {
+      "name": "a body choice with an integer confidence",
+      "body": "{\"answers\":{\"body\":{\"type\":\"choice\",\"choice\":\"c1\",\"confidence\":1}}}",
+      "answers": {
+        "body": {
+          "choice": "c1",
+          "confidence": 1
+        }
+      }
+    },
+    {
+      "name": "an answer that is neither a choice nor Noul reads as no answers",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"score\",\"score\":0.9,\"confidence\":0.9}}}",
+      "answers": {}
+    },
+    {
+      "name": "a choice without a confidence reads as no answers",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\"}}}",
+      "answers": {}
+    },
+    {
+      "name": "a Noul given as a string reads as no answers",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":\"0.85\"},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}},\"model\":\"jev-latest\",\"usage\":{}}",
+      "answers": {}
+    },
+    {
+      "name": "a Noul given as a boolean reads as no answers",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":false},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}},\"model\":\"jev-latest\",\"usage\":{}}",
+      "answers": {}
+    },
+    {
+      "name": "a body without answers",
+      "body": "{\"model\":\"jev-latest\"}",
+      "answers": {}
+    },
+    {
+      "name": "malformed JSON",
+      "body": "{\"answers\":",
+      "answers": {}
+    }
+  ]
+}

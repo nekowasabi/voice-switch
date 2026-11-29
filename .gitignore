@@ -8,6 +8,8 @@ dotnet/**/obj/
 .claude/skills/verify-voice-switch-wake/corpus/obj/
 .claude/skills/verify-wake-allowances/check/bin/
 .claude/skills/verify-wake-allowances/check/obj/
+.claude/skills/verify-config-launch/harness-cs/bin/
+.claude/skills/verify-config-launch/harness-cs/obj/
 tests/**/bin/
 tests/**/obj/
 .serena/
