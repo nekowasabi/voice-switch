@@ -51,6 +51,7 @@ SWIFT_DECODERS = {
     "TriageClassifier.swift:TriageClassifier.readThresholds": "the triage thresholds file",
     "main.swift:<top level>": "the --simulate triage fixture",
     "Config.swift:ConfigFile.load": "not this boundary: config.json",
+    "Config.swift:UnknownConfigKeys.paths": "not this boundary: config.json keys no setting reads (same bytes as ConfigFile.load)",
     "MacApp.swift:Hotkeys.parseShortcut": "not this boundary: a Superwhisper shortcut setting",
     "MacWakeUI.swift:MacModeRestoreStore.read": "not this boundary: the saved Superwhisper mode",
     "SpeakerGate.swift:SpeakerGate.load": "not this boundary: the speaker enrollment",

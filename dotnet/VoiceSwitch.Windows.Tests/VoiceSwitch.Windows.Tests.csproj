@@ -29,5 +29,7 @@
     <Compile Include="..\VoiceSwitch.Windows\Tray\TraySingleInstance.cs" Link="VoiceSwitch.Windows.Tray.SingleInstance.cs" />
     <Compile Include="..\VoiceSwitch.Windows\Tray\LoginItem.cs" Link="VoiceSwitch.Windows.Tray.LoginItem.cs" />
     <ProjectReference Include="..\VoiceSwitch.Windows.Core\VoiceSwitch.Windows.Core.csproj" />
+    <!-- Program.cs's UnknownConfigKeys reads this from its own assembly, as the app does. -->
+    <EmbeddedResource Include="..\..\tests\parity\contracts\platform_parity.json" LogicalName="platform_parity.json" />
   </ItemGroup>
 </Project>
