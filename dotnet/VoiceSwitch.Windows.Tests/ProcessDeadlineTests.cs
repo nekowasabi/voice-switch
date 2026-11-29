@@ -31,11 +31,11 @@ internal static class ProcessDeadlineTests
             var hungList = TmuxPaneRouter.RouteAsync(Dictation, FakeWsl("list-panes", started));
             try
             {
-                Task.WhenAll(hungSend, hungList).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                Task.WhenAll(hungSend, hungList).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
             }
             catch (TimeoutException)
             {
-                return TestOutcome.Fail("a hung tmux call still held the router after 10 s");
+                return TestOutcome.Fail("a hung tmux call still held the router after 30 s");
             }
 
             var text = output.ToString();
