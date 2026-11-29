@@ -144,7 +144,7 @@ public static class TmuxPaneRouter
                 return (null, "error");
             }
 
-            var pick = PaneRoute.ParseJevPick(await response.Content.ReadAsStringAsync(), panes.Select(pane => pane.Id));
+            var pick = PaneRoute.ParseJevPick(await ReadJevBodyAsync(response.Content), panes.Select(pane => pane.Id));
             if (pick is null)
             {
                 Log.Info("jev: answer was not a catalog choice");
@@ -185,7 +185,7 @@ public static class TmuxPaneRouter
             }
 
             var catalog = Enumerable.Range(0, candidates.Count).Select(i => $"c{i}").ToList();
-            var pick = PaneRoute.ParseJevBodyPick(await response.Content.ReadAsStringAsync(), catalog);
+            var pick = PaneRoute.ParseJevBodyPick(await ReadJevBodyAsync(response.Content), catalog);
             if (pick is null)
             {
                 Log.Info("jev body: answer was not a catalog choice");
@@ -198,6 +198,20 @@ public static class TmuxPaneRouter
         {
             Log.Info("jev body: request failed or timed out");
             return (null, "error");
+        }
+    }
+
+    // Any failure reading the body is no answer: an unknown charset in Content-Type throws InvalidOperationException
+    // before the JSON is parsed, and "" parses as no answer.
+    internal static async Task<string> ReadJevBodyAsync(HttpContent content)
+    {
+        try
+        {
+            return await content.ReadAsStringAsync();
+        }
+        catch (Exception)
+        {
+            return "";
         }
     }
 

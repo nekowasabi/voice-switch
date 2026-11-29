@@ -144,23 +144,27 @@ public static class PaneRoute
     }
 
     // `answers.pane` must be a choice answer naming a catalog id or "none"; anything else is null (no pick).
-    public static JevPick? ParseJevPick(string body, IEnumerable<string> catalog)
+    public static JevPick? ParseJevPick(string body, IEnumerable<string> catalog) =>
+        ReadChoice(body, "pane", catalog) is { } read ? new JevPick(read.Choice, read.Confidence) : null;
+
+    // The choice under answers.<id>: a catalog id, or null for "none", with its confidence. Null when the body cannot
+    // be read as one. Never throws: System.Text.Json reports an escaped lone surrogate as InvalidOperationException and
+    // a raw one as ArgumentException, not JsonException, and an unread Jev answer must stay "no answer". A confidence too
+    // large for a double reads as infinity here but fails Swift's parse, so it is no answer too.
+    private static (string? Choice, double Confidence)? ReadChoice(string body, string id, IEnumerable<string> catalog)
     {
         try
         {
             using var document = JsonDocument.Parse(body);
             if (document.RootElement.ValueKind != JsonValueKind.Object
-                || !document.RootElement.TryGetProperty("answers", out var answers)
-                || answers.ValueKind != JsonValueKind.Object
-                || !answers.TryGetProperty("pane", out var answer)
-                || answer.ValueKind != JsonValueKind.Object
-                || !answer.TryGetProperty("type", out var type)
-                || type.ValueKind != JsonValueKind.String
+                || First(document.RootElement, "answers") is not { ValueKind: JsonValueKind.Object } answers
+                || First(answers, id) is not { ValueKind: JsonValueKind.Object } answer
+                || First(answer, "type") is not { ValueKind: JsonValueKind.String } type
                 || type.GetString() != "choice"
-                || !answer.TryGetProperty("choice", out var choice)
-                || choice.ValueKind != JsonValueKind.String
-                || !answer.TryGetProperty("confidence", out var confidence)
-                || confidence.ValueKind != JsonValueKind.Number)
+                || First(answer, "choice") is not { ValueKind: JsonValueKind.String } choice
+                || First(answer, "confidence") is not { ValueKind: JsonValueKind.Number } confidence
+                || !confidence.TryGetDouble(out var sure)
+                || !double.IsFinite(sure))
             {
                 return null;
             }
@@ -168,15 +172,32 @@ public static class PaneRoute
             var chosen = choice.GetString()!;
             if (chosen == "none")
             {
-                return new JevPick(null, confidence.GetDouble());
+                return (null, sure);
             }
 
-            return catalog.Contains(chosen) ? new JevPick(chosen, confidence.GetDouble()) : null;
+            return catalog.Contains(chosen) ? (chosen, sure) : null;
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
         {
             return null;
         }
+    }
+
+    // The first value under name, as Swift's JSONDecoder reads an object it decodes: every key is unescaped (a broken one
+    // throws InvalidOperationException), and of duplicate keys the first wins. TryGetProperty scans from the end and stops
+    // at a match, so it would neither check the keys before it nor pick the same duplicate.
+    private static JsonElement? First(JsonElement element, string name)
+    {
+        JsonElement? found = null;
+        foreach (var property in element.EnumerateObject())
+        {
+            if (property.Name == name)
+            {
+                found ??= property.Value;
+            }
+        }
+
+        return found;
     }
 
     // Quote pairs tried in order: every 「…」 first, then every 『…』.
@@ -370,40 +391,8 @@ public static class PaneRoute
     }
 
     // `answers.body` must be a choice naming cK in catalog or "none"; anything else is null.
-    public static JevBodyPick? ParseJevBodyPick(string body, IEnumerable<string> catalog)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(body);
-            if (document.RootElement.ValueKind != JsonValueKind.Object
-                || !document.RootElement.TryGetProperty("answers", out var answers)
-                || answers.ValueKind != JsonValueKind.Object
-                || !answers.TryGetProperty("body", out var answer)
-                || answer.ValueKind != JsonValueKind.Object
-                || !answer.TryGetProperty("type", out var type)
-                || type.ValueKind != JsonValueKind.String
-                || type.GetString() != "choice"
-                || !answer.TryGetProperty("choice", out var choice)
-                || choice.ValueKind != JsonValueKind.String
-                || !answer.TryGetProperty("confidence", out var confidence)
-                || confidence.ValueKind != JsonValueKind.Number)
-            {
-                return null;
-            }
-
-            var chosen = choice.GetString()!;
-            if (chosen == "none")
-            {
-                return new JevBodyPick(null, confidence.GetDouble());
-            }
-
-            return catalog.Contains(chosen) ? new JevBodyPick(chosen, confidence.GetDouble()) : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
+    public static JevBodyPick? ParseJevBodyPick(string body, IEnumerable<string> catalog) =>
+        ReadChoice(body, "body", catalog) is { } read ? new JevBodyPick(read.Choice, read.Confidence) : null;
 
     // Quote extract first; else candidates + injected body pick (no HTTP).
     public static SendBodyResult ResolveSendBody(string dictation, IReadOnlyList<string> labels, JevBodyPick? bodyPick)

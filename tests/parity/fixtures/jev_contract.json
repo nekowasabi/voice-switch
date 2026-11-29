@@ -1282,6 +1282,127 @@
       "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1}},\"note\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}",
       "answers": {},
       "triage": null
+    },
+    {
+      "name": "a lone surrogate in an answer id makes the body unreadable, so no answers",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},\"body\":{\"type\":\"choice\",\"choice\":\"c1\",\"confidence\":0.9},\"\\ud800\":{\"type\":\"score\",\"score\":0.5}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in a choice makes the body unreadable, so no answers",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"\\ud800\",\"confidence\":0.9}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "a confidence too large for a double makes the body unreadable, so no answers",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":1e400}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in a top-level key before answers makes the body unreadable, so no answers",
+      "body": "{\"\\ud800\":1,\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},\"body\":{\"type\":\"choice\",\"choice\":\"c0\",\"confidence\":0.9}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in an answer id before the asked ids makes the body unreadable, so no answers",
+      "body": "{\"answers\":{\"\\ud800\":{\"type\":\"score\",\"score\":0.5},\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},\"body\":{\"type\":\"choice\",\"choice\":\"c0\",\"confidence\":0.9}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in a key of the pane answer before its type drops only the pane answer",
+      "body": "{\"answers\":{\"pane\":{\"\\ud800\":1,\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},\"body\":{\"type\":\"choice\",\"choice\":\"c0\",\"confidence\":0.9}}}",
+      "answers": {
+        "body": {
+          "choice": "c0",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in a value nobody decodes keeps the answers",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},\"body\":{\"type\":\"choice\",\"choice\":\"c0\",\"confidence\":0.9},\"extra\":{\"type\":\"score\",\"note\":\"\\ud800\"}}}",
+      "answers": {
+        "pane": {
+          "choice": "%0",
+          "confidence": 0.9
+        },
+        "body": {
+          "choice": "c0",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in a key of an object nobody decodes keeps the answers",
+      "body": "{\"meta\":{\"\\ud800\":1},\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},\"body\":{\"type\":\"choice\",\"choice\":\"c0\",\"confidence\":0.9}}}",
+      "answers": {
+        "pane": {
+          "choice": "%0",
+          "confidence": 0.9
+        },
+        "body": {
+          "choice": "c0",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a duplicate answers object: the first wins",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9}},\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%1\",\"confidence\":0.7}}}",
+      "answers": {
+        "pane": {
+          "choice": "%0",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a duplicate pane answer: the first wins",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},\"pane\":{\"type\":\"choice\",\"choice\":\"%1\",\"confidence\":0.7}}}",
+      "answers": {
+        "pane": {
+          "choice": "%0",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a duplicate choice key: the first wins",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"choice\":\"%1\",\"confidence\":0.9}}}",
+      "answers": {
+        "pane": {
+          "choice": "%0",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a duplicate body answer: the first wins",
+      "body": "{\"answers\":{\"body\":{\"type\":\"choice\",\"choice\":\"c0\",\"confidence\":0.9},\"body\":{\"type\":\"choice\",\"choice\":\"c1\",\"confidence\":0.9}}}",
+      "answers": {
+        "body": {
+          "choice": "c0",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "an unreadable first pane answer is not replaced by a later duplicate",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"score\"},\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9}}}",
+      "answers": {},
+      "triage": null
     }
   ]
 }
