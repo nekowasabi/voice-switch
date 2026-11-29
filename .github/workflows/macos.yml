@@ -70,6 +70,11 @@ jobs:
       - name: Merge gate cases
         run: python3 -m unittest tests/merge_gate_cases.py
 
+      # TriageService end to end builds a Swift harness of the real service (about 20 s), so it runs here and
+      # before a PR instead of in unittest discover, to keep tests/check.sh under its 120 s budget.
+      - name: Triage service cases
+        run: python3 tests/triage_service_cases.py
+
       # Informational only: says whether this PR could merge without the human (docs/renewal-2026-11-29/merge-conditions.md).
       # Not a required check; a "human" verdict exits 1 and continue-on-error keeps the job green.
       # Why: the base branch's judge reads the PR as data, so a PR cannot rewrite the rules that judge it.
