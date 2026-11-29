@@ -1338,9 +1338,7 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2012:Use find instead of ls to better handle non-alphanumeric filenames.:ls -t "$HOME/Documents/superwhisper/recordings" | while IFS= read -r d; do
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2015:Note that A && B || C is not if-then-else. C may run when A is true.:[ -f "$out/wake.marker" ] && echo "ok wake.marker re-created after the break: the old wake word still works" || { echo "FAIL the old wake word stopped working"; rc=1; }
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2015:Note that A && B || C is not if-then-else. C may run when A is true.:grep -q 'config reload failed, keeping previous' "$out/stdout.txt" && echo "ok log has config reload failed, keeping previous" || { echo "FAIL no reload-failed line"; rc=1; }
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2018:Use '[:lower:]' to support accents and foreign alphabets.:"$REPO/Sources/voice-switch/MacApp.swift" | tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/mac-glyphs.txt"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2018:Use '[:lower:]' to support accents and foreign alphabets.:| tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/windows-glyphs.txt"
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2019:Use '[:upper:]' to support accents and foreign alphabets.:"$REPO/Sources/voice-switch/MacApp.swift" | tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/mac-glyphs.txt"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2019:Use '[:upper:]' to support accents and foreign alphabets.:| tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/windows-glyphs.txt"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2248:Prefer double quoting even when variables don't contain special characters.:exit $ok
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2248:Prefer double quoting even when variables don't contain special characters.:return $rc
@@ -1354,8 +1352,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$BIN" --enroll-speaker "$spk/own.json" $(cat "$spk/own.txt") || echo "warn enrollment failed; speaker gate stays unavailable"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$BIN" --hud-labels "$out" || rc=1
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$BIN" --hud-labels "$out" || rc=1
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$REPO/Sources/voice-switch/MacApp.swift" | tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/mac-glyphs.txt"
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$REPO/Sources/voice-switch/MacApp.swift" | tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/mac-glyphs.txt"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" | grep -v '^[[:space:]]*{' | sed 's/[[:space:],]//g' | sed '/^$/d' \
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:*) die "unknown command $c" ;;
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:: > "$spk/own.txt"
