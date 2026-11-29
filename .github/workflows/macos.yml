@@ -27,6 +27,13 @@ jobs:
       - name: Create local main for merge-base
         run: git rev-parse -q --verify refs/heads/main >/dev/null || git branch main origin/main
 
+      # Informational only: says whether this PR could merge without the human (docs/renewal-2026-11-29/merge-conditions.md).
+      # Not a required check; a "human" verdict exits 1 and continue-on-error keeps the job green.
+      - name: Merge gate verdict (informational)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: python3 tests/merge_gate.py "origin/$GITHUB_BASE_REF"
+
       - name: Toolchain versions
         run: |
           xcodebuild -version
