@@ -30,10 +30,10 @@
 - 未解決（Python の質問と行が型になっていない）: 2。journal_triage.py の load_questions は質問を dict[str, object] のまま返し、records は JSON の行を JsonObject のまま返す（scripts/journal_triage.py:58、559）。受け取る形を型にした入口ではなく、形の確認は使う側に散っている。
 - 済み（#114）: 3。未知のキーは Swift も C# も起動時に警告し、--check で失敗する（UnknownConfigKeys.paths、ConfigLoader.UnknownKeys）。
 - 済み（#107）: 3。Windows にも起動互換の検査ができた（.claude/skills/verify-config-launch/windows.sh、check.sh から走る）。
-- 済み（#120）: 4。journal_triage.py の ask_jev とキャッシュの読み取りは、表の 7 問と門の 2 問の答えがすべて読めるときだけ答えを使う。門の答えが欠けた応答や、NaN・Infinity・重複キー・深い入れ子の応答は、アプリの JSONDecoder と同じく答えなしにする。
+- 済み（#120）: 4。journal_triage.py の ask_jev とキャッシュの読み取りは、表の 7 問と門の 2 問の答えがすべて読めるときだけ答えを使う。門の答えが欠けた応答や、NaN・Infinity・深い入れ子の応答は、アプリの JSONDecoder と同じく答えなしにする。重複キーは最初の値で読む。
 - 未解決（C# の Jev の状態が文字列）: 4。TmuxPaneRouter.cs の AskJevAsync と AskJevBodyAsync は、鍵が無いときと失敗したときを "off" と "error" の文字列で返す。Swift と Python は型（JevReply、Answers | None）で返す。残りはこの二つを型にすること。この値はログの欄にもそのまま出るので、型にしたときにログの行が変わるかは未検証。
 - 済み（#121）: 4。C# の ParseJevPick と ParseJevBodyPick は一つの ReadChoice で読み、読めない本文（孤立サロゲート、知らない charset、double に収まらない確信度）では例外を投げず答えなしにする。重複キーは Swift と同じく最初の値を使う。
-- 未解決（不正な UTF-8 のバイト）: 4。Jev の応答の answers のキーに生の不正な UTF-8 のバイトがあると、Swift の JSONDecoder と Python は本文を読めないが、C# は HttpContent.ReadAsStringAsync が U+FFFD に置き換えて読む（TmuxPaneRouter.cs:206-216 の ReadJevBodyAsync）。手元で JSONDecoder と ReadAsStringAsync を 0xff を含む本文で走らせて確かめた。共有の見本には入っていない。
+- 未解決（不正な UTF-8 のバイト）: 4。Jev の応答の answers のキーに生の不正な UTF-8 のバイトがあると、Swift の JSONDecoder と Python は本文を読めないが、C# は HttpContent.ReadAsStringAsync が U+FFFD に置き換えて読む（TmuxPaneRouter.cs:206-216 の ReadJevBodyAsync）。手元で JSONDecoder、Python の decode（surrogatepass）、ReadAsStringAsync を 0xff を含む本文で走らせて確かめた。共有の見本には入っていない。
 - 未解決（聞き直した id の別の文脈の行を消す）: 2。journal_triage.py の classify_day は、聞き直した id のキャッシュ行を、文脈の違う行も含めてすべて消してから新しい行を書く（journal_triage.py:737-741）。そのため、CLI の --no-context で聞き直すと、アプリが使う context が true の行も消え、アプリは次に Jev に聞き直す。
 - 済み（#108）: 5。C# の tmux 呼び出しに 5 秒の期限が付いた（TmuxPaneRouter.RunAsync、出力の読み取りも期限の内側）。認識の子プロセスにも期限がある（SpeechPowerShellDictationRecognizer.ExchangeAsync、長さは TranscribeDeadline）。
 - 未解決（期限の後に届くことがある）: 5。tmux の send-keys が 5 秒で打ち切られても、止まった tmux サーバーがキーを受け取っていれば後から届く。そのとき貼り付けと二重になる。Mac も同じ。失った発話より二重の行の方が見えるので、既知の限界として残している（TmuxPaneRouter.cs の shortcut の注記）。
@@ -44,4 +44,4 @@
 - 未解決（macOS で時間を測れない）: 5。.claude/skills/verify-voice-switch-dotnet/verify.sh:169 と :178 の date +%s%3N は GNU date の書き方で、macOS の date ではミリ秒にならない。この検査は Linux の .NET で走らせる前提で、check.sh からも CI からも呼ばれない。
 - 未解決（Windows のテストが時間で落ちる）: 5。Windows のテスト「process deadline: a send-keys that exited 0 at the deadline counts as sent」（ProcessDeadlineTests.cs）が、PR #120 の CI の run 46265281671 の 1 回目で SendFailed になって落ち、2 回目で通った。期限の時刻に終わる子プロセスの扱いが時間に左右される。
 - 未解決（マージの判定は助言）: 8。tests/merge_gate.py の判定は不注意な変更を人に回すためのもので、判定を欺く PR は止めない。人の確認なしのマージには、PR のコードを実行しない信頼できる実行環境が要る。作るかは利用者が決める（merge-conditions.md）。
-- 未解決（手元の check.sh が 120 秒を越えることがある）: 8。tests/check.sh は変更ごとの検査が 120 秒を越えると落ちる（check.sh:53-54）。手元の機械が重いときは、検査を変えなくても越えることがある。
+- 未解決（手元の check.sh が 120 秒を越えることがある）: 8。tests/check.sh は変更ごとの検査が 120 秒を越えると落ちる（check.sh:53-54）。手元の機械が重いときは、検査を変えなくても越えることがある。文書だけを変えたコミット 131bf0e で、負荷の平均が約 8.5 のとき 158 秒と 124 秒だった（一番遅いのは python tests の 45 秒）。負荷が原因というのは推測で、空いた機械では測っていない。
