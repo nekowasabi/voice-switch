@@ -479,8 +479,6 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
             "case sendFailed",
             "case notRouted",
             "struct RouteResult: Equatable",
-            "let body: String?",
-            "static func sendFailed(_ body: String?) -> RouteResult",
             "func resolveSuperwhisperModeKey",
             "func activeSuperwhisperMode",
             "func decideDictationDelivery(modeRequested: Bool, route: RouteDisposition)",
@@ -494,7 +492,7 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
         pane,
         [
             "func requireSendBody(pane: String?, reason: String, body: String?)",
-            "func routeDisposition(pane: String?, suppressFallback: Bool, sent: Bool, body: String? = nil) -> RouteResult",
+            "func routeDisposition(pane: String?, suppressFallback: Bool, sent: Bool",
             "func sendKeysToPane(_ id: String, _ body: String) -> Bool",
             "waitForTmux(p, label: \"send-keys\")",
             "func routeDictation(_ text: String) async -> RouteResult",
@@ -502,7 +500,6 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
             "await jevBodyPick(",
             r"body=\(bodySource)",
             "return routeDisposition(pane:",
-            "sent: sent, body: body)",
         ],
     )
     require_substrings(

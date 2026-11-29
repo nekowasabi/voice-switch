@@ -518,12 +518,12 @@ public static class PaneRoute
             ? new RouteDecision(null, $"no send body for {pane}; not sending", SuppressFallback: true)
             : decision;
 
-    // Pane still set means RequireSendBody kept a body; send-keys failed → SendFailed carries that same body
-    // so the handoff pastes it (quoted or body-Jev), never the full text and never a re-extract.
-    public static RouteResult Disposition(RouteDecision decision, bool sent, string? body = null) =>
+    // Pane still set means RequireSendBody kept a body and send-keys failed: SendFailed. Superwhisper's auto-paste
+    // delivers the full text; voice-switch pastes nothing and never re-extracts.
+    public static RouteResult Disposition(RouteDecision decision, bool sent) =>
         sent ? RouteResult.Sent
         : decision.SuppressFallback ? RouteResult.SkippedNoBody
-        : decision.Pane is not null ? RouteResult.SendFailed(body)
+        : decision.Pane is not null ? RouteResult.SendFailed
         : RouteResult.NotRouted;
 
     // The jev= field of LogLine: `off`, `error`, or the pick.
