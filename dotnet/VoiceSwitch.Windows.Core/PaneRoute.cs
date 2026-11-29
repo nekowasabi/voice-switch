@@ -13,6 +13,21 @@ public sealed record JevPick(string? Pane, double Confidence);
 // Jev's answer to which candidate is the literal pane payload. Choice null is "none".
 public sealed record JevBodyPick(string? Choice, double Confidence);
 
+// What one Jev question came to, as JevOutcome in PaneRoute.swift: no key (Off), no usable answer (Error), or a
+// catalog choice (Pick). Closed: the private constructor keeps every case in this file.
+public abstract record JevOutcome<T>
+{
+    private JevOutcome()
+    {
+    }
+
+    public sealed record Off : JevOutcome<T>;
+
+    public sealed record Error : JevOutcome<T>;
+
+    public sealed record Pick(T Value) : JevOutcome<T>;
+}
+
 public sealed record SendBodyResult(string? Body, string Reason);
 
 // SuppressFallback is true when a pane was chosen but ExtractSendBody failed: do not paste the full dictation.
@@ -488,6 +503,15 @@ public static class PaneRoute
         return (true, null, candidates);
     }
 
+    // After body Jev HTTP. Never returns the full dictation.
+    public static SendBodyResult CompleteBodyResolve(string dictation, IReadOnlyList<string> labels, JevOutcome<JevBodyPick> outcome) =>
+        outcome switch
+        {
+            JevOutcome<JevBodyPick>.Pick pick => ResolveSendBody(dictation, labels, pick.Value),
+            JevOutcome<JevBodyPick>.Off => new SendBodyResult(null, "no body pick"),
+            _ => new SendBodyResult(null, "jev body error"),
+        };
+
     // After body Jev HTTP: status is ok / off / error. Never returns the full dictation.
     public static SendBodyResult CompleteBodyResolve(
         string dictation,
@@ -522,7 +546,16 @@ public static class PaneRoute
         : decision.Pane is not null ? RouteResult.SendFailed(body)
         : RouteResult.NotRouted;
 
-    // `%2@0.87`, `none@0.91`; the adapter writes `off` or `error` itself.
+    // The jev= field of LogLine: `off`, `error`, or the pick.
+    public static string JevField(JevOutcome<JevPick> outcome) =>
+        outcome switch
+        {
+            JevOutcome<JevPick>.Pick pick => JevField(pick.Value),
+            JevOutcome<JevPick>.Off => "off",
+            _ => "error",
+        };
+
+    // `%2@0.87`, `none@0.91`.
     public static string JevField(JevPick pick) =>
         $"{pick.Pane ?? "none"}@{pick.Confidence.ToString("0.00", CultureInfo.InvariantCulture)}";
 

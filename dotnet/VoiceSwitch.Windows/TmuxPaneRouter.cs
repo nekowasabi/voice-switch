@@ -53,8 +53,8 @@ public static class TmuxPaneRouter
         }
 
         var hits = PaneRoute.MatchingPanes(text, panes);
-        var (pick, jevField) = await AskJevAsync(text, panes, send);
-        var decision = PaneRoute.Decide(hits, pick);
+        var paneJev = await AskJevAsync(text, panes, send);
+        var decision = PaneRoute.Decide(hits, (paneJev as JevOutcome<JevPick>.Pick)?.Value);
         if (decision.Pane is { } chosen && !PaneRoute.IsPaneId(chosen))
         {
             decision = new RouteDecision(null, "pane id rejected");
@@ -74,8 +74,7 @@ public static class TmuxPaneRouter
             }
             else
             {
-                var (bodyPick, bodyStatus) = await AskJevBodyAsync(text, candidates, send);
-                var resolved = PaneRoute.CompleteBodyResolve(text, labels, bodyPick, bodyStatus);
+                var resolved = PaneRoute.CompleteBodyResolve(text, labels, await AskJevBodyAsync(text, candidates, send));
                 body = resolved.Body;
                 bodySource = resolved.Reason;
             }
@@ -84,7 +83,7 @@ public static class TmuxPaneRouter
         decision = PaneRoute.RequireSendBody(decision, body);
         // Sibling scan line before the decision: measurement only (H3); routing unchanged.
         Log.Info(PaneRoute.ScanLog(panes, text));
-        Log.Info(PaneRoute.LogLine(hits.Count, jevField, decision, bodySource));
+        Log.Info(PaneRoute.LogLine(hits.Count, PaneRoute.JevField(paneJev), decision, bodySource));
         var sent = decision.Pane is { } pane && body is not null && await SendKeysAsync(start, server, pane, body);
         return PaneRoute.Disposition(decision, sent, body);
     }
@@ -129,7 +128,7 @@ public static class TmuxPaneRouter
     }
 
     // Key from TYPESAFE_API_KEY, else JEV_API_KEY. No key means no request. The key and the dictation are never logged.
-    private static async Task<(JevPick? Pick, string Field)> AskJevAsync(
+    private static async Task<JevOutcome<JevPick>> AskJevAsync(
         string dictation,
         IReadOnlyList<PaneLabel> panes,
         Func<HttpRequestMessage, Task<HttpResponseMessage>> send)
@@ -139,7 +138,7 @@ public static class TmuxPaneRouter
             .FirstOrDefault(value => !string.IsNullOrEmpty(value));
         if (key is null)
         {
-            return (null, "off");
+            return new JevOutcome<JevPick>.Off();
         }
 
         try
@@ -151,28 +150,28 @@ public static class TmuxPaneRouter
             if (!response.IsSuccessStatusCode)
             {
                 Log.Info($"jev: http {(int)response.StatusCode}");
-                return (null, "error");
+                return new JevOutcome<JevPick>.Error();
             }
 
             var pick = PaneRoute.ParseJevPick(await ReadJevBodyAsync(response.Content), panes.Select(pane => pane.Id));
             if (pick is null)
             {
                 Log.Info("jev: answer was not a catalog choice");
-                return (null, "error");
+                return new JevOutcome<JevPick>.Error();
             }
 
-            return (pick, PaneRoute.JevField(pick));
+            return new JevOutcome<JevPick>.Pick(pick);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Log.Info("jev: request failed or timed out");
-            return (null, "error");
+            return new JevOutcome<JevPick>.Error();
         }
     }
 
 
     // Body Choice after a pane is chosen and quotes missed. Same keys / timeout as pane Jev. Never logs the key.
-    private static async Task<(JevBodyPick? Pick, string Status)> AskJevBodyAsync(
+    private static async Task<JevOutcome<JevBodyPick>> AskJevBodyAsync(
         string dictation,
         IReadOnlyList<string> candidates,
         Func<HttpRequestMessage, Task<HttpResponseMessage>> send)
@@ -182,7 +181,7 @@ public static class TmuxPaneRouter
             .FirstOrDefault(value => !string.IsNullOrEmpty(value));
         if (key is null)
         {
-            return (null, "off");
+            return new JevOutcome<JevBodyPick>.Off();
         }
 
         try
@@ -194,7 +193,7 @@ public static class TmuxPaneRouter
             if (!response.IsSuccessStatusCode)
             {
                 Log.Info($"jev body: http {(int)response.StatusCode}");
-                return (null, "error");
+                return new JevOutcome<JevBodyPick>.Error();
             }
 
             var catalog = Enumerable.Range(0, candidates.Count).Select(i => $"c{i}").ToList();
@@ -202,15 +201,15 @@ public static class TmuxPaneRouter
             if (pick is null)
             {
                 Log.Info("jev body: answer was not a catalog choice");
-                return (null, "error");
+                return new JevOutcome<JevBodyPick>.Error();
             }
 
-            return (pick, "ok");
+            return new JevOutcome<JevBodyPick>.Pick(pick);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             Log.Info("jev body: request failed or timed out");
-            return (null, "error");
+            return new JevOutcome<JevBodyPick>.Error();
         }
     }
 
