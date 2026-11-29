@@ -5720,12 +5720,12 @@ static TestOutcome StartSweepSkipsSharedRootBehindLinkedAncestor()
             return path;
         }
 
-        string Start(string shared)
+        string Start(string shared, string? root = null)
         {
             var previous = Console.Out;
             using var output = new StringWriter();
             Console.SetOut(output);
-            try { _ = new RegisteredSuperwhisperHandoff(active, recordings, sharedRoot: shared); }
+            try { _ = new RegisteredSuperwhisperHandoff(root ?? active, recordings, sharedRoot: shared); }
             finally { Console.SetOut(previous); }
             return output.ToString();
         }
@@ -5742,6 +5742,17 @@ static TestOutcome StartSweepSkipsSharedRootBehindLinkedAncestor()
         var skipped = log.Split('\n').Count(line => line.Contains("dictation handoff: sweep skipped", StringComparison.Ordinal));
         if (!File.Exists(behindLink) || File.Exists(activeOld) || skipped != 1)
             return TestOutcome.Fail($"linked ancestor: behind link kept={File.Exists(behindLink)} active old kept={File.Exists(activeOld)} skip lines={skipped}\n{log}");
+
+        // A profile Superwhisper cannot read uses the shared root as its active root; that sweep is checked the same way.
+        log = Start(linkedShared, root: linkedShared);
+        if (!File.Exists(behindLink) || !log.Contains("dictation handoff: sweep skipped", StringComparison.Ordinal))
+            return TestOutcome.Fail($"shared root as the active root: behind link kept={File.Exists(behindLink)}\n{log}");
+
+        // A shared root the path APIs reject is skipped like any other, and the start still finishes.
+        try { log = Start("bad\0root"); }
+        catch (ArgumentException ex) { return TestOutcome.Fail($"an unreadable shared root stopped the start: {ex.Message}"); }
+        if (!log.Contains("dictation handoff: sweep skipped", StringComparison.Ordinal))
+            return TestOutcome.Fail($"an unreadable shared root logged no skip\n{log}");
 
         if (!OperatingSystem.IsWindows()) return TestOutcome.Pass();
         // On Windows the leaf must also carry the private ACL the root decision gives it.
