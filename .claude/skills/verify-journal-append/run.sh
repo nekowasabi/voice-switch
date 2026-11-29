@@ -66,7 +66,7 @@ no-fallback-write|J1|Sources/voice-switch/DictationJournal.swift|if write(next, 
 silent-fallback|J4|Sources/voice-switch/DictationJournal.swift|logger("dictation journal: \(error); using default \(fallback)")|_ = error
 delivery-dropped|J3|Sources/voice-switch/DictationJournal.swift|"\"delivery\":\(delivery.map { jsonString($0.rawValue) } ?? "null")",|"\"delivery\":null",
 decide-hole|C1|scripts/journal_triage.py|return actions or ["unjudged:kind"]|return actions
-tune-tie-takes-smallest|C8|scripts/journal_triage.py|return weight, sum(abs(candidate[q][b] - thresholds[q][b]) for q in QUESTION_IDS for b in ("no", "yes"))|return weight, 0
+tune-tie-takes-smallest|C8|scripts/journal_triage.py|return weight, sum(|return weight, 0 * sum(
 old-labels-unscored|C9|scripts/journal_triage.py|actual = decide(label["answers"], thresholds, legacy_label=True)|actual = decide(label["answers"], thresholds)
 python-no-delegate|C1|scripts/journal_triage.py|KINDS = (*LOCAL_MARKERS, "delegate")|KINDS = tuple(LOCAL_MARKERS)
 unsure-edge-at-no|C1|scripts/journal_triage.py|if intent > intent_band["no"]:|if intent >= intent_band["no"]:
@@ -75,10 +75,10 @@ unsure-filler-is-filler|C2|scripts/journal_triage.py|if filler >= filler_band["y
 markers-say-filler|C2|scripts/journal_triage.py|else ["unjudged:no-jev"]|else ["filler"]
 context-despite-no-context|C3|scripts/journal_triage.py|if not include_context:|if False:
 send-id|C3|scripts/journal_triage.py|{"text": prior.text, "seconds_before"|{"text": prior.text, "id": prior.id, "seconds_before"
-cache-ignored|C4|scripts/journal_triage.py|if saved.get("question_hash") == digest and valid_answers(saved.get("answers")):|if False:
+cache-ignored|C4|scripts/journal_triage.py|if (saved.get("question_hash") == digest|if False and (saved.get("question_hash") == digest
 skip-automatic|C4|scripts/journal_triage.py|if not key:|if not key or entry.origin == "自動":
 markers-before-jev|C4|scripts/journal_triage.py|if not key:|if not key or local_category(entry.text) != ["unjudged:no-jev"]:
-hash-ignored|C4|scripts/journal_triage.py|if saved.get("question_hash") == digest and|if True and
+hash-ignored|C4|scripts/journal_triage.py|if (saved.get("question_hash") == digest|if (True
 error-cached|C5|scripts/journal_triage.py|if answers is not None and entry.id is not None:|if entry.id is not None:
 no-prune|C5|scripts/journal_triage.py|if entry_id in ids or row.get("journal_hash") != journal_hash}|if True}
 log-text|C6|scripts/journal_triage.py|answers = ask_jev(key, state, questions)|answers = ask_jev(key, state, questions); print(entry.text, file=sys.stderr)
@@ -86,11 +86,11 @@ window-61|C7|scripts/journal_triage.py|entry.instant - 60|entry.instant - 61
 three-previous|C7|scripts/journal_triage.py|max(0, end - 2)|max(0, end - 3)
 split-by-order|C8|scripts/journal_triage.py|bucket = int(hashlib.sha256(label["id"].encode("utf-8")).hexdigest(), 16) % 10|bucket = (len(training) + len(holdout)) % 10
 no-filler-guard|C8|scripts/journal_triage.py| and adjusted["filler_misses"] <= baseline["filler_misses"]|
-tune-below-30|C8|scripts/journal_triage.py|if len(labels) < 30 or|if len(labels) < 3 or
+tune-below-30|C8|scripts/journal_triage.py|if len(labels) < MIN_LABELS or|if len(labels) < 3 or
 eval-ignores-thresholds|C9|scripts/journal_triage.py|actual = decide(label["answers"], thresholds, legacy_label=True)|actual = decide(label["answers"], {}, legacy_label=True)
 label-to-row-device|C10|scripts/journal_triage.py|path = directory / f"{local_device}-cli.jsonl"|path = directory / f"{device}-cli.jsonl"
-jev-despite-no-jev|T1|scripts/journal_triage.py|key = (os.environ.get("TYPESAFE_API_KEY") or os.environ.get("JEV_API_KEY")) if use_jev else None|key = (os.environ.get("TYPESAFE_API_KEY") or os.environ.get("JEV_API_KEY"))
-list-pasted|T6|scripts/journal_triage.py|row.get("delivery") in (None, "history")|row.get("delivery") in (None, "history", "paste")
+jev-despite-no-jev|T1|scripts/journal_triage.py|key = api_key if use_jev else None|key = api_key
+list-pasted|T6|scripts/journal_triage.py|LISTED_DELIVERIES = (None, Delivery.HISTORY)|LISTED_DELIVERIES = (None, Delivery.HISTORY, Delivery.PASTE)
 read-dot-folders|T6|scripts/journal_triage.py|if not child.name.startswith(".") and child.is_dir()|if child.is_dir()
 EOF
   return $bad

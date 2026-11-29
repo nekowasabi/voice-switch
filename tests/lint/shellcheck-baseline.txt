@@ -1956,7 +1956,6 @@ tests/check.sh:SC2250:Prefer putting braces around variable references even when
 tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
 tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
 tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "FAIL quick checks took ${total} s, over ${CHECK_BUDGET_SECONDS:-120} s. Slowest: $slow (${slowest} s). Move it to the pre-PR list in .claude/skills/verify-triage-execution/SKILL.md instead of adding time here." >&2
-tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ "$total" -gt "${CHECK_BUDGET_SECONDS:-120}" ]; then
 tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:$(git diff --name-status "$c^" "$c")
 tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:$(git diff --name-status "$c^" "$c")
 tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:[ "$fail" -eq 0 ] && echo "PASS diff rules (base $(git rev-parse --short "$base"))"
