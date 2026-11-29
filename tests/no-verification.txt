@@ -22,6 +22,7 @@ dotnet/VoiceSwitch.Windows.Tests/Program.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/StopWindowTests.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/TestSupport.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/TrayMeetTests.cs part of the Windows test runner
+dotnet/VoiceSwitch.Windows.Tests/TrayRunEndTests.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/WindowFocusStub.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows/ChildProcessJob.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows/ImeReadings.cs tested by dotnet/VoiceSwitch.Windows.Tests
