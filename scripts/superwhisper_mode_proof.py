@@ -104,7 +104,9 @@ def main() -> int:
     for needle in (
         "func routeDictation(_ text: String) async -> RouteResult",
         "func sendKeysToPane",
-        "p.waitUntilExit()",
+        # 281bab0 replaced waitUntilExit with a bounded wait,
+        # so a wedged tmux cannot block dictation.
+        'guard let status = waitForTmux(p, label: "send-keys") else { return false }',
     ):
         check(needle in pane, f"missing in PaneRoute.swift: {needle}")
 
