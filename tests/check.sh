@@ -9,6 +9,7 @@ step() {
   d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
 }
 step "budget (model size)" sh tests/budget.sh
+step "diff rules" sh tests/diff_rules.sh
 step "verification coverage" sh tests/coverage_gate.sh
 step "swift core boundary" python3 tests/core_sources.py check
 step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
