@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Text.Json;
 using VoiceSwitch.Windows;
 using VoiceSwitch.Windows.Core;
 
@@ -58,7 +59,9 @@ internal static class HandoffRootTests
             var profile = Path.Combine(temp.FullName, "John Smith", "handoff");
             var shared = Path.Combine(temp.FullName, "shared", "S-1-5-21-1");
             Directory.CreateDirectory(profile);
-            if (RegisteredSuperwhisperHandoff.ShortPath(profile) is not { } alias)
+            // Without 8.3 names GetShortPathName succeeds and returns the long path unchanged.
+            if (RegisteredSuperwhisperHandoff.ShortPath(profile) is not { } alias
+                || string.Equals(alias, profile, StringComparison.OrdinalIgnoreCase))
             {
                 return TestOutcome.Skip("this volume does not generate 8.3 short names");
             }
@@ -78,6 +81,89 @@ internal static class HandoffRootTests
                 && arguments.Any(argument => argument.StartsWith("superwhisper://file//" + alias, StringComparison.Ordinal))
                 ? TestOutcome.Pass()
                 : TestOutcome.Fail($"status={result.Status} {result.Message} arguments={string.Join(" ", arguments)}");
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
+
+    // ".." and mixed separators in a fully qualified root: the decision and the submit read the same normalized path.
+    // Before the fix the submit kept such a path as given, so a root the decision accepted failed or reached
+    // Superwhisper with ".." in it.
+    public static bool DecisionAndSubmitNormalizeAlike()
+    {
+        var temp = Directory.CreateTempSubdirectory("vs-handoff-root-");
+        try
+        {
+            var slash = Path.AltDirectorySeparatorChar;
+            var shared = Path.Combine(temp.FullName, "shared", "S-1-5-21-1");
+            var throughUnsafe = temp.FullName + slash + "Jöhn Smith" + slash + ".." + slash + "handoff";
+            var alias = Path.Combine(temp.FullName, "JHNSMI~1") + slash + "x" + slash + ".." + slash + "handoff";
+            var preferred = RegisteredSuperwhisperHandoff.DecideRoot(throughUnsafe, _ => null, shared);
+            var shortName = RegisteredSuperwhisperHandoff.DecideRoot(Path.Combine(temp.FullName, "Jöhn Smith", "handoff"), _ => alias, shared);
+            return preferred is PreferredRoot && shortName is ShortNameRoot
+                && Submits(preferred.Path, Path.Combine(temp.FullName, "handoff"))
+                && Submits(shortName.Path, Path.Combine(temp.FullName, "JHNSMI~1", "handoff"));
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+
+        static bool Submits(string root, string normalized)
+        {
+            var arguments = new List<string>();
+            var handoff = new RegisteredSuperwhisperHandoff(root, normalized + "-recordings",
+                psi => { arguments.AddRange(psi.ArgumentList); return Process.GetCurrentProcess(); }, delay: _ => Task.CompletedTask);
+            var id = Guid.NewGuid();
+            var result = handoff.SubmitAsync(new DictationAudio(id, new SampleRange(0, 3), ImmutableArray.Create<short>(1, 2, 3)),
+                CancellationToken.None).GetAwaiter().GetResult();
+            return result.Status != HandoffStatus.FailedBeforeDispatch
+                && arguments.Contains("superwhisper://file//" + Path.Combine(normalized, $"{id:N}.wav"));
+        }
+    }
+
+    // An upgrade moves the root off the ProgramData folder an earlier version used. A temporary mode that version left
+    // recorded there after a crash is still restored, once, and a missing ProgramData folder is not created.
+    public static bool RecoversTheSharedRootAfterAnUpgrade()
+    {
+        var temp = Directory.CreateTempSubdirectory("vs-handoff-upgrade-");
+        try
+        {
+            var active = Path.Combine(temp.FullName, "JHNSMI~1", "handoff");
+            var shared = Directory.CreateDirectory(Path.Combine(temp.FullName, "shared", "S-1-5-21-1")).FullName;
+            var prefs = Path.Combine(temp.FullName, "preferences.json");
+            var journal = Path.Combine(shared, "mode-restore.json");
+            File.WriteAllText(prefs, "{\"activeMode\":\"temporary\"}");
+            File.WriteAllText(journal, JsonSerializer.Serialize(new ModeRestore("before", "temporary")));
+            var launches = new List<string>();
+            RegisteredSuperwhisperHandoff Handoff(string sharedRoot) => new(active, Path.Combine(temp.FullName, "recordings"), psi =>
+            {
+                var argument = psi.ArgumentList[0];
+                launches.Add(argument);
+                if (argument.Contains("mode?key=", StringComparison.Ordinal))
+                    File.WriteAllText(prefs, JsonSerializer.Serialize(new { activeMode = Uri.UnescapeDataString(argument.Split("key=")[1]) }));
+                return new Process();
+            }, delay: _ => Task.CompletedTask, preferencesPath: prefs, modesDir: Path.Combine(temp.FullName, "modes"), sharedRoot: sharedRoot);
+            var handoff = Handoff(shared);
+            var first = handoff.RecoverAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var second = handoff.RecoverAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var absent = Path.Combine(temp.FullName, "absent", "S-1-5-21-1");
+            var missing = Handoff(absent).RecoverAsync(CancellationToken.None).GetAwaiter().GetResult();
+            var recovered = launches.SequenceEqual(["superwhisper://mode?key=before"]) && !File.Exists(journal);
+            // A crash-left record found only at the next handoff is restored before that handoff dispatches.
+            File.WriteAllText(prefs, "{\"activeMode\":\"temporary\"}");
+            File.WriteAllText(journal, JsonSerializer.Serialize(new ModeRestore("before", "temporary")));
+            launches.Clear();
+            var submitted = handoff.SubmitAsync(new DictationAudio(Guid.NewGuid(), new SampleRange(0, 3), ImmutableArray.Create<short>(1, 2, 3)),
+                CancellationToken.None).GetAwaiter().GetResult();
+            return first && second && missing && recovered
+                && submitted.Status != HandoffStatus.FailedBeforeDispatch
+                && launches.Count == 2 && launches[0] == "superwhisper://mode?key=before" && launches[1].StartsWith("superwhisper://file//", StringComparison.Ordinal)
+                && !File.Exists(journal)
+                && File.ReadAllText(prefs).Contains("\"before\"", StringComparison.Ordinal)
+                && !Directory.Exists(Path.GetDirectoryName(absent));
         }
         finally
         {

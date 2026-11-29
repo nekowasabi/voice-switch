@@ -103,7 +103,8 @@ public static class Program
                             WindowsPaths.SuperwhisperRecordingsPath(config.Dictation),
                             dryRun: effectiveDryRun,
                             onTranscribed: TmuxPaneRouter.RouteAsync,
-                            superwhisperMode: config.Dictation.SuperwhisperMode);
+                            superwhisperMode: config.Dictation.SuperwhisperMode,
+                            sharedRoot: RegisteredSuperwhisperHandoff.DefaultSharedRoot());
                     }
 
                     if (handoff is RegisteredSuperwhisperHandoff registered)
