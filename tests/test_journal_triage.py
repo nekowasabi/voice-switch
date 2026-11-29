@@ -532,7 +532,8 @@ class CacheContext(unittest.TestCase):
         stored = json.loads(triage.QUESTIONS_PATH.read_text(encoding="utf-8"))
         for name, change in (("missing", lambda q: q.pop("keep_note")),
                              ("not an object", lambda q: q.update(keep_note="text")),
-                             ("criteria not strings", lambda q: q["keep_note"].update(criteria={"true": 1}))):
+                             ("criteria not strings", lambda q: q["keep_note"].update(criteria={"true": 1})),
+                             ("criteria not an object", lambda q: q["keep_note"].update(criteria="text"))):
             broken = json.loads(json.dumps(stored))
             change(broken)
             path = self.tmp / "questions-broken.json"
