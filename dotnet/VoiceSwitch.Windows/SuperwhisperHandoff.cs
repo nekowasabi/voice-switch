@@ -474,9 +474,6 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         return root.Path;
     }
 
-    public static string ResolveRoot(string preferred, Func<string, string?> shortPath, string shared) =>
-        DecideRoot(preferred, shortPath, shared).Path;
-
     // Superwhisper's file intake takes only plain ASCII paths, so a non-ASCII or spaced profile name would fail every
     // dictation. Fall back to the folder's 8.3 short name, then to a folder under ProgramData that only this user can open.
     public static HandoffRoot DecideRoot(string preferred, Func<string, string?> shortPath, string shared)
@@ -502,7 +499,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             Log.Info($"dictation handoff: no intake-safe WAV folder: {ex.Message}");
-            return new UnusableRoot(preferred, ex.Message);
+            return new UnusableRoot(preferred);
         }
     }
 
@@ -739,4 +736,4 @@ public sealed record ShortNameRoot(string Path) : HandoffRoot(Path);
 
 public sealed record SharedRoot(string Path) : HandoffRoot(Path);
 
-public sealed record UnusableRoot(string Path, string Reason) : HandoffRoot(Path);
+public sealed record UnusableRoot(string Path) : HandoffRoot(Path);
