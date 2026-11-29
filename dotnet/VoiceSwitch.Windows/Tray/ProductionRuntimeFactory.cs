@@ -35,7 +35,7 @@ public sealed class ProductionRuntimeFactory(string configPath, TrayRuntimeHooks
         IDictationHandoff handoff = source.RecordOnlyDir is null
             ? new RegisteredSuperwhisperHandoff(RegisteredSuperwhisperHandoff.DefaultRoot(), WindowsPaths.SuperwhisperRecordingsPath(config.Dictation),
                 restoreFocus: hooks.RestoreFocus, onTranscribed: TmuxPaneRouter.RouteAsync,
-                superwhisperMode: config.Dictation.SuperwhisperMode)
+                superwhisperMode: config.Dictation.SuperwhisperMode, sharedRoot: RegisteredSuperwhisperHandoff.DefaultSharedRoot())
             : new LocalRecordingHandoff(source.RecordOnlyDir, source.WavPath);
 
         if (handoff is RegisteredSuperwhisperHandoff registered && !await registered.RecoverAsync(cancellation))
