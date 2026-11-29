@@ -148,8 +148,7 @@ public final class DictationHistory {
     var journal: DictationJournal?
     @discardableResult
     public func add(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int? = nil, policy: AutomaticTranscriptPolicy = .disabled, endReason: String? = nil, recordingSeconds: Double? = nil, manual: Bool = false, focus: FocusApp? = nil) -> Bool {
-        guard text.utf16.count <= 100_000, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !policy.rejects(text, origin: origin) else { return false }
+        guard Self.acceptsText(text, origin: origin, policy: policy) else { return false }
         lock.lock()
         prune()
         guard expectedGeneration == nil || expectedGeneration == currentGeneration else { lock.unlock(); return false }
@@ -170,6 +169,15 @@ public final class DictationHistory {
         onChange?()
         triage?(entry, context, task, priorEntries)
         return true
+    }
+
+    /// What add would accept right now, without adding: deliverWakeDictation asks before a pane send it cannot take back.
+    func admits(_ text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy) -> Bool {
+        Self.acceptsText(text, origin: origin, policy: policy) && (expectedGeneration == nil || expectedGeneration == generation)
+    }
+
+    private static func acceptsText(_ text: String, origin: WakeOrigin, policy: AutomaticTranscriptPolicy) -> Bool {
+        text.utf16.count <= 100_000 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !policy.rejects(text, origin: origin)
     }
 
     public func snapshot() -> [DictationHistoryEntry] {

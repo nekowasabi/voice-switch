@@ -658,3 +658,24 @@ public func routeDictation(_ text: String) async -> RouteResult {
     log("\(prefix) -> skip (\(required.reason))")
     return routeDisposition(pane: required.pane, suppressFallback: required.suppressFallback, sent: false)
 }
+
+/// Wake dictation with no sticky session, no history mode and no action. DeliveredNotListed: the journal says where the
+/// text went before DictationHistory.add sees it, so a row a pane or Superwhisper's auto-paste delivered never reaches triage.
+/// Nil when nothing was routed (history refused the row).
+public func deliverWakeDictation(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int, policy: AutomaticTranscriptPolicy,
+                          history: DictationHistory = .shared, mayRoute: (String) -> Bool = dictationMayRouteToPane,
+                          route: (String) async -> RouteResult = routeDictation) async -> RouteResult? {
+    guard mayRoute(text) else {
+        // No pane matches locally, so route never sends (decideRoute case 0); it still logs the scan.
+        DictationJournal.note(id, delivery: .paste)
+        guard history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
+        return await route(text)
+    }
+    // A pane send cannot be taken back, so ask history first (a clear while Superwhisper ran means drop it).
+    guard history.admits(text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
+    let result = await route(text)
+    // Wake audio runs in an auto-paste mode, so Superwhisper has pasted the text unless the pane took it.
+    DictationJournal.note(id, delivery: result.disposition == .sent ? .pane : .paste)
+    history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy)
+    return result
+}
