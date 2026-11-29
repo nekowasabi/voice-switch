@@ -1,12 +1,17 @@
 #!/bin/sh
-# The check to run after every change (under 120 s). CHECK_FULL=1 adds the TLA+ models, locally only. Stops at the first failure.
+# The check to run after every change (under 120 s). CHECK_FULL=1 adds the TLA+ models, locally only.
+# The gates and models stop at the first failure; the other steps then run side by side and every failing one is named.
 # Heavier checks (mutants, the real binary in --simulate) run before a PR only: see .claude/skills/verify-triage-execution.
 set -eu
 cd "$(dirname "$0")/.."
-start=$(date +%s); slow=""; slowest=0
+start=$(date +%s); slow=""; slowest=0; side=false
+note() { # note <name> <seconds>: print a step's duration and keep the slowest for the budget message
+  printf -- '-- %s: %s s\n' "$1" "$2"; if [ "$2" -gt "${slowest}" ]; then slowest=$2; slow=$1; fi
+}
 step() {
+  if [ "${side}" = true ]; then spawn "$@"; return; fi
   printf '== %s\n' "$1"; t=$(date +%s); name=$1; shift; "$@"
-  d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
+  now=$(date +%s); note "${name}" $(( now - t ))
 }
 # Why: the TLA+ models take tens of seconds and should not spend CI minutes, so they run on this machine only:
 # CHECK_FULL=1 runs them (the pre-push hook sets it). Every-change runs skip them to stay under the 120 s budget.
@@ -22,10 +27,8 @@ step "journal boundary entries" python3 tests/boundary_entries.py
 step "boundary list matches the code" python3 tests/boundary_list.py
 # Why: nothing ran this proof, so it went stale for seven weeks (a18e184 dropped the paste it required).
 step "pane route proof (source anchors, fixtures)" python3 scripts/pane_route_proof.py
-step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
-step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.sh
-# Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time:
-# verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
+# Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
+# side-by-side steps: verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
 model "tla+ send path" sh .claude/skills/verify-triage-execution/check.sh design
 model "tla+ hud blip (mac)" sh .claude/skills/verify-hud-blip/check.sh mac
 model "tla+ hud blip (windows)" sh .claude/skills/verify-hud-blip/check.sh windows
@@ -36,7 +39,24 @@ model "tla+ mic fallback" sh .claude/skills/verify-mic-fallback/check.sh
 model "tla+ mic live (zeros)" sh .claude/skills/verify-mic-live/check.sh .claude/skills/verify-mic-live/MicLive.tla Design
 model "tla+ mic port (windows)" sh .claude/skills/verify-mic-port-windows/check.sh .claude/skills/verify-mic-port-windows/MicPortWindows.tla Design
 model "tla+ sticky delivery" sh .claude/skills/verify-sticky-mode/check.sh
+
+# Why: run one after another these steps took 124-134 s (2026-11-30), over the budget; each compiles its own harness
+# into its own temp dir, so from here on step starts them side by side. Each keeps its output in its own log, printed
+# with its result once all have ended; a failing step does not stop the others.
+logs=$(mktemp -d)
+trap 'rm -rf "${logs}"' EXIT
+# Why: background steps ignore SIGINT in a non-interactive shell, so Ctrl-C would leave them compiling.
+trap 'trap - INT TERM; kill 0' INT TERM
+spawned=0
+spawn() { # spawn <name> <cmd...>: run in the background; writes <n>.name, <n>.log and <n>.rc ("<exit> <seconds>")
+  spawned=$(( spawned + 1 )); f=${logs}/$(printf '%02d' "${spawned}"); printf '%s\n' "$1" > "${f}.name"; shift
+  ( t=$(date +%s); rc=0; "$@" > "${f}.log" 2>&1 || rc=$?; now=$(date +%s); echo "${rc} $(( now - t ))" > "${f}.rc" ) &
+}
+side=true
+step "build" make build
 step "wake allowances" sh .claude/skills/verify-wake-allowances/check.sh
+step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
+step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.sh
 step "journal append" bash .claude/skills/verify-journal-append/run.sh check
 step "swift macOS dictation session" sh tests/macos/MacDictationSession/run.sh
 step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
@@ -46,10 +66,26 @@ step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh
 step "url actions" make url-test
+# Why: this step runs one TLC model of its own; the models above have ended, so it is the only TLC running.
 step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
-step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
-step "build" make build
+# Why: binary.sh checks the binary make build leaves in .build/release, and windows.sh builds
+# dotnet/VoiceSwitch.Windows.Core into the same obj/ as the wake allowances step, so both start after those end.
+wait
 step "swift --check names unknown keys (real binary)" sh tests/macos/ConfigUnknownKeys/binary.sh
+step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
+wait
+failed=""
+for f in "${logs}"/*.name; do
+  f=${f%.name}; name=$(cat "${f}.name")
+  printf '== %s\n' "${name}"; cat "${f}.log"
+  if [ -f "${f}.rc" ]; then read -r rc secs < "${f}.rc"; else rc="none (did not finish)"; secs=0; fi
+  note "${name}" "${secs}"
+  if [ "${rc}" != 0 ]; then echo "FAIL ${name} (exit ${rc})"; failed="${failed}${failed:+; }${name}"; fi
+done
+if [ -n "${failed}" ]; then
+  echo "FAIL steps: ${failed}" >&2
+  exit 1
+fi
 total=$(( $(date +%s) - start ))
 # Why: the budget keeps every-change runs fast; a full run before a push is allowed to take longer.
 if [ "${full}" = false ] && [ "${total}" -gt "${CHECK_BUDGET_SECONDS:-120}" ]; then
