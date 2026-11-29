@@ -28,16 +28,19 @@ public static class TmuxPaneRouter
     // Sent when send-keys ran and exited 0. SkippedNoBody when a pane was chosen but had no extractable body
     // (must not fall through to paste). SendFailed when pane+body were known but send-keys failed; it carries the
     // exact body send-keys tried so the handoff pastes that. NotRouted when nothing took the dictation.
-    public static async Task<RouteResult> RouteAsync(string text)
+    public static Task<RouteResult> RouteAsync(string text) => RouteAsync(text, Process.Start);
+
+    // start is the process seam: production passes Process.Start, tests pass a stand-in for wsl.exe.
+    internal static async Task<RouteResult> RouteAsync(string text, Func<ProcessStartInfo, Process?> start)
     {
-        var server = await FindServerAsync();
+        var server = await FindServerAsync(start);
         if (server is null)
         {
             Log.Info("tmux: no running server reachable from wsl.exe; nothing sent");
             return RouteResult.NotRouted;
         }
 
-        var panes = await ListPanesAsync(server);
+        var panes = await ListPanesAsync(start, server);
         if (panes is null)
         {
             return RouteResult.NotRouted;
@@ -76,18 +79,18 @@ public static class TmuxPaneRouter
         // Sibling scan line before the decision: measurement only (H3); routing unchanged.
         Log.Info(PaneRoute.ScanLog(panes, text));
         Log.Info(PaneRoute.LogLine(hits.Count, jevField, decision, bodySource));
-        var sent = decision.Pane is { } pane && body is not null && await SendKeysAsync(server, pane, body);
+        var sent = decision.Pane is { } pane && body is not null && await SendKeysAsync(start, server, pane, body);
         return PaneRoute.Disposition(decision, sent, body);
     }
 
-    private static async Task<TmuxServer?> FindServerAsync()
+    private static async Task<TmuxServer?> FindServerAsync(Func<ProcessStartInfo, Process?> start)
     {
         var psi = Wsl("sh", ["-c", FindServerScript]);
         psi.RedirectStandardOutput = true;
         psi.StandardOutputEncoding = Encoding.UTF8;
         try
         {
-            using var process = Process.Start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
+            using var process = start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
             var stdout = await process.StandardOutput.ReadToEndAsync();
             await process.WaitForExitAsync();
             var lines = stdout.Split('\n');
@@ -103,7 +106,7 @@ public static class TmuxPaneRouter
     }
 
     // Does not start a tmux server. Failure or no server returns null and sends nothing.
-    private static async Task<IReadOnlyList<PaneLabel>?> ListPanesAsync(TmuxServer server)
+    private static async Task<IReadOnlyList<PaneLabel>?> ListPanesAsync(Func<ProcessStartInfo, Process?> start, TmuxServer server)
     {
         var psi = Wsl(server.Binary, ["-S", server.Socket, .. PaneRoute.ListPanesArguments]);
         psi.RedirectStandardOutput = true;
@@ -112,7 +115,7 @@ public static class TmuxPaneRouter
         psi.StandardErrorEncoding = Encoding.UTF8;
         try
         {
-            using var process = Process.Start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
+            using var process = start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
@@ -218,12 +221,12 @@ public static class TmuxPaneRouter
         }
     }
 
-    private static async Task<bool> SendKeysAsync(TmuxServer server, string pane, string body)
+    private static async Task<bool> SendKeysAsync(Func<ProcessStartInfo, Process?> start, TmuxServer server, string pane, string body)
     {
         var psi = Wsl(server.Binary, ["-S", server.Socket, "send-keys", "-t", pane, "-l", "--", body]);
         try
         {
-            using var process = Process.Start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
+            using var process = start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
             await process.WaitForExitAsync();
             if (process.ExitCode != 0)
             {

@@ -1598,6 +1598,58 @@ public sealed class SpeechPowerShellDictationRecognizer : IDictationRecognizer, 
         }
     }
 
+    // One request and its answer over the child's pipes. Null when stdout closed before an answer.
+    internal static async Task<RecognitionDto?> ExchangeAsync(Stream stdin, TextReader stdout, RecognitionRequest request, byte[] pcm, TimeSpan timeout, CancellationToken cancellation)
+    {
+        var header = new byte[28];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(0), request.Id);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(8), request.Range.Start);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(16), request.Range.End);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(24), pcm.Length);
+        await stdin.WriteAsync(header, cancellation).ConfigureAwait(false);
+        await stdin.WriteAsync(pcm, cancellation).ConfigureAwait(false);
+        await stdin.FlushAsync(cancellation).ConfigureAwait(false);
+        while (true)
+        {
+            string? line;
+            try
+            {
+                line = await stdout.ReadLineAsync(cancellation).AsTask().WaitAsync(timeout, cancellation).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException("dictation recognizer timed out.");
+            }
+
+            if (line is null)
+            {
+                return null;
+            }
+
+            RecognitionDto? dto;
+            try
+            {
+                dto = JsonSerializer.Deserialize<RecognitionDto>(line, JsonOptions);
+            }
+            catch (JsonException)
+            {
+                continue;
+            }
+
+            if (dto is null || dto.Type == "ready")
+            {
+                continue;
+            }
+
+            if (dto.Type == "error")
+            {
+                throw new InvalidOperationException($"dictation recognizer failed: {dto.Message}");
+            }
+
+            return dto;
+        }
+    }
+
     private sealed class SapiChild
     {
         private readonly Stream stdin;
@@ -1631,54 +1683,13 @@ public sealed class SpeechPowerShellDictationRecognizer : IDictationRecognizer, 
 
         public async Task<RecognitionDto> ExchangeAsync(RecognitionRequest request, byte[] pcm, TimeSpan timeout, CancellationToken cancellation)
         {
-            var header = new byte[28];
-            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(0), request.Id);
-            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(8), request.Range.Start);
-            System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(header.AsSpan(16), request.Range.End);
-            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(header.AsSpan(24), pcm.Length);
-            await stdin.WriteAsync(header, cancellation).ConfigureAwait(false);
-            await stdin.WriteAsync(pcm, cancellation).ConfigureAwait(false);
-            await stdin.FlushAsync(cancellation).ConfigureAwait(false);
-            while (true)
+            if (await SpeechPowerShellDictationRecognizer.ExchangeAsync(stdin, stdout, request, pcm, timeout, cancellation).ConfigureAwait(false) is { } dto)
             {
-                string? line;
-                try
-                {
-                    line = await stdout.ReadLineAsync(cancellation).AsTask().WaitAsync(timeout, cancellation).ConfigureAwait(false);
-                }
-                catch (TimeoutException)
-                {
-                    throw new TimeoutException("dictation recognizer timed out.");
-                }
-
-                if (line is null)
-                {
-                    var error = await ErrorTextAsync().ConfigureAwait(false);
-                    throw new InvalidOperationException($"dictation recognizer exited {(Process.HasExited ? Process.ExitCode : -1)}: {error}");
-                }
-
-                RecognitionDto? dto;
-                try
-                {
-                    dto = JsonSerializer.Deserialize<RecognitionDto>(line, JsonOptions);
-                }
-                catch (JsonException)
-                {
-                    continue;
-                }
-
-                if (dto is null || dto.Type == "ready")
-                {
-                    continue;
-                }
-
-                if (dto.Type == "error")
-                {
-                    throw new InvalidOperationException($"dictation recognizer failed: {dto.Message}");
-                }
-
                 return dto;
             }
+
+            var error = await ErrorTextAsync().ConfigureAwait(false);
+            throw new InvalidOperationException($"dictation recognizer exited {(Process.HasExited ? Process.ExitCode : -1)}: {error}");
         }
 
         public async Task KillAsync()
@@ -1744,9 +1755,9 @@ public sealed class SpeechPowerShellDictationRecognizer : IDictationRecognizer, 
         return bytes;
     }
 
-    private sealed record RecognitionDto(string? Type, string? Message, long Id, string? Text, bool Rejected, LexemeDto[] Lexemes, double Confidence = -1.0, string? RejectedText = null, bool StopGrammar = false, AlternateDto[]? Alternates = null, bool TailStop = false, double TailStopConfidence = -1.0, string? TailStopWord = null, long TailStopStart = -1, long TailStopEnd = -1);
-    private sealed record LexemeDto(string? Text, long Start, long End, string? Reading = null);
-    private sealed record AlternateDto(string? Text, string? Reading);
+    internal sealed record RecognitionDto(string? Type, string? Message, long Id, string? Text, bool Rejected, LexemeDto[] Lexemes, double Confidence = -1.0, string? RejectedText = null, bool StopGrammar = false, AlternateDto[]? Alternates = null, bool TailStop = false, double TailStopConfidence = -1.0, string? TailStopWord = null, long TailStopStart = -1, long TailStopEnd = -1);
+    internal sealed record LexemeDto(string? Text, long Start, long End, string? Reading = null);
+    internal sealed record AlternateDto(string? Text, string? Reading);
 
     // Protocol: each request is a 28-byte little-endian header (int64 id, int64 start, int64 end, int32 pcmLength) followed by
     // the PCM bytes; each answer is one JSON line. A "ready" line precedes the first answer; EOF on stdin ends the child.

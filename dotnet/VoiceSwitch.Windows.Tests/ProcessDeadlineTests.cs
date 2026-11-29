@@ -1,0 +1,186 @@
+using System.Collections.Immutable;
+using System.Diagnostics;
+using VoiceSwitch.Windows;
+using VoiceSwitch.Windows.Core;
+
+// Slice 4d: an external process that hangs or chatters must not hold the dictation past its deadline.
+internal static class ProcessDeadlineTests
+{
+    private const string Dictation = "editorに「ハロー」と送って";
+
+    // Mac waitForTmux gives each tmux call 5 s, kills it and logs "nothing sent". A hung send-keys then reads as
+    // SendFailed with the body (the handoff pastes it); a hung list-panes reads as NotRouted.
+    public static TestOutcome HungTmuxCallSendsNothing()
+    {
+        var keys = new[] { "TYPESAFE_API_KEY", "JEV_API_KEY" };
+        var savedKeys = keys.Select(Environment.GetEnvironmentVariable).ToArray();
+        var started = new List<int>();
+        var previousOutput = Console.Out;
+        using var output = new StringWriter();
+        var log = TextWriter.Synchronized(output);
+        try
+        {
+            // No key keeps pane Jev off, so the router never makes an HTTP call here.
+            foreach (var key in keys)
+            {
+                Environment.SetEnvironmentVariable(key, null);
+            }
+
+            Console.SetOut(log);
+            var hungSend = TmuxPaneRouter.RouteAsync(Dictation, FakeWsl("send-keys", started));
+            var hungList = TmuxPaneRouter.RouteAsync(Dictation, FakeWsl("list-panes", started));
+            try
+            {
+                Task.WhenAll(hungSend, hungList).WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            }
+            catch (TimeoutException)
+            {
+                return TestOutcome.Fail("a hung tmux call still held the router after 10 s");
+            }
+
+            var text = output.ToString();
+            var killed = started.All(Gone);
+            return hungSend.Result == RouteResult.SendFailed("ハロー")
+                && hungList.Result == RouteResult.NotRouted
+                && text.Contains("tmux: send-keys timed out after 5 s; nothing sent", StringComparison.Ordinal)
+                && text.Contains("tmux: list-panes timed out after 5 s; nothing sent", StringComparison.Ordinal)
+                && !text.Contains("dictation delivered", StringComparison.Ordinal)
+                && killed
+                ? TestOutcome.Pass()
+                : TestOutcome.Fail($"send={hungSend.Result} list={hungList.Result} killed={killed}\n{text}");
+        }
+        finally
+        {
+            Console.SetOut(previousOutput);
+            for (var index = 0; index < keys.Length; index++)
+            {
+                Environment.SetEnvironmentVariable(keys[index], savedKeys[index]);
+            }
+
+            lock (started)
+            {
+                foreach (var pid in started.Where(pid => !Gone(pid)))
+                {
+                    using var left = Process.GetProcessById(pid);
+                    left.Kill(entireProcessTree: true);
+                }
+            }
+        }
+    }
+
+    // TranscribeDeadline is a total for the request: "ready" and malformed lines arriving faster than the deadline
+    // must not keep the wait open (the caller then kills and recreates the child).
+    public static TestOutcome ChattyRecognizerStillTimesOut()
+    {
+        var reader = new ScriptedReader(TimeSpan.FromMilliseconds(50), repeat: true, "{\"type\":\"ready\"}", "not json");
+        var exchange = SpeechPowerShellDictationRecognizer.ExchangeAsync(new MemoryStream(), reader, Request(), new byte[20], TimeSpan.FromMilliseconds(300), CancellationToken.None);
+        try
+        {
+            exchange.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
+            return TestOutcome.Fail("exchange returned instead of timing out");
+        }
+        catch (TimeoutException) when (!exchange.IsCompleted)
+        {
+            return TestOutcome.Fail("ready and malformed lines kept the recognizer waiting past 3 s");
+        }
+        catch (TimeoutException ex)
+        {
+            return ex.Message == "dictation recognizer timed out." ? TestOutcome.Pass() : TestOutcome.Fail(ex.Message);
+        }
+    }
+
+    // The total deadline still lets an answer that follows a ready line through.
+    public static TestOutcome RecognizerAnswerAfterReadyComesBack()
+    {
+        var reader = new ScriptedReader(TimeSpan.FromMilliseconds(10), repeat: false, "{\"type\":\"ready\"}", "{\"type\":\"result\",\"id\":7,\"text\":\"hello\",\"lexemes\":[]}");
+        var dto = SpeechPowerShellDictationRecognizer.ExchangeAsync(new MemoryStream(), reader, Request(), new byte[20], TimeSpan.FromSeconds(2), CancellationToken.None)
+            .WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        return dto is { Id: 7, Text: "hello" } ? TestOutcome.Pass() : TestOutcome.Fail($"answer was {dto}");
+    }
+
+    // The router disposes its Process objects, so a child is followed by pid. Gives a kill up to 2 s to land.
+    private static bool Gone(int pid)
+    {
+        var until = Stopwatch.GetTimestamp() + Stopwatch.Frequency * 2;
+        while (Stopwatch.GetTimestamp() < until)
+        {
+            try
+            {
+                using var process = Process.GetProcessById(pid);
+                if (process.HasExited)
+                {
+                    return true;
+                }
+            }
+            catch (ArgumentException)
+            {
+                return true;
+            }
+
+            Thread.Sleep(20);
+        }
+
+        return false;
+    }
+
+    private static RecognitionRequest Request() =>
+        new(7, RecognitionExtent.ClosedUtterance, new SampleRange(0, 10), ImmutableArray.Create(new short[10]));
+
+    // Stands in for wsl.exe: the named tmux call never exits, the others answer like a live server with one pane.
+    private static Func<ProcessStartInfo, Process?> FakeWsl(string hangOn, List<int> started) => psi =>
+    {
+        var args = psi.ArgumentList.ToList();
+        var call = args.Contains("send-keys") ? "send-keys" : args.Contains("list-panes") ? "list-panes" : "probe";
+        var (unix, windows) = call == hangOn ? ("exec sleep 30", "Start-Sleep -Seconds 30")
+            : call == "probe" ? ("printf '%s\\n%s' /usr/bin/tmux /tmp/tmux-test/default", "[Console]::Out.Write('/usr/bin/tmux' + [char]10 + '/tmp/tmux-test/default')")
+            : call == "list-panes" ? ("printf '%s\\t%s\\t%s\\t%s\\n' %1 work editor vim", "[Console]::Out.Write('%1' + [char]9 + 'work' + [char]9 + 'editor' + [char]9 + 'vim' + [char]10)")
+            : ("exit 0", "exit 0");
+        psi.ArgumentList.Clear();
+        if (OperatingSystem.IsWindows())
+        {
+            psi.FileName = "powershell.exe";
+            foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command", windows })
+            {
+                psi.ArgumentList.Add(arg);
+            }
+        }
+        else
+        {
+            psi.FileName = "/bin/sh";
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add(unix);
+        }
+
+        var process = Process.Start(psi);
+        if (process is not null)
+        {
+            lock (started)
+            {
+                started.Add(process.Id);
+            }
+        }
+
+        return process;
+    };
+
+    private sealed class ScriptedReader(TimeSpan gap, bool repeat, params string[] lines) : TextReader
+    {
+        private int next;
+
+        public override async ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(gap, cancellationToken);
+            if (next >= lines.Length)
+            {
+                if (!repeat)
+                {
+                    return null;
+                }
+
+                next = 0;
+            }
+
+            return lines[next++];
+        }
+    }
+}
