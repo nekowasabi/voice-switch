@@ -120,9 +120,15 @@ for row in responses {
     StubJev.served.withLock { $0 = (body: body, hits: 0) }
     let reply = await requestJev(Data("{}".utf8), logPrefix: "jev contract")
     if reply != .answers(want) { fail("response \(name) over HTTP 200: requestJev gave \(reply), want \(want)") }
+    // An accepted row needs .answers: comparing only inside .answers let a strict read that always failed pass.
     let strictReply = await requestJev(Data("{}".utf8), logPrefix: "jev contract", strict: true)
-    if case .answers(let typed) = strictReply, TriageClassifier.probabilities(typed) != wantTriage {
-        fail("response \(name) over HTTP 200: triage read differs from \(String(describing: wantTriage))")
+    let strictTriage: [String: Double]? = if case .answers(let typed) = strictReply {
+        TriageClassifier.probabilities(typed)
+    } else {
+        nil
+    }
+    if strictTriage != wantTriage {
+        fail("response \(name) over HTTP 200: strict requestJev gave \(strictReply), want \(String(describing: wantTriage))")
     }
     let pick = describe(await jevPick("", panes, agents: [:]))
     let wantPick = describe(parseJevPick(want, catalog: panes.map(\.id)).map(JevOutcome.pick) ?? .error)
