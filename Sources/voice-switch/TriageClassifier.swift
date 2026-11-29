@@ -91,6 +91,13 @@ enum TriageClassifier {
         }
     }
 
+    /// The table and its gates from Jev's typed reply, or nil unless every asked question came back as a Noul: a gate
+    /// read as missing counts as 0 and would let a request go out on its own.
+    static func probabilities(_ reply: [String: JevAnswer]) -> [String: Double]? {
+        let answers = reply.filter { requestIDs.contains($0.key) }.compactMapValues(\.noul)
+        return answers.count == requestIDs.count && valid(answers) ? answers : nil
+    }
+
     static func valid(_ answers: [String: Double]) -> Bool {
         questionIDs.allSatisfy { id in answers[id].map { (0...1).contains($0) } ?? false }
     }

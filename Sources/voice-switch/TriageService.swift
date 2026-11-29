@@ -199,7 +199,10 @@ public final class TriageService {
 
     private func ask(_ request: TriageRequest) async -> JevReply {
         if let simulation {
-            let values = request.questions["verify_route"] == nil ? simulation.answers : simulation.verification.map { ["verify_route": $0] } ?? [:]
+            // A --triage-fixture lists a gate only when it tests it; a gate it leaves out answers 0, as it read before.
+            let gates = Dictionary(uniqueKeysWithValues: TriageClassifier.gateIDs.map { ($0, 0.0) })
+            let values = request.questions["verify_route"] == nil ? simulation.answers.merging(gates) { given, _ in given }
+                : simulation.verification.map { ["verify_route": $0] } ?? [:]
             return .answers(values.mapValues(JevAnswer.noul))
         }
         return await requestJev(try? request.body(), logPrefix: "triage jev")
@@ -314,8 +317,7 @@ public final class TriageService {
         case .off: return (nil, nil, true)
         case .error: return (nil, nil, false)
         case .answers(let reply):
-            let answers = reply.filter { TriageClassifier.requestIDs.contains($0.key) }.compactMapValues(\.noul)
-            guard TriageClassifier.valid(answers) else { return (nil, nil, false) }
+            guard let answers = TriageClassifier.probabilities(reply) else { return (nil, nil, false) }
             if simulation == nil {
                 do { try files.cache(answers, id: proposal.id, at: proposal.createdAt, questionHash: hash) }
                 catch { log("triage: \(proposal.id) cache write failed") }

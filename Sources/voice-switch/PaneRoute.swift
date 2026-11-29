@@ -210,39 +210,6 @@ func jevRequestBody(_ dictation: String, _ panes: [PaneLabel], agents: [String: 
     return try? JSONSerialization.data(withJSONObject: body)
 }
 
-/// One answer of a Jev SystemOne response: a choice with its confidence, or a Noul probability.
-enum JevAnswer: Equatable, Decodable {
-    case choice(String, confidence: Double)
-    case noul(Double)
-
-    private enum Key: String, CodingKey { case type, choice, confidence, noul }
-
-    var noul: Double? {
-        guard case .noul(let probability) = self else { return nil }
-        return probability
-    }
-
-    init(from decoder: Decoder) throws {
-        let fields = try decoder.container(keyedBy: Key.self)
-        if let probability = try? fields.decode(Double.self, forKey: .noul) {
-            self = .noul(probability)
-        } else if try fields.decodeIfPresent(String.self, forKey: .type) == "choice" {
-            self = .choice(try fields.decode(String.self, forKey: .choice),
-                           confidence: try fields.decode(Double.self, forKey: .confidence))
-        } else {
-            throw DecodingError.dataCorruptedError(forKey: .type, in: fields, debugDescription: "neither a choice nor a Noul answer")
-        }
-    }
-}
-
-/// The typed entry for a Jev response body: answers by question id. A body that does not read as answers (bad JSON,
-/// or any answer that is neither a choice nor a Noul probability) carries none; the caller that misses its answer logs it.
-/// Same shape as tests/parity/fixtures/jev_contract.json.
-func parseJevAnswers(_ data: Data) -> [String: JevAnswer] {
-    struct Response: Decodable { let answers: [String: JevAnswer] }
-    return (try? JSONDecoder().decode(Response.self, from: data))?.answers ?? [:]
-}
-
 /// `answers.pane` must be a choice answer naming a catalog id or "none"; anything else is nil (treated as no pick).
 func parseJevPick(_ answers: [String: JevAnswer], catalog: [String]) -> JevPick? {
     guard case .choice(let choice, let confidence) = answers["pane"] else { return nil }
