@@ -53,9 +53,13 @@ class JevContract(unittest.TestCase):
             self.assertEqual(json.loads(request.data), row["body"], row["name"])
 
     def test_python_response(self):
+        accepted = set()
         for row in FIXTURE["responses"]:
             answers, _ = self.ask(row["body"].encode("utf-8"))
             self.assertEqual(answers, row["triage"], row["name"])
+            accepted.add(row["triage"] is not None)
+        # An empty or one-sided list would pass the loop above without reading anything.
+        self.assertEqual(accepted, {True, False}, "responses need a triage row that is accepted and one that is rejected")
 
     def test_swift(self):
         swiftc = shutil.which("swiftc")
