@@ -47,7 +47,7 @@ SWIFT_DECODERS = {
     "TriageFiles.swift:TriageFiles.read": "proposals, labels and cache JSONL rows, typed by Row",
     "DictationJournal.swift:DictationJournal.parseTaskJson": "the task file a journal entry records",
     "TriageService.swift:TriageService.questions": "Resources/triage_questions.json",
-    "PaneRoute.swift:parseJevAnswers": "every Jev response (triage classification and verification, pane and body pick), typed by JevAnswer",
+    "JevAnswer.swift:parseJevAnswers": "every Jev response (triage classification and verification, pane and body pick), typed by JevAnswer",
     "TriageClassifier.swift:TriageClassifier.readThresholds": "the triage thresholds file",
     "main.swift:<top level>": "the --simulate triage fixture",
     "Config.swift:ConfigFile.load": "not this boundary: config.json",
