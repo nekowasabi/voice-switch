@@ -12,7 +12,7 @@ step() {
 # CHECK_FULL=1 runs them (the pre-push hook sets it). Every-change runs skip them to stay under the 120 s budget.
 full=false; if [ "${CHECK_FULL:-}" = 1 ]; then full=true; fi
 model() {
-  if [ "$full" = true ]; then step "$@"; else printf '== %s: SKIP, run CHECK_FULL=1 sh tests/check.sh (pre-push does)\n' "$1"; fi
+  if [ "${full}" = true ]; then step "$@"; else printf '== %s: SKIP, run CHECK_FULL=1 sh tests/check.sh (pre-push does)\n' "$1"; fi
 }
 step "budget (model size)" sh tests/budget.sh
 step "diff rules" sh tests/diff_rules.sh
@@ -43,7 +43,7 @@ step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
 step "build" make build
 total=$(( $(date +%s) - start ))
 # Why: the budget keeps every-change runs fast; a full run before a push is allowed to take longer.
-if [ "$full" = false ] && [ "$total" -gt "${CHECK_BUDGET_SECONDS:-120}" ]; then
+if [ "${full}" = false ] && [ "${total}" -gt "${CHECK_BUDGET_SECONDS:-120}" ]; then
   echo "FAIL quick checks took ${total} s, over ${CHECK_BUDGET_SECONDS:-120} s. Slowest: $slow (${slowest} s). Move it to the pre-PR list in .claude/skills/verify-triage-execution/SKILL.md instead of adding time here." >&2
   exit 1
 fi
