@@ -1,3 +1,6 @@
+using System.Net.Http;
+using System.Net.Http.Headers;
+using VoiceSwitch.Windows;
 using VoiceSwitch.Windows.Core;
 
 // A Jev body holding a raw lone surrogate (not a \u escape) cannot ride tests/parity/fixtures/jev_contract.json, whose
@@ -10,5 +13,14 @@ internal static class JevReadTests
             + "\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},"
             + "\"body\":{\"type\":\"choice\",\"choice\":\"c0\",\"confidence\":0.9}}}";
         return PaneRoute.ParseJevPick(body, ["%0"]) is null && PaneRoute.ParseJevBodyPick(body, ["c0"]) is null;
+    }
+
+    // An HTTP 200 whose Content-Type names an unknown charset: reading it as text throws before any parse, and both
+    // TmuxPaneRouter entries read the body the same way. It must read as no answer, not escape the router.
+    public static bool UnknownCharsetIsNoAnswer()
+    {
+        using var content = new StringContent("{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9}}}");
+        content.Headers.ContentType = MediaTypeHeaderValue.Parse("application/json; charset=unknown-charset");
+        return PaneRoute.ParseJevPick(TmuxPaneRouter.ReadJevBodyAsync(content).GetAwaiter().GetResult(), ["%0"]) is null;
     }
 }

@@ -296,6 +296,7 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("pane route request body carries the catalog and none", () => Check(PaneRouteRequestBodyCarriesCatalog())),
     ("jev contract: requests and choice answers match the shared fixture", JevContractMatchesSharedFixture),
     ("a jev body with a raw lone surrogate reads as no pane and no body answer", () => Check(JevReadTests.RawLoneSurrogateIsNoAnswer())),
+    ("a jev response with an unknown charset reads as no answer", () => Check(JevReadTests.UnknownCharsetIsNoAnswer())),
     ("pane route log line names hits, pick, and reason", () => Check(PaneRouteLogLineNamesHitsPickAndReason())),
     ("pane route scan log caps cand and truncates key", () => Check(PaneRouteScanLogCapsCandAndTruncatesKey())),
     ("pane route extracts the quoted send body like the shared fixture", PaneRouteExtractsSendBodyLikeFixture),
