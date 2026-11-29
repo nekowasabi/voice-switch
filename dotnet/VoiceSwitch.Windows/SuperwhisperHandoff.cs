@@ -60,7 +60,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         this.modesDir = modesDir ?? WindowsPaths.SuperwhisperModesPath();
         if (!dryRun)
         {
-            Sweep();
+            Sweep(sharedRoot);
         }
     }
 
@@ -469,6 +469,9 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         (startProcess(psi) ?? throw new InvalidOperationException("Process.Start returned null")).Dispose();
     }
 
+    // The levels DefaultSharedRoot puts below the ProgramData base: voice-switch, dictation-handoffs, <SID>.
+    private const int SharedRootDepth = 3;
+
     // The ProgramData folder only this user can open; also where earlier versions put every non-ASCII profile's root.
     public static string DefaultSharedRoot()
     {
@@ -633,22 +636,40 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         return false;
     }
 
-    private void Sweep()
+    // The shared root is where an earlier version put a non-ASCII profile's WAVs; nothing else would ever remove them.
+    // shared is the constructor's argument: root itself is the shared root for a profile Superwhisper cannot read.
+    private void Sweep(string? shared)
+    {
+        SweepDirectory(root, isShared: string.Equals(shared, root, StringComparison.OrdinalIgnoreCase));
+        if (sharedRoot is not null)
+        {
+            SweepDirectory(sharedRoot, isShared: true);
+        }
+    }
+
+    // Never creates dir: a missing ProgramData folder stays missing. Deletes only the names SubmitOwnedAsync writes,
+    // since the shared root sits in ProgramData beside other apps' and users' files.
+    private static void SweepDirectory(string dir, bool isShared)
     {
         try
         {
-            ValidateOwnedState(root);
-            if (!Directory.Exists(root))
+            if (isShared)
+            {
+                ValidateSharedRoot(dir);
+            }
+
+            ValidateOwnedState(dir);
+            if (!Directory.Exists(dir))
             {
                 return;
             }
 
             var cutoff = DateTime.UtcNow - SweepAge;
-            foreach (var path in Directory.EnumerateFiles(root, "*.wav"))
+            foreach (var path in Directory.EnumerateFiles(dir, "*.wav"))
             {
                 try
                 {
-                    if (File.GetLastWriteTimeUtc(path) < cutoff)
+                    if (IsHandoffWavName(Path.GetFileName(path)) && File.GetLastWriteTimeUtc(path) < cutoff)
                     {
                         File.Delete(path);
                     }
@@ -659,9 +680,40 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        // The ACL read maps unexpected Win32 errors to InvalidOperationException or NotSupportedException (a volume
+        // without security); the sweep is cleanup, so none of them may stop the start.
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+                                       or InvalidOperationException or NotSupportedException or ArgumentException)
         {
             Log.Info($"dictation handoff: sweep skipped: {ex.Message}");
+        }
+    }
+
+    // <session GUID in N format>.wav, as SubmitOwnedAsync names it.
+    private static bool IsHandoffWavName(string name) =>
+        name.EndsWith(".wav", StringComparison.Ordinal) && Guid.TryParseExact(name[..^4], "N", out _);
+
+    // Every user can create folders in ProgramData, so a link at any level from the base down could aim the sweep at
+    // another user's files; on Windows the folder must also carry the private ACL CreatePrivateDirectory gives it.
+    private static void ValidateSharedRoot(string dir)
+    {
+        var level = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        for (var depth = 0; depth <= SharedRootDepth && !string.IsNullOrEmpty(level); depth++)
+        {
+            ValidateOwnedDirectory(level);
+            level = Path.GetDirectoryName(level);
+        }
+
+        if (OperatingSystem.IsWindows() && Directory.Exists(dir))
+        {
+            var user = WindowsIdentity.GetCurrent().User;
+            var security = new DirectoryInfo(dir).GetAccessControl();
+            var rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>();
+            if (!security.AreAccessRulesProtected
+                || !rules.All(rule => rule.AccessControlType == AccessControlType.Allow && rule.IdentityReference.Equals(user)))
+            {
+                throw new InvalidDataException("handoff shared root does not carry the private ACL");
+            }
         }
     }
 

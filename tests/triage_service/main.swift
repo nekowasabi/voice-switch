@@ -1,6 +1,6 @@
 // TriageService end to end with Jev's HTTP 200 stubbed through a URLProtocol (as tests/jev_contract/main.swift does):
 // the real classification, restore and cache, checked by the stage each row ends in and how many sends ran.
-// Built and run by tests/test_triage_service.py. Usage: triage-service <Resources/triage_questions.json>
+// Built and run by tests/triage_service_cases.py. Usage: triage-service <Resources/triage_questions.json>
 import Foundation
 import Synchronization
 
@@ -318,7 +318,7 @@ func runCases() {
 
     // 4. Only rows the app wrote itself: a first service asks Jev once and caches the answer; a second service on the
     // same HOME, with no proposal for the utterance (proposals.jsonl removed), must reuse that row without asking.
-    // tests/test_triage_service.py then has the CLI read the same row from the HOME this prints.
+    // tests/triage_service_cases.py then has the CLI read the same row from the HOME this prints.
     if let first = run("cache-shared") {
         serve(body(nine))
         let id = first.say()
