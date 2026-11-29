@@ -457,7 +457,7 @@ final class StickySession {
     let paneID: String?
     let capturedAt: Date
     /// Read after deliverSticky: where the text went, or history when nothing pasted it (deliveries counts the paste).
-    var journalDelivery: JournalDelivery { state.deliveries == 0 ? .history : paneID == nil ? .sticky : .pane }
+    var journalDelivery: JournalDelivery { .reached(paneID == nil ? .sticky : .pane, delivered: state.deliveries > 0) }
     /// bundleID is in macOS.stickyEnterApps.
     var enter = false
     /// The target app's bundle, drawn in the HUD instead of the mic so a sticky dictation shows where its text goes.
@@ -972,8 +972,11 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         return .delivered
     }
     if let action {
-        await deliverThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) {
-            await executeWakeAction(action, text: result, app: target?.bundleIdentifier) ? .action : .history
+        // Superwhisper pasted the text itself unless it ran in a mode verified not to paste (only sticky and automatic check first).
+        let pasted = !(modeRequested && superwhisperAutoPasteDisabled(wantedMode, modeJsons: readSuperwhisperModeJsons()))
+        await deliverActionThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy,
+                                       superwhisperPasted: pasted) { exited in
+            _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier, onExit: exited)
         }
         return .delivered
     }
@@ -986,18 +989,21 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     return .delivered
 }
 
+/// `onExit` hears the final result once: a POST when it answers, an open or a command when it exits (at once when it cannot start).
 func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: Bool = false, quiet: Bool = false,
-                       onFailure: ((String) -> Void)? = nil) async -> Bool {
+                       onFailure: ((String) -> Void)? = nil, onExit: (@Sendable (Bool) -> Void)? = nil) async -> Bool {
     switch action.delivery {
     case .post(let url):
         do {
             try await postAction(action, to: url, text: text)
             if !quiet { log("dictation delivered: post \(action.name)") }
+            onExit?(true)
             return true
         } catch {
             if !quiet { log("dictation action \(action.name) failed: \(error.localizedDescription)") }
             let failure = error as? PostActionError
             onFailure?(failure?.reason ?? "POST 通信失敗")
+            onExit?(false)
             return false
         }
     case .open(let url):
@@ -1006,10 +1012,10 @@ func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: B
         }
         let process = Platform.urlProcess(url)
         process.arguments = action.openArguments(input: text)
-        return Platform.runURLProcess(process, wait: wait, quiet: quiet, onFailure: onFailure)
+        return Platform.runURLProcess(process, wait: wait, quiet: quiet, onFailure: onFailure, onExit: onExit)
     case .command(let command):
         let sent = Platform.runCommand(command, stdin: text, environment: ["VOICE_SWITCH_APP": app ?? ""],
-                                       wait: wait, quiet: quiet, onFailure: onFailure)
+                                       wait: wait, quiet: quiet, onFailure: onFailure, onExit: onExit)
         if !quiet { log("dictation delivered: command \(action.name)") }
         return sent
     }
@@ -2249,7 +2255,7 @@ final class Listener {
                     return sticky.journalDelivery
                 }
                 let target = d.target
-                return await MainActor.run { pasteDictation(text, target: target) } ? .paste : .history
+                return .reached(.paste, delivered: await MainActor.run { pasteDictation(text, target: target) })
             }
         } catch { log("local history transcription failed") }
     }

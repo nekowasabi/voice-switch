@@ -666,9 +666,17 @@ public func deliverWakeDictation(id: UUID, text: String, origin: WakeOrigin, exp
                                    history: history, attempt: {
         result = await route(text)
         // Wake audio runs in an auto-paste mode, so Superwhisper has pasted the text unless the pane took it.
-        return result.disposition == .sent ? .pane : .paste
+        return .reached(.pane, delivered: result.disposition == .sent, superwhisperPasted: true)
     }) != nil else { return nil }
     return result
+}
+
+extension JournalDelivery {
+    /// What reached the user after an attempt: its own target when it delivered, else Superwhisper's auto-paste when that
+    /// ran, else nothing, which journals history so triage lists the utterance.
+    public static func reached(_ target: JournalDelivery, delivered: Bool, superwhisperPasted: Bool = false) -> JournalDelivery {
+        delivered ? target : superwhisperPasted ? .paste : .history
+    }
 }
 
 /// DeliveredNotListed for a delivery that cannot be taken back (a pane, a sticky paste, an action): history is asked first
@@ -680,7 +688,27 @@ public func deliverThenJournal(id: UUID, text: String, origin: WakeOrigin, expec
                                history: DictationHistory = .shared, attempt: () async -> JournalDelivery) async -> JournalDelivery? {
     guard history.admits(text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
     let delivery = await attempt()
-    DictationJournal.note(id, delivery: delivery)
-    history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy)
+    journalAttempt(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy, history: history, delivery: delivery)
     return delivery
+}
+
+/// deliverThenJournal for a wake action whose open or command ends after the handoff moves on: `start` launches it now and
+/// calls `exited` once with whether it worked, and that call writes the row, so the handoff does not wait for the exit.
+/// DictationHistory.shared only: `exited` may run on any thread and a history instance is not Sendable.
+/// shortcut: an action that never exits, or an app quit before it does, leaves no row; journal at launch if that matters.
+public func deliverActionThenJournal(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy,
+                                     superwhisperPasted: Bool, start: (_ exited: @escaping @Sendable (Bool) -> Void) async -> Void) async {
+    guard DictationHistory.shared.admits(text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return }
+    await start { worked in
+        journalAttempt(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy, history: .shared,
+                       delivery: .reached(.action, delivered: worked, superwhisperPasted: superwhisperPasted))
+    }
+}
+
+/// The row for an attempt that has run. It cannot be taken back, so a history clear since admits keeps the text out of the
+/// list but still journals what happened (before R1 these rows were written ahead of the delivery and survived a clear).
+private func journalAttempt(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy,
+                            history: DictationHistory, delivery: JournalDelivery) {
+    DictationJournal.note(id, delivery: delivery)
+    history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy, attempted: true)
 }

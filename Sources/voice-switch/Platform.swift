@@ -30,15 +30,19 @@ public enum Platform {
     /// With `stdin`, the text is written as given (no newline added) and then closed, because a reader such as
     /// `keypipe --line` waits for EOF; the command's stdout is discarded and its stderr reaches the log.
     /// `environment` is added over the app's own environment.
+    /// `onExit` hears the final result once: at return when it cannot start, its stdin fails or `wait` is set, else when it exits.
     @discardableResult
     public static func runCommand(_ command: String, stdin: String? = nil, environment: [String: String] = [:],
-                           wait: Bool = false, quiet: Bool = false, onFailure: ((String) -> Void)? = nil) -> Bool {
+                           wait: Bool = false, quiet: Bool = false, onFailure: ((String) -> Void)? = nil,
+                           onExit: (@Sendable (Bool) -> Void)? = nil) -> Bool {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
         p.arguments = ["-c", command]
         if quiet { p.standardError = FileHandle.nullDevice }
-        if !quiet {
-            p.terminationHandler = { if $0.terminationStatus != 0 { log("command exited \($0.terminationStatus): \(command)") } }
+        let exited = DispatchSemaphore(value: 0)
+        p.terminationHandler = {
+            if !quiet, $0.terminationStatus != 0 { log("command exited \($0.terminationStatus): \(command)") }
+            exited.signal()
         }
         if !environment.isEmpty {
             p.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
@@ -51,6 +55,7 @@ public enum Platform {
         do { try p.run() } catch {
             if !quiet { log("command failed to start: \(error)") }
             onFailure?("command 起動失敗")
+            onExit?(false)
             return false
         }
         var inputFailed = false
@@ -65,12 +70,20 @@ public enum Platform {
             p.waitUntilExit()
             if p.terminationStatus != 0 {
                 onFailure?("command exit \(p.terminationStatus)")
+                onExit?(false)
                 return false
             }
         }
         if inputFailed {
             onFailure?("command 標準入力への書き込み失敗")
+            onExit?(false)
             return false
+        }
+        if wait {
+            onExit?(true)
+        } else if let onExit {
+            // Answered here, after the stdin write, so a failed write (known only now) cannot answer a second time at exit.
+            DispatchQueue.global().async { exited.wait(); onExit(p.terminationStatus == 0) }
         }
         return true
     }
@@ -93,10 +106,11 @@ public enum Platform {
         return process
     }
 
+    /// `onExit` hears the final result once: at return when open cannot start or `wait` is set, else when open exits.
     @discardableResult
     public static func runURLProcess(_ process: Process, wait: Bool, quiet: Bool = false,
-                              onFailure: ((String) -> Void)? = nil) -> Bool {
-        func report(_ process: Process) {
+                              onFailure: ((String) -> Void)? = nil, onExit: (@Sendable (Bool) -> Void)? = nil) -> Bool {
+        @Sendable func report(_ process: Process) {
             if !quiet, process.terminationStatus != 0 {
                 log("URL action failed (open exit \(process.terminationStatus)); check the URL setting and install/register its target app. See open's error above.")
             }
@@ -106,17 +120,19 @@ public enum Platform {
             process.standardError = FileHandle.nullDevice
             process.standardOutput = FileHandle.nullDevice
         }
-        if !wait { process.terminationHandler = { report($0) } }
+        if !wait { process.terminationHandler = { report($0); onExit?($0.terminationStatus == 0) } }
         do { try process.run() }
         catch {
             if !quiet { log("URL action could not start /usr/bin/open: \(error)") }
             onFailure?("open 起動失敗")
+            onExit?(false)
             return false
         }
         if wait {
             process.waitUntilExit()
             report(process)
             if process.terminationStatus != 0 { onFailure?("open exit \(process.terminationStatus)") }
+            onExit?(process.terminationStatus == 0)
             return process.terminationStatus == 0
         }
         return true
