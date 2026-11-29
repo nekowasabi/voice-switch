@@ -755,7 +755,7 @@ static bool PaneRouteBodyResolveAcceptsInjectedJevBody()
         return false;
     }
 
-    var resolved = PaneRoute.CompleteBodyResolve(dictation, labels, new JevBodyPick("c2", 0.9), "ok");
+    var resolved = PaneRoute.CompleteBodyResolve(dictation, labels, new JevOutcome<JevBodyPick>.Pick(new JevBodyPick("c2", 0.9)));
     return resolved == new SendBodyResult("テスト", "jev body");
 }
 
@@ -764,7 +764,7 @@ static bool PaneRouteBodyResolveSkipsWhenBodyJevOff()
     var labels = new[] { "dotfiles" };
     var dictation = "dotfiles にテストを送って";
     var (needJev, _, candidates) = PaneRoute.BeginBodyResolve(dictation, labels);
-    var resolved = PaneRoute.CompleteBodyResolve(dictation, labels, null, "off");
+    var resolved = PaneRoute.CompleteBodyResolve(dictation, labels, new JevOutcome<JevBodyPick>.Off());
     var decision = PaneRoute.RequireSendBody(new RouteDecision("%2", "unique hit"), resolved.Body);
     return needJev
         && candidates.Count > 0
