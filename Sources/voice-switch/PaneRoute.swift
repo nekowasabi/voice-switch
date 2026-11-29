@@ -679,7 +679,7 @@ extension JournalDelivery {
     }
 }
 
-/// DeliveredNotListed for a delivery that cannot be taken back (a pane, a sticky paste, an action launch): history is asked
+/// DeliveredNotListed for a delivery that cannot be taken back (a pane, a sticky paste, a local paste): history is asked
 /// first (a clear while Superwhisper ran means drop it), then the attempt runs, and the journal records what the attempt says
 /// happened before DictationHistory.add. An attempt that delivered nothing answers .history, so triage still sees the row.
 /// A clear during the attempt keeps the text out of the list but still journals it (attempted: it cannot be taken back).

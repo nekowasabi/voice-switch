@@ -74,20 +74,15 @@ public func superwhisperModeUsesLLM(_ wanted: String?, modeJsons: [String]) -> B
 }
 
 public func superwhisperAutoPasteDisabled(_ wanted: String?, modeJsons: [String]) -> Bool {
-    superwhisperAutoPaste(wanted, modeJsons: modeJsons) == false
-}
-
-/// The mode's autoPaste flag; nil when the mode is missing or ambiguous or the flag is not a boolean (unknown either way).
-public func superwhisperAutoPaste(_ wanted: String?, modeJsons: [String]) -> Bool? {
-    guard let wanted, let key = resolveSuperwhisperModeKey(wanted, modeJsons: modeJsons) else { return nil }
+    guard let wanted, let key = resolveSuperwhisperModeKey(wanted, modeJsons: modeJsons) else { return false }
     let matching = modeJsons.compactMap { json -> [String: Any]? in
         guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
               object["key"] as? String == key else { return nil }
         return object
     }
     guard matching.count == 1, let value = matching[0]["autoPaste"] as? NSNumber,
-          CFGetTypeID(value) == CFBooleanGetTypeID() else { return nil }
-    return value.boolValue
+          CFGetTypeID(value) == CFBooleanGetTypeID() else { return false }
+    return !value.boolValue
 }
 
 /// Polls superwhisper's recordings folder for the run that started at or after `since` (unix seconds).

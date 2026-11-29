@@ -972,14 +972,10 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         return .delivered
     }
     if let action {
-        // Superwhisper pasted the text only when it ran in a mode known to auto-paste; unknown journals history so triage sees it.
-        let pasted = modeRequested && superwhisperAutoPaste(wantedMode, modeJsons: readSuperwhisperModeJsons()) == true
-        // shortcut: the row is written at launch, so an open or command that launches and later exits non-zero stays action;
-        // journal its exit instead only if rows can still be written after quit and in utterance order.
-        await deliverThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) {
-            let launched = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)
-            return .reached(.action, delivered: launched, superwhisperPasted: pasted)
-        }
+        // Journaled before it runs: an action row never reaches triage, so a POST the receiver already processed is not resent.
+        DictationJournal.note(sessionID, delivery: .action)
+        guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }
+        _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)
         return .delivered
     }
     guard let route = await deliverWakeDictation(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration,
