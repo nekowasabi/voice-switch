@@ -80,7 +80,7 @@ skip-automatic|C4|scripts/journal_triage.py|if not key:|if not key or entry.orig
 markers-before-jev|C4|scripts/journal_triage.py|if not key:|if not key or local_category(entry.text) != ["unjudged:no-jev"]:
 hash-ignored|C4|scripts/journal_triage.py|and row.get("question_hash") == digest):|):
 error-cached|C5|scripts/journal_triage.py|if answers is not None and entry.id is not None:|if entry.id is not None:
-no-prune|C5|scripts/journal_triage.py|if entry_id in ids or row.get("journal_hash") != journal_hash}|if True}
+no-prune|C5|scripts/journal_triage.py|if entry_id in ids or row.get("journal_hash") != journal_hash]|if True]
 log-text|C6|scripts/journal_triage.py|answers = ask_jev(key, state, questions)|answers = ask_jev(key, state, questions); print(entry.text, file=sys.stderr)
 window-61|C7|scripts/journal_triage.py|entry.instant - 60|entry.instant - 61
 three-previous|C7|scripts/journal_triage.py|max(0, end - 2)|max(0, end - 3)
