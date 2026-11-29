@@ -36,7 +36,6 @@ public static class TmuxPaneRouter
         var server = await FindServerAsync(start);
         if (server is null)
         {
-            Log.Info("tmux: no running server reachable from wsl.exe; nothing sent");
             return RouteResult.NotRouted;
         }
 
@@ -86,16 +85,19 @@ public static class TmuxPaneRouter
     private static async Task<TmuxServer?> FindServerAsync(Func<ProcessStartInfo, Process?> start)
     {
         var call = await RunAsync(start, Wsl("sh", ["-c", FindServerScript]), "server probe");
-        if (call is not TmuxCall.Exited { Code: 0 } exited)
+        if (call is TmuxCall.Exited { Code: 0 } found
+            && found.Stdout.Split('\n') is [var binary, var socket]
+            && binary.StartsWith('/') && socket.StartsWith('/'))
         {
-            return null;
+            return new TmuxServer(binary, socket);
         }
 
-        var lines = exited.Stdout.Split('\n');
-        return lines.Length == 2 && lines.All(line => line.StartsWith('/'))
-            ? new TmuxServer(lines[0], lines[1])
-            : null;
+        Log.Info($"tmux: no running server reachable from wsl.exe{(call is TmuxCall.Exited exited ? Detail(exited.Stderr) : "")}; nothing sent");
+        return null;
     }
+
+    // tmux says why a call failed on stderr ("can't find pane"); empty when it said nothing.
+    private static string Detail(string stderr) => stderr.Trim() is { Length: > 0 } detail ? ": " + detail : "";
 
     // Does not start a tmux server. Failure or no server returns null and sends nothing.
     private static async Task<IReadOnlyList<PaneLabel>?> ListPanesAsync(Func<ProcessStartInfo, Process?> start, TmuxServer server)
@@ -112,8 +114,7 @@ public static class TmuxPaneRouter
 
                 return panes;
             case TmuxCall.Exited exited:
-                var detail = exited.Stderr.Trim();
-                Log.Info($"tmux: list-panes exited {exited.Code}{(detail.Length == 0 ? "" : ": " + detail)}; nothing sent");
+                Log.Info($"tmux: list-panes exited {exited.Code}{Detail(exited.Stderr)}; nothing sent");
                 return null;
             default:
                 return null;
@@ -205,7 +206,7 @@ public static class TmuxPaneRouter
         var call = await RunAsync(start, Wsl(server.Binary, ["-S", server.Socket, "send-keys", "-t", pane, "-l", "--", body]), "send-keys");
         if (call is TmuxCall.Exited { Code: not 0 } exited)
         {
-            Log.Info($"tmux: send-keys exited {exited.Code}");
+            Log.Info($"tmux: send-keys exited {exited.Code}{Detail(exited.Stderr)}");
         }
 
         if (call is not TmuxCall.Exited { Code: 0 })
@@ -258,7 +259,18 @@ public static class TmuxPaneRouter
                     // Exited between the deadline and the kill: nothing is left to stop.
                 }
 
-                Log.Info($"tmux: {label} timed out after {TmuxTimeout.TotalSeconds:0} s; nothing sent");
+                // Mac checks isRunning after its deadline: a call that already exited 0 did its work. Output a leftover
+                // child still holds open is not waited for; an empty stdout makes the probe and list-panes send nothing.
+                if (process.HasExited && process.ExitCode == 0)
+                {
+                    return new TmuxCall.Exited(0, Finished(stdout), Finished(stderr));
+                }
+
+                // shortcut: killing the client does not cancel keys a stopped tmux server already queued, so a timed-out
+                // send-keys may still arrive while the handoff pastes the body too (Mac does the same; a duplicated line is
+                // visible, a lost dictation is not), upgrade to checking the pane before pasting if duplicates show up.
+                var outcome = label == "send-keys" ? "the text may still arrive" : "nothing sent";
+                Log.Info($"tmux: {label} timed out after {TmuxTimeout.TotalSeconds:0} s; {outcome}");
                 return new TmuxCall.TimedOut();
             }
 
@@ -270,6 +282,8 @@ public static class TmuxPaneRouter
             return new TmuxCall.Failed();
         }
     }
+
+    private static string Finished(Task<string> read) => read.IsCompletedSuccessfully ? read.Result : "";
 
     private static ProcessStartInfo Wsl(string command, IEnumerable<string> arguments)
     {
