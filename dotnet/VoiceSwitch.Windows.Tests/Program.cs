@@ -35,6 +35,8 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("wake telemetry records idle contexts without transcript text", () => Check(NoWakeTests.Telemetry())),
     ("stop verdict names standalone, trailing, window, tail and a probe's heard stop", () => Check(StopWindowTests.VerdictNamesTheStopKind())),
     ("a body head that completes after Finish reset the session logs no text", () => Check(StopWindowTests.StaleBodyHeadStaysPrivate())),
+    ("handoff root decision keeps the short-path resolver's answer as given", () => Check(HandoffRootTests.DecisionKeepsTheShortName())),
+    ("a real 8.3 short name of an intake-unsafe folder reaches Superwhisper unexpanded", HandoffRootTests.RealShortNameReachesSuperwhisper),
     ("normalizes punctuation and spaces", () => Check(Normalizes())),
     ("reading normalization folds katakana and width", () => Check(ReadingNormalizationFoldsKatakanaAndWidth())),
     ("decides wake and stop commands", () => Check(DecidesCommands())),
@@ -291,7 +293,13 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("pane route body resolve accepts injected jev body", () => Check(PaneRouteBodyResolveAcceptsInjectedJevBody())),
     ("pane route body resolve skips when body jev is off", () => Check(PaneRouteBodyResolveSkipsWhenBodyJevOff())),
     ("pane route skips send when the body is missing", () => Check(PaneRouteSkipsWhenSendBodyMissing())),
-    ("transcribe deadline is max(10, audioSeconds + 20)", () => Check(TranscribeDeadlineMatchesFormula()))
+    ("transcribe deadline is max(10, audioSeconds + 20)", () => Check(TranscribeDeadlineMatchesFormula())),
+    ("process deadline: a hung tmux call gives up after 5 s and nothing is sent", ProcessDeadlineTests.HungTmuxCallSendsNothing),
+    ("process deadline: a healthy tmux send-keys counts as sent", ProcessDeadlineTests.HealthyTmuxCallDelivers),
+    ("process deadline: a send-keys that exited 0 at the deadline counts as sent", ProcessDeadlineTests.ExitedAtDeadlineCountsAsSent),
+    ("process deadline: send-keys stderr reaches its exit log line", ProcessDeadlineTests.SendKeysStderrIsLogged),
+    ("process deadline: ready and malformed lines do not extend the recognizer deadline", ProcessDeadlineTests.ChattyRecognizerStillTimesOut),
+    ("process deadline: a recognizer answer after a ready line comes back", ProcessDeadlineTests.RecognizerAnswerAfterReadyComesBack)
 };
 
 var failed = 0;
