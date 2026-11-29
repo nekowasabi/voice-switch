@@ -78,7 +78,7 @@ The last line compares the user's real `proposals.jsonl`, triage cache, changelo
 
 ## Formal checks and the state machine
 
-[features/README.md](features/README.md) has a "Formal check" column that names, for each feature, the `verify-*` skill that model-checks or exhaustively checks its ordering or inputs. Run that skill for the order of events and this skill for what the built binary does. `boundary/` holds a state machine of one utterance crossing config, Superwhisper, the journal, the tmux pane, triage and send; read its results with the `/statechart` skill. Its rule `DeliveredNotListed` is proposed and breaks today. [features/pane-triage.md](features/pane-triage.md) is the runtime journey for it, expected to fail, and says what blocks driving it here.
+[features/README.md](features/README.md) has a "Formal check" column that names, for each feature, the `verify-*` skill that model-checks or exhaustively checks its ordering or inputs. Run that skill for the order of events and this skill for what the built binary does. `boundary/` holds a state machine of one utterance crossing config, Superwhisper, the journal, the tmux pane, triage and send; read its results with the `/statechart` skill. Its rule `DeliveredNotListed` is adopted and the wake path holds it since #99; `tests/macos/PaneTriage/run.sh` in `tests/check.sh` is its regression check. [features/pane-triage.md](features/pane-triage.md) is the runtime journey for it, expected to pass, and says what blocks driving it on the real app here.
 
 ## Evidence
 

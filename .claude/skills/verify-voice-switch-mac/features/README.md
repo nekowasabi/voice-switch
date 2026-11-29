@@ -18,13 +18,13 @@ This directory is the maintained source for verifying what a Mac user of voice-s
 | Pause while a Google Meet call holds the mic, resume when it ends (ordering is model-checked by the verify-meet-pause skill; MP0–MP8 need a live call) | [meet-pause.md](meet-pause.md) | no | [verify-meet-pause](../../verify-meet-pause/SKILL.md) |
 | Microphone switching, built-in mic fallback on unplug, sharing the mic with superwhisper, and dictation on every input (drives the installed app) | [mic-switch.md](mic-switch.md) | MS1–MS3, MS7–MS12 no; MS4–MS6 yes | [verify-mic-fallback](../../verify-mic-fallback/SKILL.md) (which mic is used), [verify-mic-live](../../verify-mic-live/SKILL.md) (a mic that sends only zeros is left) |
 | Config at launch and reload: the app starts with yesterday's settings, a broken edit keeps the previous ones, a rejected config gives the alert or `fatal:` | [config-launch.md](config-launch.md) | no | [verify-config-launch](../../verify-config-launch/SKILL.md) |
-| Text already put in a pane must not be listed as a triage request (proposed rule; expected to fail today; the runtime drive is blocked) | [pane-triage.md](pane-triage.md) | yes (the real path needs a Superwhisper result) | the boundary state machine (`DeliveredNotListed`), [verify-triage-execution](../../verify-triage-execution/SKILL.md) |
+| Text already put in a pane must not be listed as a triage request (adopted rule; expected to pass since #99; `tests/macos/PaneTriage/run.sh` checks it; the real-app drive is blocked) | [pane-triage.md](pane-triage.md) | yes (the real path needs a Superwhisper result) | the boundary state machine (`DeliveredNotListed`), [verify-triage-execution](../../verify-triage-execution/SKILL.md) |
 
 ## State machine
 
 `../boundary/` holds a state machine of one Mac utterance crossing config, Superwhisper, the journal, the tmux pane, triage and send (`Boundary.tla`, `Boundary.cfg`, `view.mjs`). Read its results with the `/statechart` skill.
 
-- Its rule `DeliveredNotListed` (text already put in a field or a pane is not listed as a request) is proposed, not adopted, and it breaks today. `MacApp.swift` writes journal delivery `null` before `routeDictation` when a pane may match and never updates it, and `WakeSafety.swift` sends `null` rows to triage. The user has not decided whether that is intended.
+- Its rule `DeliveredNotListed` (text already put in a field or a pane is not listed as a request) is adopted. Before #99 it broke: `MacApp.swift` wrote journal delivery `null` before `routeDictation` when a pane might match and never updated it, and `WakeSafety.swift` sends `null` rows to triage. Since #99 `deliverWakeDictation` (`PaneRoute.swift`) writes `pane` or `paste` after the route.
 - The runtime journey that replays it is [pane-triage.md](pane-triage.md). The rules `RunsOnGoodConfig` and `AtMostOnce` map to [config-launch.md](config-launch.md) and to the triage drive in `../SKILL.md`.
 
 ## Baseline preconditions
