@@ -346,6 +346,24 @@
         }
       },
       "triage": null
+    },
+    {
+      "name": "a lone surrogate in an answer id makes the body unreadable, so no answers",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9},\"body\":{\"type\":\"choice\",\"choice\":\"c1\",\"confidence\":0.9},\"\\ud800\":{\"type\":\"score\",\"score\":0.5}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "a lone surrogate in a choice makes the body unreadable, so no answers",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"\\ud800\",\"confidence\":0.9}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "a confidence too large for a double makes the body unreadable, so no answers",
+      "body": "{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":1e400}}}",
+      "answers": {},
+      "triage": null
     }
   ]
 }
