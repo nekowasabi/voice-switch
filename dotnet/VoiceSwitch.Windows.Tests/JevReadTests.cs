@@ -40,7 +40,9 @@ internal static class JevReadTests
     public static bool RawInvalidUtf8IsNoAnswer()
     {
         byte[] bytes = [.. Encoding.UTF8.GetBytes("{\"answers\":{\""), 0xFF, .. Encoding.UTF8.GetBytes("\":1,"), .. PaneAnswer];
-        return ReadPane(bytes, "application/json") is null && ReadPane(bytes, "application/json; charset=utf-8") is null;
+        return ReadPane(bytes, "application/json") is null
+            && ReadPane(bytes, "application/json; charset=utf-8") is null
+            && ReadPane(bytes, "application/json; charset=unicode-1-1-utf-8") is null;
     }
 
     // Strict reading must keep what the text reader already accepted: a UTF-8 byte order mark before valid JSON.
