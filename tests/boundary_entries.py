@@ -24,7 +24,7 @@ TRIAGE_ENTRIES = {
     "configured_journal": "the app's config.json, for dictation.journalDir only",
     "parse_line": "one dictation journal line into an Utterance",
     "read_thresholds": "the saved thresholds file, checked by json_object",
-    "ask_jev": "the Jev HTTP response, checked by valid_answers",
+    "ask_jev": "the Jev HTTP response, read strictly by jev_nouls, then valid_answers and both gates",
     "records": "the id-keyed JSONL files under .triage, checked by json_object",
 }
 
