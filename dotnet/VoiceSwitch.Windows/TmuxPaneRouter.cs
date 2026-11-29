@@ -31,7 +31,14 @@ public static class TmuxPaneRouter
     public static Task<RouteResult> RouteAsync(string text) => RouteAsync(text, Process.Start);
 
     // start is the process seam: production passes Process.Start, tests pass a stand-in for wsl.exe.
-    internal static async Task<RouteResult> RouteAsync(string text, Func<ProcessStartInfo, Process?> start)
+    internal static Task<RouteResult> RouteAsync(string text, Func<ProcessStartInfo, Process?> start) =>
+        RouteAsync(text, start, Http.SendAsync);
+
+    // send is the HTTP seam: production passes the shared client, tests answer Jev without the network.
+    internal static async Task<RouteResult> RouteAsync(
+        string text,
+        Func<ProcessStartInfo, Process?> start,
+        Func<HttpRequestMessage, Task<HttpResponseMessage>> send)
     {
         var server = await FindServerAsync(start);
         if (server is null)
@@ -46,7 +53,7 @@ public static class TmuxPaneRouter
         }
 
         var hits = PaneRoute.MatchingPanes(text, panes);
-        var (pick, jevField) = await AskJevAsync(text, panes);
+        var (pick, jevField) = await AskJevAsync(text, panes, send);
         var decision = PaneRoute.Decide(hits, pick);
         if (decision.Pane is { } chosen && !PaneRoute.IsPaneId(chosen))
         {
@@ -67,7 +74,7 @@ public static class TmuxPaneRouter
             }
             else
             {
-                var (bodyPick, bodyStatus) = await AskJevBodyAsync(text, candidates);
+                var (bodyPick, bodyStatus) = await AskJevBodyAsync(text, candidates, send);
                 var resolved = PaneRoute.CompleteBodyResolve(text, labels, bodyPick, bodyStatus);
                 body = resolved.Body;
                 bodySource = resolved.Reason;
@@ -122,7 +129,10 @@ public static class TmuxPaneRouter
     }
 
     // Key from TYPESAFE_API_KEY, else JEV_API_KEY. No key means no request. The key and the dictation are never logged.
-    private static async Task<(JevPick? Pick, string Field)> AskJevAsync(string dictation, IReadOnlyList<PaneLabel> panes)
+    private static async Task<(JevPick? Pick, string Field)> AskJevAsync(
+        string dictation,
+        IReadOnlyList<PaneLabel> panes,
+        Func<HttpRequestMessage, Task<HttpResponseMessage>> send)
     {
         var key = new[] { "TYPESAFE_API_KEY", "JEV_API_KEY" }
             .Select(Environment.GetEnvironmentVariable)
@@ -137,7 +147,7 @@ public static class TmuxPaneRouter
             using var request = new HttpRequestMessage(HttpMethod.Post, PaneRoute.JevEndpoint);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             request.Content = new StringContent(PaneRoute.JevRequestBody(dictation, panes), Encoding.UTF8, "application/json");
-            using var response = await Http.SendAsync(request);
+            using var response = await send(request);
             if (!response.IsSuccessStatusCode)
             {
                 Log.Info($"jev: http {(int)response.StatusCode}");
@@ -162,7 +172,10 @@ public static class TmuxPaneRouter
 
 
     // Body Choice after a pane is chosen and quotes missed. Same keys / timeout as pane Jev. Never logs the key.
-    private static async Task<(JevBodyPick? Pick, string Status)> AskJevBodyAsync(string dictation, IReadOnlyList<string> candidates)
+    private static async Task<(JevBodyPick? Pick, string Status)> AskJevBodyAsync(
+        string dictation,
+        IReadOnlyList<string> candidates,
+        Func<HttpRequestMessage, Task<HttpResponseMessage>> send)
     {
         var key = new[] { "TYPESAFE_API_KEY", "JEV_API_KEY" }
             .Select(Environment.GetEnvironmentVariable)
@@ -177,7 +190,7 @@ public static class TmuxPaneRouter
             using var request = new HttpRequestMessage(HttpMethod.Post, PaneRoute.JevEndpoint);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             request.Content = new StringContent(PaneRoute.JevBodyRequestBody(dictation, candidates), Encoding.UTF8, "application/json");
-            using var response = await Http.SendAsync(request);
+            using var response = await send(request);
             if (!response.IsSuccessStatusCode)
             {
                 Log.Info($"jev body: http {(int)response.StatusCode}");
