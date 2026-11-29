@@ -121,7 +121,7 @@ for (literal, example) in [("dictation.endSilenceMs", "config.example.json"), ("
     expect(spelled[literal.components(separatedBy: ".")[0]] != nil, "\(example) has the section \(literal) spells")
     spelled[literal] = 1
     let error = check(data(spelled))
-    expect(error?.contains(literal) == true, "--check names the root key \(literal) (\(error ?? "passed"))")
+    expect(error?.contains("\"\(literal)\"") == true, "--check names the root key \(literal) in quotes (\(error ?? "passed"))")
     let warned = unknownLines(launch(data(spelled)) ?? [])
     expect(warned.count == 1 && warned[0].contains(literal), "launch warns once naming the root key \(literal) \(warned)")
 }

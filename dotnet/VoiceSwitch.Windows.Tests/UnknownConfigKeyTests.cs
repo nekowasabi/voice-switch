@@ -118,7 +118,7 @@ public static class UnknownConfigKeyTests
         var ok = Report(keys.Count == literals.Length, $"{literals.Length} unknown keys: [{string.Join(", ", keys)}]");
         foreach (var literal in literals)
         {
-            ok &= Report(keys.Any(key => key.Contains(literal, StringComparison.Ordinal)), $"{literal} is named: [{string.Join(", ", keys)}]");
+            ok &= Report(keys.Contains($"\"{literal}\""), $"{literal} is named in quotes: [{string.Join(", ", keys)}]");
         }
 
         return ok;
