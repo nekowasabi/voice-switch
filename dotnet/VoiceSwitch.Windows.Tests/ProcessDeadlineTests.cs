@@ -35,9 +35,11 @@ internal static class ProcessDeadlineTests
 
     // Mac checks isRunning after its deadline. A send-keys that already exited 0 while a leftover child still held
     // its output pipe did its work, so it must count as sent, not as a timeout that also pastes the body.
+    // The fake hands the call over only once it has exited. On CI run 46265281671 the Windows fake had not exited by the
+    // 5 s deadline (likely a slow PowerShell start), so the call was a real timeout. The child outlives the deadline by 10 s.
     public static TestOutcome ExitedAtDeadlineCountsAsSent() =>
         ExpectSent(
-            FakeWsl("send-keys", ("sleep 7 & exit 0", "Start-Process -NoNewWindow powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 7'; exit 0")),
+            FakeWsl("send-keys", ("sleep 15 & exit 0", "Start-Process -NoNewWindow powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 15'; exit 0"), exitedFirst: true),
             "a send-keys that exited 0 at the deadline");
 
     // tmux explains a failed send-keys on stderr ("can't find pane"); the log line carries it like list-panes does.
@@ -182,7 +184,8 @@ internal static class ProcessDeadlineTests
     private static readonly (string Unix, string Windows) Hang = ("exec sleep 30", "Start-Sleep -Seconds 30");
 
     // Stands in for wsl.exe: the named tmux call runs script, the others answer like a live server with one pane.
-    private static Func<List<int>, Func<ProcessStartInfo, Process?>> FakeWsl(string? scripted, (string Unix, string Windows) script) => started => psi =>
+    // exitedFirst returns the scripted call only after its process has exited, so the router's deadline starts after that.
+    private static Func<List<int>, Func<ProcessStartInfo, Process?>> FakeWsl(string? scripted, (string Unix, string Windows) script, bool exitedFirst = false) => started => psi =>
     {
         var args = psi.ArgumentList.ToList();
         var call = args.Contains("send-keys") ? "send-keys" : args.Contains("list-panes") ? "list-panes" : "probe";
@@ -212,6 +215,12 @@ internal static class ProcessDeadlineTests
             lock (started)
             {
                 started.Add(process.Id);
+            }
+
+            // Bounded: a fake that never exits still reaches the router, and its deadline reports the timeout.
+            if (exitedFirst && call == scripted)
+            {
+                _ = process.WaitForExit(TimeSpan.FromSeconds(15));
             }
         }
 
