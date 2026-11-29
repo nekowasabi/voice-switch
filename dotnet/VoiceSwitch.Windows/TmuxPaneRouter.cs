@@ -224,7 +224,7 @@ public static class TmuxPaneRouter
 
         public sealed record TimedOut : TmuxCall;
 
-        public sealed record NotStarted : TmuxCall;
+        public sealed record Failed : TmuxCall;
     }
 
     // Same deadline as Mac waitForTmux: a wedged tmux server must not hold dictation delivery.
@@ -237,19 +237,9 @@ public static class TmuxPaneRouter
         psi.RedirectStandardError = true;
         psi.StandardOutputEncoding = Encoding.UTF8;
         psi.StandardErrorEncoding = Encoding.UTF8;
-        Process process;
         try
         {
-            process = start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
-        }
-        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
-        {
-            Log.Info($"tmux: {label} failed to start: {ex.Message}");
-            return new TmuxCall.NotStarted();
-        }
-
-        using (process)
-        {
+            using var process = start(psi) ?? throw new InvalidOperationException("Process.Start returned null");
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             try
@@ -273,6 +263,11 @@ public static class TmuxPaneRouter
             }
 
             return new TmuxCall.Exited(process.ExitCode, await stdout, await stderr);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
+            Log.Info($"tmux: {label} failed to start: {ex.Message}");
+            return new TmuxCall.Failed();
         }
     }
 
