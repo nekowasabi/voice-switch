@@ -661,11 +661,35 @@ public func deliverWakeDictation(id: UUID, text: String, origin: WakeOrigin, exp
         guard history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
         return await route(text)
     }
-    // A pane send cannot be taken back, so ask history first (a clear while Superwhisper ran means drop it).
-    guard history.admits(text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
-    let result = await route(text)
-    // Wake audio runs in an auto-paste mode, so Superwhisper has pasted the text unless the pane took it.
-    DictationJournal.note(id, delivery: result.disposition == .sent ? .pane : .paste)
-    history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy)
+    var result = RouteResult.notRouted
+    guard await deliverThenJournal(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy,
+                                   history: history, attempt: {
+        result = await route(text)
+        // Wake audio runs in an auto-paste mode, so Superwhisper has pasted the text unless the pane took it.
+        return .reached(.pane, delivered: result.disposition == .sent, superwhisperPasted: true)
+    }) != nil else { return nil }
     return result
+}
+
+extension JournalDelivery {
+    /// What reached the user after an attempt: its own target when it delivered, else Superwhisper's auto-paste when that
+    /// ran, else nothing, which journals history so triage lists the utterance.
+    public static func reached(_ target: JournalDelivery, delivered: Bool, superwhisperPasted: Bool = false) -> JournalDelivery {
+        delivered ? target : superwhisperPasted ? .paste : .history
+    }
+}
+
+/// DeliveredNotListed for a delivery that cannot be taken back (a pane, a sticky paste, a local paste): history is asked
+/// first (a clear while Superwhisper ran means drop it), then the attempt runs, and the journal records what the attempt says
+/// happened before DictationHistory.add. An attempt that delivered nothing answers .history, so triage still sees the row.
+/// A clear during the attempt keeps the text out of the list but still journals it (attempted: it cannot be taken back).
+/// Nil when history refused the text; the attempt has not run then.
+@discardableResult
+public func deliverThenJournal(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy,
+                               history: DictationHistory = .shared, attempt: () async -> JournalDelivery) async -> JournalDelivery? {
+    guard history.admits(text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
+    let delivery = await attempt()
+    DictationJournal.note(id, delivery: delivery)
+    history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy, attempted: true)
+    return delivery
 }

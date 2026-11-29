@@ -96,7 +96,7 @@ public enum Platform {
     @discardableResult
     public static func runURLProcess(_ process: Process, wait: Bool, quiet: Bool = false,
                               onFailure: ((String) -> Void)? = nil) -> Bool {
-        func report(_ process: Process) {
+        @Sendable func report(_ process: Process) {
             if !quiet, process.terminationStatus != 0 {
                 log("URL action failed (open exit \(process.terminationStatus)); check the URL setting and install/register its target app. See open's error above.")
             }
