@@ -21,7 +21,8 @@ BASELINE = [
     (CORE / "VoiceSwitchConfig.cs", '.Append(param + "=" + EncodeUnreserved(text))'),
     (MAC, "openArguments(input:"),
     (HANDOFF, "LaunchUrl(action.InputUrl(text))"),
-    (MAC, "if controlled { return .delivered }"),
+    # cdc939d journals the automatic path as history before it returns, so the marker spans two lines.
+    (MAC, "if controlled {\n        DictationJournal.note(sessionID, delivery: .history)"),
     (HANDOFF, "if (controlled)"),
 ]
 
