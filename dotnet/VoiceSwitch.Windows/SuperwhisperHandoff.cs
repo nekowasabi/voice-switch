@@ -633,18 +633,29 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         return false;
     }
 
+    // The shared root is where an earlier version put a non-ASCII profile's WAVs; nothing else would ever remove them.
     private void Sweep()
+    {
+        SweepDirectory(root);
+        if (sharedRoot is not null)
+        {
+            SweepDirectory(sharedRoot);
+        }
+    }
+
+    // Never creates dir: a missing ProgramData folder stays missing.
+    private static void SweepDirectory(string dir)
     {
         try
         {
-            ValidateOwnedState(root);
-            if (!Directory.Exists(root))
+            ValidateOwnedState(dir);
+            if (!Directory.Exists(dir))
             {
                 return;
             }
 
             var cutoff = DateTime.UtcNow - SweepAge;
-            foreach (var path in Directory.EnumerateFiles(root, "*.wav"))
+            foreach (var path in Directory.EnumerateFiles(dir, "*.wav"))
             {
                 try
                 {
