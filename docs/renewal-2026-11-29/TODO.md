@@ -5,17 +5,17 @@
 | 工程 | 項目 | 終わりの条件 | 状態 |
 |---|---|---|---|
 | 0 | 基準を固定 | PR #94・#95 をマージし、新しく clone した main でビルドと --vad-selftest が通る | 済み（#94・#95 マージ、clone した main で Build complete! と vad-selftest: ok） |
-| 1a | CI（macOS） | GitHub Actions の macOS 26 ランナーで、キャッシュ無しのビルドと tests/check.sh が通る | CI 初回: RecognitionSlot の時間の検査が落ちた。修正中 |
-| 1b | CI（Windows） | Windows ランナーで dotnet のビルドとテストが通る | CI 初回: OverlappingHandoffs が時間切れ。修正中 |
+| 1a | CI（macOS） | GitHub Actions の macOS 26 ランナーで、キャッシュ無しのビルドと tests/check.sh が通る | CI 緑（macos-26、8a4d289） |
+| 1b | CI（Windows） | Windows ランナーで dotnet のビルドとテストが通る | OverlappingHandoffs は通過。intake-safe path のテストが落ち、修正中 |
 | 1c | 差分の規則 | 検査ファイルを変える PR が本番コードを変えると落ちる。抑制の追加も落ちる | 実装済み（tests/diff_rules.sh、4 つの場合で確認。ブランチ chore/renewal-phase1-guards） |
 | 1d | main の保護 | 必須の status check を設定する（承認はあなたの手動マージ） | 未着手 |
 | 1e | 8 境界の一覧 | 書き手・読み手・副作用・既存データ・確かめ方の表 | 下書き済み（docs/renewal-2026-11-29/boundaries.md、未コミット） |
 | 1f | 比較器の修正 | verify-config-launch が基準側のファイル一覧で取り出す。ファイル分割で落ちない | 済み（手元で 4 条件を確認） |
-| 2 | 診断の基準 | 道具の版を固定し、ファイル・規則・箇所の組で記録。新しい違反だけ落ちる | 未着手 |
+| 2 | 診断の基準 | 道具の版を固定し、ファイル・規則・箇所の組で記録。新しい違反だけ落ちる | 作業中（サブエージェント） |
 | 3a | 指摘 10 の接続 | tests/check.sh から指摘 10 の検査が走る | 済み（777895f、自分で壊し版の検出を確認） |
-| 3b | ジャーナルの契約 | Swift と C# の書き手の出力を Python が読む検査（現行・旧形式・1 件削除） | 作業中（サブエージェント） |
+| 3b | ジャーナルの契約 | Swift と C# の書き手の出力を Python が読む検査（現行・旧形式・1 件削除） | 済み（9228037、自分で壊し版の検出を確認。C# は CI 待ち） |
 | 3c | ペイン配送の観察 | Superwhisper 無しでペインへの配送を観察できる検査 | 観察のハーネス済み（今は落ちる。worktree-agent-ad0ccb427ac832fa7 の 0072649） |
-| 3d | DeliveredNotListed | ペインや欄に届けた発話が依頼の一覧に一度も載らない | 未着手 |
+| 3d | DeliveredNotListed | ペインや欄に届けた発話が依頼の一覧に一度も載らない | 作業中（サブエージェント） |
 | 3e | 入口の型と静的解析 | ジャーナルと振り分けの入口を型にし、厳しい静的解析を通す | 未着手 |
 | 3f | 迂回の禁止 | 入口の外での生の JSON 解析が落ちる | 未着手 |
 | 4 | 残りの境界 | 設定 → Jev → 外部プロセスと Superwhisper → OS と状態判断 | 未着手 |
