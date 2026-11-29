@@ -9,8 +9,9 @@ import json
 import tempfile
 import unittest
 import urllib.error
+from datetime import timedelta
 
-from test_journal_triage import DAY, T0, World, answers, label, listed, row
+from test_journal_triage import DAY, T0, World, answers, label, listed, row, run
 
 BIG = "1" + "0" * 309  # an integer JSON allows and a Double cannot hold
 
@@ -152,6 +153,102 @@ class LabelReadsTheCacheLikeList(unittest.TestCase):
             saved = json.loads(label(world, "IDS-1", "thought"))
             self.assertEqual(saved["answers"], answers(needs_local=0.2))
             self.assertEqual(saved["observed"], ["thought"])
+
+
+def deep(levels):
+    """Return a JSON array nested levels deep."""
+    return "[" * levels + "]" * levels
+
+
+class WholeDocumentRules(unittest.TestCase):
+    # The app's JSONDecoder reads 512 levels and fails a body nested deeper, even where a repeated key it drops holds
+    # the deep value; the object holding the repeated key is level 1.
+    def test_deep_value_under_a_dropped_repeated_key_is_no_reply(self):
+        complete = ",".join(f'"{q}":{{"type":"noul","noul":{v}}}' for q, v in answers().items())
+        for levels, readable in ((511, True), (512, False)):
+            with self.subTest(levels), tempfile.TemporaryDirectory() as tmp:
+                world = World(tmp)
+                world.write([row("IDS-1", T0, "発話 QZX")])
+                body = '{"answers":{' + complete + '},"unused":0,"unused":' + deep(levels) + "}"
+                result, _ = listed(world, reply=body.encode())
+                self.assertEqual(not result["unjudged"], readable, f"{levels} levels under a repeated key")
+
+    def test_cache_line_with_a_deep_value_under_a_dropped_repeated_key_is_asked_again(self):
+        for levels, reused_line in ((511, True), (512, False)):
+            with self.subTest(levels), tempfile.TemporaryDirectory() as tmp:
+                world = seeded(tmp)
+                line = line_text(world)
+                write_lines(world, line[:-1] + ', "unused": 0, "unused": ' + deep(levels) + "}")
+                _, net = listed(world, reply=answers(needs_local=0.9))
+                self.assertEqual(net.requests == [], reused_line, f"{levels} levels under a repeated key")
+
+
+GONE = "IDS-gone"
+
+
+def gone_line(line):
+    """Return a cache line of an utterance deleted from the same journal."""
+    return line.replace('"IDS-1"', json.dumps(GONE))
+
+
+class RewriteKeepsLines(unittest.TestCase):
+    # Dropping a deleted utterance's line rewrites the file the app reads too, so every other line must stay as the
+    # app wrote it: a line both sides reuse must stay reusable.
+    def test_line_both_reuse_survives_dropping_a_deleted_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            world = seeded(tmp)
+            kept = line_text(world)[:-1] + ', "ignored": 1e-400}'
+            write_lines(world, kept, gone_line(kept))
+            _, net = listed(world, reply=answers(needs_local=0.9))
+            self.assertEqual(net.requests, [], "a line both sides reuse was asked again")
+            self.assertEqual(world.cached(), [kept], "the deleted id's line stayed or the kept line changed")
+            result, _ = listed(world, reply=urllib.error.URLError("down"))
+            self.assertEqual([item["answers"]["needs_local"] for item in result["thoughts"]], [0.2],
+                             "the rewritten line is no longer reused")
+
+    def test_other_day_keeps_every_line_of_a_kept_id(self):
+        yesterday = "2026-11-20"
+        with tempfile.TemporaryDirectory() as tmp:
+            world = World(tmp)
+            world.write([row("IDS-1", T0 - timedelta(days=1), "発話 QZX")], day=yesterday)
+            world.write([row("IDS-2", T0, "今日の発話 QZX")])
+            run(world, ["list", yesterday, "--root", str(world.root)], answers(needs_local=0.2))
+            (complete,) = world.cached(day=yesterday)
+            lines = [complete, with_answers(complete, ', "extra": "bad"'), gone_line(complete)]
+            (world.cache / "private" / f"{yesterday}.jsonl").write_text("".join(line + "\n" for line in lines),
+                                                                         encoding="utf-8")
+            listed(world, reply=answers())
+            self.assertEqual(world.cached(day=yesterday), lines[:2], "a kept id lost a line or a line changed")
+            code, stdout, _ = run(world, ["list", yesterday, "--root", str(world.root)], urllib.error.URLError("down"))
+            self.assertEqual(code, 0)
+            self.assertEqual([item["answers"]["needs_local"] for item in json.loads(stdout)["thoughts"]], [0.2],
+                             "the line the app would reuse is gone")
+
+
+class LabelObservesWhatListShows(unittest.TestCase):
+    # label has no --no-context, so it observes what list shows by default: a line answered with context.
+    def test_label_skips_a_later_line_answered_without_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            world = seeded(tmp)
+            line = json.loads(line_text(world))
+            look_up = {**line, "context": False, "answers": answers(wants_action=0.9, kind_look_up=0.9)}
+            write_lines(world, json.dumps(line), json.dumps(look_up))
+            result, net = listed(world, reply=urllib.error.URLError("down"))
+            self.assertEqual(net.requests, [])
+            self.assertEqual(len(result["thoughts"]), 1)
+            saved = json.loads(label(world, "IDS-1", "thought"))
+            self.assertEqual(saved["observed"], ["thought"], "label observed an answer list does not show")
+
+    def test_label_skips_a_line_without_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            world = seeded(tmp)
+            line = json.loads(line_text(world))
+            del line["context"]
+            write_lines(world, json.dumps(line))
+            result, _ = listed(world, reply=urllib.error.URLError("down"))
+            self.assertEqual([item["destinations"] for item in result["unjudged"]], [["unjudged:error"]])
+            saved = json.loads(label(world, "IDS-1", "thought"))
+            self.assertIsNone(saved["answers"], "label took a line list asks again about")
 
 
 if __name__ == "__main__":
