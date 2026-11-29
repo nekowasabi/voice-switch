@@ -1,7 +1,7 @@
 # 検証の仕組みが失敗を隠さない（指摘 2・3・12・13・14・15）
 
 ## Sub-features
-- 2: `verify-voice-switch-mac/verify.sh build` は swift build の失敗で失敗する。直したら `verify-pr-merge/verify.sh` の回り道（cmd_build の「Judge by the binary」）も消す。
+- 2: `verify-voice-switch-mac/verify.sh build` は swift build の失敗で失敗する。直したら `verify-pr-merge/verify.sh` の回り道（cmd_build の「Judge by the binary」）も消す。（verify-pr-merge は対象の PR #58・#60・#67 が閉じたので、2026-11-30 に消した）
 - 3: `verify-sticky-mode/verify.sh drive` は Swift 検査の `fatalError` で失敗する。
 - 12: `tests/journal/Program.cs` と `tests/macos/{ListeningPolicy,RecognitionSlot,SuperwhisperResult}` を、どれかの検査から実行する。
 - 13: `tests/budget.sh` が HudBlip（104）・HudNoise（92）・MeetPause（120）の行数を固定する。
