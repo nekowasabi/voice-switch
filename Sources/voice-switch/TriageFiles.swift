@@ -44,6 +44,9 @@ struct TriageFiles {
         let id: String
         let answers: [String: Double]
         let question_hash: String
+        /// Whether the state sent to Jev carried context (scripts/journal_triage.py writes false for --no-context).
+        /// An old row without it fails to decode, so it is asked again.
+        let context: Bool
         let journal_hash: String
     }
 
@@ -125,12 +128,13 @@ struct TriageFiles {
 
     func cached(_ id: String, at date: Date, questionHash: String) -> Cached? {
         guard let rows = try? read(Cached.self, at: cacheFile(date)) else { return nil }
-        return rows.last { $0.id == id && $0.question_hash == questionHash && TriageClassifier.complete($0.answers) }
+        // Why: the app always sends context (TriageRequest.State.context), so an answer given without it must not stand in.
+        return rows.last { $0.id == id && $0.question_hash == questionHash && $0.context && TriageClassifier.complete($0.answers) }
     }
 
     func cache(_ answers: [String: Double], id: String, at date: Date, questionHash: String) throws {
         let journalHash = Self.hash(Data(root.standardizedFileURL.resolvingSymlinksInPath().path.utf8))
-        try append(Cached(id: id, answers: answers, question_hash: questionHash, journal_hash: journalHash),
+        try append(Cached(id: id, answers: answers, question_hash: questionHash, context: true, journal_hash: journalHash),
                    to: cacheFile(date))
     }
 
