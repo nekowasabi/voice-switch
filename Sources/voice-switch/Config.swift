@@ -219,11 +219,24 @@ public final class ConfigFile {
     private var mtime: Date?
     public private(set) var cfg: Config
 
-    public init(path: String) throws {
+    /// `strict` is `--check`: a key no setting reads fails the load. At launch each one is logged once and ignored,
+    /// so a typo never keeps the app from starting.
+    public init(path: String, strict: Bool = false) throws {
         self.path = path
-        cfg = try Self.load(path)
+        let loaded = try Self.load(path)
+        cfg = loaded.config
         mtime = Self.modified(path)
         DictationTimingGuard.warnIfNeeded(cfg)
+        do {
+            let unknown = try loaded.unknownKeys.get()
+            if strict, !unknown.isEmpty {
+                throw NSError(domain: "voice-switch.config", code: 2, userInfo: [NSLocalizedDescriptionKey:
+                    "unknown config keys, no setting reads them: \(unknown.joined(separator: ", "))"])
+            }
+            for key in unknown { log("config warning: unknown key \(key); no setting reads it, so it has no effect") }
+        } catch let error where !strict {
+            log("config warning: unknown keys not checked: \(error)")
+        }
     }
 
     // Checked between utterances so wake words can be edited without a restart.
@@ -232,7 +245,7 @@ public final class ConfigFile {
         guard m != mtime else { return }
         mtime = m
         do {
-            cfg = try Self.load(path)
+            cfg = try Self.load(path).config
             log("config reloaded: \(cfg.wakeWords)")
             DictationTimingGuard.warnIfNeeded(cfg)
         } catch {
@@ -240,18 +253,272 @@ public final class ConfigFile {
         }
     }
 
-    private static func load(_ path: String) throws -> Config {
-        var config = try JSONDecoder().decode(Config.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+    /// The config, and the keys in the file no setting reads; that second pass never fails the load itself.
+    private static func load(_ path: String) throws -> (config: Config, unknownKeys: Result<[String], Error>) {
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        var config = try JSONDecoder().decode(Config.self, from: data)
         if let options = config.dictation?.noWakeWord, !options.valid {
             throw NSError(domain: "voice-switch.config", code: 1, userInfo: [NSLocalizedDescriptionKey: "noWakeWord requires followupMs 1000...30000"])
         }
         config.applyDefaultStopWords()
-        return config
+        return (config, Result { try UnknownConfigKeys.paths(in: data) })
     }
 
     private static func modified(_ path: String) -> Date? {
         try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date
     }
+}
+
+/// Key paths in a config file that no `Config` decoder reads: a typo or a removed setting. The known keys come from the
+/// Decodable types themselves: `KeyReader` decodes the file once more and records every key a decoder asks for.
+enum UnknownConfigKeys {
+    /// One step of a key path: an object key taken literally (it may itself hold "." or "[0]"), or an array index.
+    enum Segment: Hashable { case key(String), index(Int) }
+
+    /// The root `windows` section, the Windows twin of `macOS`, which tests/parity/run_parity.py also sets aside.
+    /// Windows matches names ignoring case (System.Text.Json PropertyNameCaseInsensitive), so every casing is its
+    /// section; lowercased() agrees with its OrdinalIgnoreCase on this name. Every allowed_config_field_gaps key in
+    /// tests/parity/contracts/platform_parity.json is a macOS key; tests/macos/ConfigUnknownKeys keeps it so.
+    static func isOtherPlatform(_ path: [Segment]) -> Bool {
+        guard path.count == 1, case .key(let name) = path[0] else { return false }
+        return name.lowercased() == "windows"
+    }
+
+    static func paths(in data: Data) throws -> [String] {
+        let json = try JSONDecoder().decode(JSONValue.self, from: data).value
+        let reads = KeyReads()
+        _ = try Config(from: KeyReader(value: json, path: [], codingPath: [], reads: reads))
+        var unknown: [String] = []
+        func walk(_ value: Any, _ path: [Segment]) {
+            if let object = value as? [String: Any] {
+                for (key, child) in object.sorted(by: { $0.key < $1.key }) {
+                    let at = path + [.key(key)]
+                    if reads.paths.contains(at) {
+                        walk(child, at)
+                    } else if !isOtherPlatform(at) {
+                        unknown.append(display(at))
+                    }
+                }
+            } else if let array = value as? [Any] {
+                for (index, child) in array.enumerated() { walk(child, path + [.index(index)]) }
+            }
+        }
+        walk(json, [])
+        return unknown
+    }
+
+    /// "dictation.endSilenceMs", "macOS.actions[0].url"; a key holding ".", "[" or "]" is quoted so it does not read
+    /// as the nested path it spells.
+    static func display(_ path: [Segment]) -> String {
+        path.enumerated().map { offset, segment in
+            switch segment {
+            case .index(let index):
+                return "[\(index)]"
+            case .key(let key):
+                let name = key.contains(where: { ".[]".contains($0) }) ? "\"\(key)\"" : key
+                return offset == 0 ? name : ".\(name)"
+            }
+        }.joined()
+    }
+}
+
+private final class KeyReads { var paths: Set<[UnknownConfigKeys.Segment]> = [] }
+
+/// The file as JSONSerialization-shaped values ([String: Any], [Any], String, NSNumber, NSNull), parsed by the
+/// JSONDecoder that loads it: JSONSerialization rejects values JSONDecoder skips (1e9999), so their keys went
+/// unnamed. A number no Swift type holds becomes `Unreadable`, which fails only a setting that reads it.
+private struct JSONValue: Decodable {
+    struct Unreadable {}
+    let value: Any
+
+    init(from decoder: Decoder) throws {
+        if let object = try? decoder.container(keyedBy: NameKey.self) {
+            value = try Dictionary(object.allKeys.map { ($0.stringValue, try object.decode(JSONValue.self, forKey: $0).value) },
+                                   uniquingKeysWith: { _, last in last })
+        } else if var array = try? decoder.unkeyedContainer() {
+            var items: [Any] = []
+            while !array.isAtEnd { items.append(try array.decode(JSONValue.self).value) }
+            value = items
+        } else {
+            let single = try decoder.singleValueContainer()
+            if single.decodeNil() {
+                value = NSNull()
+            } else if let bool = try? single.decode(Bool.self) {
+                value = NSNumber(value: bool)
+            } else if let string = try? single.decode(String.self) {
+                value = string
+            } else if let int = try? single.decode(Int64.self) {
+                value = NSNumber(value: int)
+            } else if let uint = try? single.decode(UInt64.self) {
+                value = NSNumber(value: uint)
+            } else if let double = try? single.decode(Double.self) {
+                value = NSNumber(value: double)
+            } else {
+                value = Unreadable()
+            }
+        }
+    }
+}
+
+private struct NameKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
+private struct IndexKey: CodingKey {
+    let intValue: Int?
+    var stringValue: String { String(intValue ?? 0) }
+    init(_ index: Int) { intValue = index }
+    init?(intValue: Int) { self.intValue = intValue }
+    init?(stringValue: String) { nil }
+}
+
+/// A Decoder over `JSONValue` output. It runs only after JSONDecoder accepted the same file, so values are
+/// read leniently; what matters is that every container a type opens records the keys it asks for.
+private struct KeyReader: Decoder {
+    let value: Any
+    let path: [UnknownConfigKeys.Segment]
+    let codingPath: [CodingKey]
+    let reads: KeyReads
+    var userInfo: [CodingUserInfoKey: Any] { [:] }
+
+    func container<Key: CodingKey>(keyedBy type: Key.Type) throws -> KeyedDecodingContainer<Key> {
+        guard let object = value as? [String: Any] else { throw mismatch([String: Any].self) }
+        return KeyedDecodingContainer(KeyedReader<Key>(object: object, decoder: self))
+    }
+    func unkeyedContainer() throws -> UnkeyedDecodingContainer {
+        guard let array = value as? [Any] else { throw mismatch([Any].self) }
+        return UnkeyedReader(array: array, decoder: self)
+    }
+    func singleValueContainer() throws -> SingleValueDecodingContainer { SingleReader(decoder: self) }
+
+    func child(_ value: Any, key: CodingKey, path: [UnknownConfigKeys.Segment]) -> KeyReader {
+        KeyReader(value: value, path: path, codingPath: codingPath + [key], reads: reads)
+    }
+    func mismatch(_ type: Any.Type) -> DecodingError {
+        .typeMismatch(type, DecodingError.Context(codingPath: codingPath, debugDescription: "config value has another type"))
+    }
+    func string() throws -> String {
+        guard let s = value as? String else { throw mismatch(String.self) }
+        return s
+    }
+    func number() throws -> NSNumber {
+        guard let n = value as? NSNumber else { throw mismatch(NSNumber.self) }
+        return n
+    }
+}
+
+private struct KeyedReader<Key: CodingKey>: KeyedDecodingContainerProtocol {
+    let object: [String: Any]
+    let decoder: KeyReader
+    var codingPath: [CodingKey] { decoder.codingPath }
+    var allKeys: [Key] { object.keys.compactMap { Key(stringValue: $0) } }
+
+    func contains(_ key: Key) -> Bool {
+        decoder.reads.paths.insert(path(key))
+        return object[key.stringValue] != nil
+    }
+    func decodeNil(forKey key: Key) throws -> Bool { try child(key).value is NSNull }
+    func decode(_ type: Bool.Type, forKey key: Key) throws -> Bool { try type.init(from: child(key)) }
+    func decode(_ type: String.Type, forKey key: Key) throws -> String { try type.init(from: child(key)) }
+    func decode(_ type: Double.Type, forKey key: Key) throws -> Double { try type.init(from: child(key)) }
+    func decode(_ type: Float.Type, forKey key: Key) throws -> Float { try type.init(from: child(key)) }
+    func decode(_ type: Int.Type, forKey key: Key) throws -> Int { try type.init(from: child(key)) }
+    func decode(_ type: Int8.Type, forKey key: Key) throws -> Int8 { try type.init(from: child(key)) }
+    func decode(_ type: Int16.Type, forKey key: Key) throws -> Int16 { try type.init(from: child(key)) }
+    func decode(_ type: Int32.Type, forKey key: Key) throws -> Int32 { try type.init(from: child(key)) }
+    func decode(_ type: Int64.Type, forKey key: Key) throws -> Int64 { try type.init(from: child(key)) }
+    func decode(_ type: UInt.Type, forKey key: Key) throws -> UInt { try type.init(from: child(key)) }
+    func decode(_ type: UInt8.Type, forKey key: Key) throws -> UInt8 { try type.init(from: child(key)) }
+    func decode(_ type: UInt16.Type, forKey key: Key) throws -> UInt16 { try type.init(from: child(key)) }
+    func decode(_ type: UInt32.Type, forKey key: Key) throws -> UInt32 { try type.init(from: child(key)) }
+    func decode(_ type: UInt64.Type, forKey key: Key) throws -> UInt64 { try type.init(from: child(key)) }
+    func decode<T: Decodable>(_ type: T.Type, forKey key: Key) throws -> T { try type.init(from: child(key)) }
+    func nestedContainer<N: CodingKey>(keyedBy type: N.Type, forKey key: Key) throws -> KeyedDecodingContainer<N> {
+        try child(key).container(keyedBy: type)
+    }
+    func nestedUnkeyedContainer(forKey key: Key) throws -> UnkeyedDecodingContainer { try child(key).unkeyedContainer() }
+    func superDecoder() throws -> Decoder {
+        guard let key = Key(stringValue: "super") else { throw decoder.mismatch(Key.self) }
+        return try child(key)
+    }
+    func superDecoder(forKey key: Key) throws -> Decoder { try child(key) }
+
+    private func path(_ key: Key) -> [UnknownConfigKeys.Segment] { decoder.path + [.key(key.stringValue)] }
+    private func child(_ key: Key) throws -> KeyReader {
+        decoder.reads.paths.insert(path(key))
+        guard let value = object[key.stringValue] else {
+            throw DecodingError.keyNotFound(key, DecodingError.Context(codingPath: codingPath, debugDescription: "no value"))
+        }
+        return decoder.child(value, key: key, path: path(key))
+    }
+}
+
+private struct UnkeyedReader: UnkeyedDecodingContainer {
+    let array: [Any]
+    let decoder: KeyReader
+    var currentIndex = 0
+    var codingPath: [CodingKey] { decoder.codingPath }
+    var count: Int? { array.count }
+    var isAtEnd: Bool { currentIndex >= array.count }
+
+    mutating func decodeNil() throws -> Bool {
+        guard !isAtEnd, array[currentIndex] is NSNull else { return false }
+        currentIndex += 1
+        return true
+    }
+    mutating func decode(_ type: Bool.Type) throws -> Bool { try type.init(from: next()) }
+    mutating func decode(_ type: String.Type) throws -> String { try type.init(from: next()) }
+    mutating func decode(_ type: Double.Type) throws -> Double { try type.init(from: next()) }
+    mutating func decode(_ type: Float.Type) throws -> Float { try type.init(from: next()) }
+    mutating func decode(_ type: Int.Type) throws -> Int { try type.init(from: next()) }
+    mutating func decode(_ type: Int8.Type) throws -> Int8 { try type.init(from: next()) }
+    mutating func decode(_ type: Int16.Type) throws -> Int16 { try type.init(from: next()) }
+    mutating func decode(_ type: Int32.Type) throws -> Int32 { try type.init(from: next()) }
+    mutating func decode(_ type: Int64.Type) throws -> Int64 { try type.init(from: next()) }
+    mutating func decode(_ type: UInt.Type) throws -> UInt { try type.init(from: next()) }
+    mutating func decode(_ type: UInt8.Type) throws -> UInt8 { try type.init(from: next()) }
+    mutating func decode(_ type: UInt16.Type) throws -> UInt16 { try type.init(from: next()) }
+    mutating func decode(_ type: UInt32.Type) throws -> UInt32 { try type.init(from: next()) }
+    mutating func decode(_ type: UInt64.Type) throws -> UInt64 { try type.init(from: next()) }
+    mutating func decode<T: Decodable>(_ type: T.Type) throws -> T { try type.init(from: next()) }
+    mutating func nestedContainer<N: CodingKey>(keyedBy type: N.Type) throws -> KeyedDecodingContainer<N> {
+        try next().container(keyedBy: type)
+    }
+    mutating func nestedUnkeyedContainer() throws -> UnkeyedDecodingContainer { try next().unkeyedContainer() }
+    mutating func superDecoder() throws -> Decoder { try next() }
+
+    private mutating func next() throws -> KeyReader {
+        guard !isAtEnd else {
+            throw DecodingError.valueNotFound(Any.self, DecodingError.Context(codingPath: codingPath, debugDescription: "array ended"))
+        }
+        defer { currentIndex += 1 }
+        return decoder.child(array[currentIndex], key: IndexKey(currentIndex), path: decoder.path + [.index(currentIndex)])
+    }
+}
+
+private struct SingleReader: SingleValueDecodingContainer {
+    let decoder: KeyReader
+    var codingPath: [CodingKey] { decoder.codingPath }
+
+    func decodeNil() -> Bool { decoder.value is NSNull }
+    func decode(_ type: Bool.Type) throws -> Bool { try decoder.number().boolValue }
+    func decode(_ type: String.Type) throws -> String { try decoder.string() }
+    func decode(_ type: Double.Type) throws -> Double { try decoder.number().doubleValue }
+    func decode(_ type: Float.Type) throws -> Float { try decoder.number().floatValue }
+    func decode(_ type: Int.Type) throws -> Int { try decoder.number().intValue }
+    func decode(_ type: Int8.Type) throws -> Int8 { try decoder.number().int8Value }
+    func decode(_ type: Int16.Type) throws -> Int16 { try decoder.number().int16Value }
+    func decode(_ type: Int32.Type) throws -> Int32 { try decoder.number().int32Value }
+    func decode(_ type: Int64.Type) throws -> Int64 { try decoder.number().int64Value }
+    func decode(_ type: UInt.Type) throws -> UInt { try decoder.number().uintValue }
+    func decode(_ type: UInt8.Type) throws -> UInt8 { try decoder.number().uint8Value }
+    func decode(_ type: UInt16.Type) throws -> UInt16 { try decoder.number().uint16Value }
+    func decode(_ type: UInt32.Type) throws -> UInt32 { try decoder.number().uint32Value }
+    func decode(_ type: UInt64.Type) throws -> UInt64 { try decoder.number().uint64Value }
+    func decode<T: Decodable>(_ type: T.Type) throws -> T { try type.init(from: decoder) }
 }
 
 /// URL actions are decoded at the config boundary; execution never repairs or shell-quotes them.
