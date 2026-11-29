@@ -665,6 +665,62 @@
         "needs_local": 0.4,
         "keep_note": 0.6
       }
+    },
+    {
+      "name": "a NaN gate fails the whole body",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":NaN},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"pane\":{\"type\":\"choice\",\"choice\":\"%1\",\"confidence\":0.9}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "Infinity under an unasked id fails the whole body",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"verify_route\":{\"type\":\"noul\",\"noul\":Infinity},\"pane\":{\"type\":\"choice\",\"choice\":\"%1\",\"confidence\":0.9}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "a -Infinity outside the answers fails the whole body",
+      "body": "{\"usage\":-Infinity,\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"pane\":{\"type\":\"choice\",\"choice\":\"%1\",\"confidence\":0.9}}}",
+      "answers": {},
+      "triage": null
+    },
+    {
+      "name": "1e999 under an unasked id drops only that answer and fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.1},\"is_filler\":{\"type\":\"noul\",\"noul\":0.1},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.1},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.1},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0.1},\"kind_delegate\":{\"type\":\"noul\",\"noul\":0.1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.1},\"verify_route\":{\"type\":\"noul\",\"noul\":1e999},\"pane\":{\"type\":\"choice\",\"choice\":\"%1\",\"confidence\":0.9}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.1
+        },
+        "is_filler": {
+          "noul": 0.1
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.1
+        },
+        "kind_write_text": {
+          "noul": 0.1
+        },
+        "kind_computer_change": {
+          "noul": 0.1
+        },
+        "kind_delegate": {
+          "noul": 0.1
+        },
+        "needs_local": {
+          "noul": 0.1
+        },
+        "keep_note": {
+          "noul": 0.1
+        },
+        "pane": {
+          "choice": "%1",
+          "confidence": 0.9
+        }
+      },
+      "triage": null
     }
   ]
 }
