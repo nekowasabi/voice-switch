@@ -59,6 +59,12 @@ def check_wiring(repo):
     assert handoff.index(mode_override) < handoff.index(enter_mode)
     # Wake actions and triage routes share executeWakeAction; handoff runs it without waiting, before pane routing.
     run_action = "_ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)"
+    # An action is journaled as action and enters history before it runs: the row survives a quit during a POST, never reaches
+    # triage (a POST the receiver already processed is not sent again), and a refused add (history cleared) skips the action.
+    note_action = "DictationJournal.note(sessionID, delivery: .action)"
+    add_action = "guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }\n        " + run_action
+    assert note_action in handoff and add_action in handoff
+    assert handoff.index(note_action) < handoff.index(add_action)
     route_call = route_marker(handoff)
     assert run_action in handoff and route_call in handoff
     action_pos = handoff.index(run_action)
@@ -73,6 +79,10 @@ def check_wiring(repo):
     assert "case .command(let command)" in execute, "command action must have its own delivery"
     assert "Platform.runCommand(command, stdin: text" in execute, "command action must get the dictation on stdin"
     assert '"VOICE_SWITCH_APP": app' in execute, "command action must name the dictation target app"
+    # The other two journal mappings (PR R1): a sticky paste that pasted nothing and a local paste that failed are history.
+    assert "var journalDelivery: JournalDelivery { .reached(paneID == nil ? .sticky : .pane, delivered: state.deliveries > 0) }" in mac
+    local = extract_braced_body(mac, r"private func transcribeToHistory[^\{]*\{")
+    assert "return .reached(.paste, delivered: await MainActor.run { pasteDictation(text, target: target) })" in local
 
 repo = SourceTree(root)
 check_wiring(repo)
@@ -103,6 +113,10 @@ mutations = [
     ("MacApp.swift", '"VOICE_SWITCH_APP": app'),
     ("MacApp.swift", "process.arguments = action.openArguments(input: text)"),
     ("MacApp.swift", "app: target?.bundleIdentifier)\n        return .delivered\n"),
+    ("MacApp.swift", "DictationJournal.note(sessionID, delivery: .action)"),
+    ("MacApp.swift", "else { return .delivered }\n        _ = await executeWakeAction(action"),
+    ("MacApp.swift", "delivered: state.deliveries > 0"),
+    ("MacApp.swift", "return .reached(.paste, delivered:"),
     ("MacApp.swift", "if isHead && start == nil"),
     ("MacApp.swift", route_marker(mac_source)),
 ]

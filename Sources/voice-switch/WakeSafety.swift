@@ -1,8 +1,8 @@
 import Foundation
 
-public enum WakeRule: String, Codable { case strict, relaxedD2 = "relaxed_d2", followup, autoB = "auto_b" }
+public enum WakeRule: String, Codable, Sendable { case strict, relaxedD2 = "relaxed_d2", followup, autoB = "auto_b" }
 
-public struct WakeOrigin: Equatable {
+public struct WakeOrigin: Equatable, Sendable {
     public let rule: WakeRule
     public let inputIdleSeconds: Double?
     public init(rule: WakeRule, inputIdleSeconds: Double?) {
@@ -88,7 +88,7 @@ public func finishReasonToken(_ reason: String) -> String {
     }
 }
 
-public struct AutomaticTranscriptPolicy: Equatable {
+public struct AutomaticTranscriptPolicy: Equatable, Sendable {
     /// Whole transcripts an automatic recording is dropped for, after `token` trims it.
     var ignored: Set<String>
 
@@ -146,20 +146,25 @@ public final class DictationHistory {
     }
 
     var journal: DictationJournal?
+    /// attempted: the delivery already ran (deliverThenJournal), so a clear since expectedGeneration keeps the entry out of
+    /// the list but still journals it and hands a history row to triage; without it a clear drops the text.
     @discardableResult
-    public func add(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int? = nil, policy: AutomaticTranscriptPolicy = .disabled, endReason: String? = nil, recordingSeconds: Double? = nil, manual: Bool = false, focus: FocusApp? = nil) -> Bool {
+    public func add(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int? = nil, policy: AutomaticTranscriptPolicy = .disabled, endReason: String? = nil, recordingSeconds: Double? = nil, manual: Bool = false, focus: FocusApp? = nil, attempted: Bool = false) -> Bool {
         guard Self.acceptsText(text, origin: origin, policy: policy) else { return false }
         lock.lock()
         prune()
-        guard expectedGeneration == nil || expectedGeneration == currentGeneration else { lock.unlock(); return false }
+        let cleared = expectedGeneration != nil && expectedGeneration != currentGeneration
+        guard !cleared || attempted else { lock.unlock(); return false }
         guard !entries.contains(where: { $0.id == id }) else { lock.unlock(); return false }
         let created = now()
         let noted = DictationJournal.take(id)
         let entry = DictationHistoryEntry(id: id, text: text, origin: origin, createdAt: created, delivery: noted.delivery)
         let triage = entry.eligibleForTriage ? onTriageEntry : nil
         let priorEntries = triage == nil ? [] : entries
-        entries.append(entry)
-        if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
+        if !cleared {
+            entries.append(entry)
+            if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
+        }
         lock.unlock()
         let sink = journal ?? (self === DictationHistory.shared ? DictationJournal.active : nil)
         var context = noted
