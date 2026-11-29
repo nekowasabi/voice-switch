@@ -222,8 +222,9 @@ public static class TmuxPaneRouter
     {
         try
         {
+            // A charset that resolves to UTF-8 under any alias takes the strict path; an unknown one throws here.
             if (content.Headers.ContentType?.CharSet?.Trim('"') is { Length: > 0 } charset
-                && !charset.Equals("utf-8", StringComparison.OrdinalIgnoreCase))
+                && Encoding.GetEncoding(charset).CodePage != StrictUtf8.CodePage)
             {
                 return await content.ReadAsStringAsync();
             }
