@@ -45,7 +45,7 @@ public struct StickyState: Hashable {
   public var kind: StickyKind
   var alive: Bool
   var switched: Bool
-  var deliveries: Int
+  public internal(set) var deliveries: Int
   var entered: Bool
   var age: Int
   public var focus: StickyFocus

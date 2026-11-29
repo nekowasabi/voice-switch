@@ -456,7 +456,8 @@ final class StickySession {
     let window: AXUIElement?
     let paneID: String?
     let capturedAt: Date
-    var journalDelivery: JournalDelivery { paneID == nil ? .sticky : .pane }
+    /// Read after deliverSticky: where the text went, or history when nothing pasted it (deliveries counts the paste).
+    var journalDelivery: JournalDelivery { state.deliveries == 0 ? .history : paneID == nil ? .sticky : .pane }
     /// bundleID is in macOS.stickyEnterApps.
     var enter = false
     /// The target app's bundle, drawn in the HUD instead of the mic so a sticky dictation shows where its text goes.
@@ -958,17 +959,22 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     }
     log("dictation: \(result.count) chars in \(Int(Date().timeIntervalSince(submitted) * 1000)) ms audio=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(samples.count) / rate))s \(sidField(sessionID))")
     guard stillCurrent() else { return .delivered }
-    if stickySession != nil || controlled || action != nil {
-        DictationJournal.note(sessionID, delivery: stickySession?.journalDelivery ?? (controlled ? .history : .action))
-        guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }
-    }
     if let stickySession {
-        await deliverSticky(stickySession, text: result)
+        await deliverThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) {
+            await deliverSticky(stickySession, text: result)
+            return stickySession.journalDelivery
+        }
         return .delivered
     }
-    if controlled { return .delivered }
+    if controlled {
+        DictationJournal.note(sessionID, delivery: .history)
+        DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy)
+        return .delivered
+    }
     if let action {
-        _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)
+        await deliverThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) {
+            await executeWakeAction(action, text: result, app: target?.bundleIdentifier) ? .action : .history
+        }
         return .delivered
     }
     guard let route = await deliverWakeDictation(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration,
@@ -2232,15 +2238,18 @@ final class Listener {
             guard localHistoryState.withLock({ $0.generation == generation }) else { return }
             log("dictation recognition: complete id=\(takeRecognitionId()) \(d.origin.fields) \(sidField(d.sessionID))")
             let text = transcript.runs.map(\.text).joined()
-            let delivery: JournalDelivery = d.origin.isAutomatic || d.action != nil ? .history : d.sticky?.journalDelivery ?? .paste
-            DictationJournal.note(d.sessionID, delivery: delivery)
-            let retained = DictationHistory.shared.add(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy)
-            if retained && delivery != .history {
+            if d.origin.isAutomatic || d.action != nil {
+                DictationJournal.note(d.sessionID, delivery: .history)
+                DictationHistory.shared.add(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy)
+                return
+            }
+            await deliverThenJournal(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy) {
                 if let sticky = d.sticky {
                     await deliverSticky(sticky, text: text)
-                } else {
-                    _ = await MainActor.run { pasteDictation(text, target: d.target) }
+                    return sticky.journalDelivery
                 }
+                let target = d.target
+                return await MainActor.run { pasteDictation(text, target: target) } ? .paste : .history
             }
         } catch { log("local history transcription failed") }
     }
