@@ -60,6 +60,11 @@ public final class TriageService {
                     // back to review with the reason a failed read gives.
                     proposal.reasons = [reason(for: "unjudged:error")]
                     proposal.deadline = nil
+                } else if saved.stage == .pending, saved.context != true {
+                    // Left pending by a build before the context marker, whose answers may not have been asked with
+                    // context: back to review instead of going out without the user.
+                    proposal.reasons = ["更新前の判定"]
+                    proposal.deadline = nil
                 }
                 guard proposal.routeIndex == nil, let kind = proposal.kind, let destination = savedRoute(proposal) else { return proposal }
                 select(destination, kind: kind, index: 0, for: &proposal)
@@ -222,7 +227,7 @@ public final class TriageService {
             history: history.map { TriageRequest.HistoryRow(device: files.device, entry: $0) }, timeZone: .current
         )
         var proposal = TriageProposal(id: id, text: entry.text, createdAt: entry.createdAt, updatedAt: Date(),
-                                      focusBundleID: note.focus?.bundleId)
+                                      focusBundleID: note.focus?.bundleId, context: true)
         let verdict: TriageExecution.Verdict
         var keep = false
         var verified = false

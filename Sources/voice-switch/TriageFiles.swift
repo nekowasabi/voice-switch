@@ -22,6 +22,9 @@ public struct TriageProposal: Codable, Equatable {
     var outcome: Outcome?
     public var failureReason: String?
     var focusBundleID: String?
+    /// Every build since this field asks with context (TriageRequest.State.context) and writes true. A row from an older
+    /// build has none: its answers may be a cache row the CLI asked without context (--no-context).
+    var context: Bool?
 
     enum Outcome: String, Codable { case sent, failed }
 
