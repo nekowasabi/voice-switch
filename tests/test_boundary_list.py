@@ -88,7 +88,7 @@ FILES = {
 }
 
 
-def run(*mutations, own=OWN):
+def run(*mutations, own=OWN, ci="true"):
     """Exit code and stderr of the CLI on the made-up tree after each (file, old, new) replacement."""
     files = dict(FILES)
     for name, old, new in mutations:
@@ -100,6 +100,7 @@ def run(*mutations, own=OWN):
             (Path(tmp) / name).write_text(text, encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if k != "BOUNDARY_LIST_PR"}
         env["BOUNDARY_LIST_PR"] = own
+        env["CI"] = ci
         done = subprocess.run([sys.executable, str(SCRIPT), "--root", tmp], capture_output=True, text=True, env=env, check=False)
     return done.returncode, done.stdout + done.stderr
 
@@ -230,6 +231,12 @@ class Issues(unittest.TestCase):
         code, out = run(own="4243")
         self.assertEqual(code, 1, out)
         self.assertIn(f"(d) #{OWN} is not a merged PR", out)
+
+    def test_unknown_pr_number_is_unverified_outside_ci(self):
+        code, out = run(own="4243", ci="")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"UNVERIFIED boundaries.md:", out)
+        self.assertIn(f"#{OWN} is not a merged PR", out)
 
     def test_status_missing(self):
         code, out = run((DOC_FILE, "- 未解決（残り）:", "- まだ:"))

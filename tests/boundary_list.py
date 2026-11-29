@@ -19,7 +19,8 @@ Then the doc fails when
       （CHECK_FULL） while every change runs it,
   (c) an entry names no file or function (C#: Type.Method with Method inside Type's body), or a row names none,
   (d) a top-level bullet under "## 既知の問題" lacks 済み（#PR） or 未解決（what is left）, a 済み PR is neither a
-      "Merge pull request #N" in git history nor BOUNDARY_LIST_PR (CI sets it to the PR's own number), or a
+      "Merge pull request #N" in git history nor BOUNDARY_LIST_PR (CI sets it to the PR's own number; outside CI an
+      unmerged number prints UNVERIFIED instead of failing), or a
       bullet-like line is not a top-level "- " bullet,
   (e) a manual check is run by check.sh or CI,
   (f) the table has another shape: ids 1..8 once each in order, the header's column count, no empty cell, the
@@ -418,8 +419,11 @@ def issues(lines: list[str], errors: list[str], name: str) -> int:
             known = merged_prs() if known is None else known
             if known is None:
                 errors.append(f"{name}:{n}: (d) no git history to check {pr}")
-            elif pr not in known:
+            elif pr not in known and os.environ.get("CI") == "true":
                 errors.append(f"{name}:{n}: (d) {pr} is not a merged PR in git history nor BOUNDARY_LIST_PR")
+            elif pr not in known:
+                # Why: a branch's own PR is not merged yet; locally that is unverified, CI (which sets BOUNDARY_LIST_PR) fails.
+                print(f"UNVERIFIED {name}:{n}: (d) {pr} is not a merged PR in git history; CI checks it")
     if not bullets:
         errors.append(f"{name}: (d) no bullets under {ISSUES}")
     return bullets
