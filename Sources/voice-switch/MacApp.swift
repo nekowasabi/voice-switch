@@ -1748,8 +1748,7 @@ final class Listener {
         }
     }
 
-    /// `stopping`: a stop word was heard and the dictation is waiting the moment that confirms it.
-    enum Phase { case idle, waiting, recording, stopping, ended, followup }
+    typealias Phase = DictationPhase
 
     /// Called on the main thread whenever the dictation phase changes.
     var onPhase: ((Phase, String?) -> Void)?
@@ -2405,12 +2404,6 @@ func playStopSound() {
     if UserDefaults.standard.bool(forKey: soundKey) { stopChime?.play() }
 }
 
-/// Every HUD glyph, drawn as a vector path so the HUD no longer depends on emoji artwork. Windows DictationHud.cs
-/// mirrors these names and shapes; only the drawing code differs per platform.
-enum HUDLabel: String, CaseIterable {
-    case followup, waiting, recording, processing, done, failed, saved, paused, resumed
-}
-
 /// Draws one `HUDLabel` in a 24x24 design space. Recording and processing animate at 30 fps while visible;
 /// every other glyph is static, so a hidden HUD costs nothing.
 final class HUDGlyphView: NSView {
@@ -2581,9 +2574,6 @@ final class HUDGlyphView: NSView {
     }
 }
 
-/// What superwhisper is doing with a recording, beside the listener's own phase.
-enum DeliveryState { case recording /* superwhisper's own mic recording */, processing, done, failed, saved }
-
 enum DirectRunEnd { case done, failed, cancelled, superseded }
 
 /// How the newest superwhisper run since `since` ended, polled from the moment its recording stopped.
@@ -2687,20 +2677,7 @@ final class HUD {
     /// hideNow: an expiry ends the pill on time; only a state change waits for the next state before hiding.
     private func render(hideNow: Bool = false) {
         shown += 1
-        let view: (label: HUDLabel, expiry: Double?)? = if let notice { (notice, 1) } else { switch (phase, delivery) {
-        case (.waiting, _): (.waiting, nil)
-        // The same glyph a confirmed stop shows, so the user sees the stop word land the moment it is recognized.
-        case (.stopping, _): (.processing, nil)
-        case (.recording, _), (_, .recording?): (.recording, nil)
-        case (_, .processing?): (.processing, nil)
-        case (_, .failed?): (.failed, 3)
-        case (_, .done?): (.done, 1)
-        case (_, .saved?): (.saved, 1.5)
-        // A short recording dropped before its handoff never reports a delivery.
-        case (.ended, nil): (.processing, 1.5)
-        case (.followup, nil): (.followup, nil)
-        case (.idle, nil): nil
-        } }
+        let view = hudView(phase: phase, delivery: delivery, notice: notice)
         // A HUD the user reported missing leaves no other trace, so each visible change is logged.
         if view?.label != loggedLabel {
             loggedLabel = view?.label
