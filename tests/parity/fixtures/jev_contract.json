@@ -1,5 +1,5 @@
 {
-  "_doc": "Jev (TypeSafe SystemOne, https://api.typesafe.ai/v1/systemone) の契約。requests は各クライアントの本物の組み立て（Swift jevRequestBody / jevBodyRequestBody、C# PaneRoute.JevRequestBody / JevBodyRequestBody、Python journal_triage.ask_jev）が作る本文で、JSON として比べる。responses は応答の本文と、それを読んだ型付きの値 answers（質問 id ごとに choice と confidence、または noul の確率。type が choice なら choice として読む。読めない答えはその id だけ落ち、読めない本文は答えなし）と、振り分けが受け取る確率 triage（表の 7 問と門 2 問がすべて noul のときだけ。ほかは null。Python の ask_jev は門が欠けた答えや読めない門も受け取るので、その行はここに置かない）。Swift は parseJevAnswers と TriageClassifier.probabilities、C# は ParseJevPick / ParseJevBodyPick（pane と body の choice だけ）、Python は ask_jev（triage だけ）で読む。片側でキー名を変えると、その側の検査（tests/test_jev_contract.py、VoiceSwitch.Windows.Tests）が落ちる。",
+  "_doc": "Jev (TypeSafe SystemOne, https://api.typesafe.ai/v1/systemone) の契約。requests は各クライアントの本物の組み立て（Swift jevRequestBody / jevBodyRequestBody、C# PaneRoute.JevRequestBody / JevBodyRequestBody、Python journal_triage.ask_jev）が作る本文で、JSON として比べる。responses は応答の本文と、それを読んだ型付きの値 answers（質問 id ごとに choice と confidence、または noul の確率。type が choice なら choice として読む。読めない答えはその id だけ落ち、読めない本文は答えなし）と、振り分けが受け取る確率 triage（表の 7 問と門 2 問がすべて noul のときだけ。ほかは null。振り分けの読みは厳しく、聞いていない id でも読めない答えが 1 つあれば null（Swift は requestJev の strict、Python は ask_jev））。Swift は parseJevAnswers と TriageClassifier.probabilities、C# は ParseJevPick / ParseJevBodyPick（pane と body の choice だけ）、Python は ask_jev（triage だけ）で読む。片側でキー名を変えると、その側の検査（tests/test_jev_contract.py、VoiceSwitch.Windows.Tests）が落ちる。",
   "requests": [
     {
       "name": "pane choice over two panes",
@@ -346,6 +346,325 @@
         }
       },
       "triage": null
+    },
+    {
+      "name": "needs_local left out fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "keep_note left out fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "noul": 0.4
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a gate Noul given as a string fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":\"0.4\"},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a gate Noul given as a boolean fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4},\"keep_note\":{\"type\":\"noul\",\"noul\":true}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "noul": 0.4
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a gate above 1 still counts as answered",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":1.5},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "noul": 1.5
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      },
+      "triage": {
+        "wants_action": 0.91,
+        "is_filler": 0.02,
+        "kind_self_task": 0.1,
+        "kind_look_up": 0.85,
+        "kind_write_text": 0.03,
+        "kind_computer_change": 0,
+        "kind_delegate": 1,
+        "needs_local": 1.5,
+        "keep_note": 0.6
+      }
+    },
+    {
+      "name": "a table question given as a choice that carries a noul fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"choice\",\"choice\":\"yes\",\"confidence\":0.8,\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "choice": "yes",
+          "confidence": 0.8
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "noul": 0.4
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "a gate given as a choice that carries a noul fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"choice\",\"choice\":\"yes\",\"confidence\":0.8,\"noul\":0.85},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "choice": "yes",
+          "confidence": 0.8
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "an unreadable answer under an unasked id fails the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6},\"extra\":{\"type\":\"score\",\"score\":0.5}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "noul": 0.4
+        },
+        "keep_note": {
+          "noul": 0.6
+        }
+      },
+      "triage": null
+    },
+    {
+      "name": "an unasked Noul answer stays out of the triage read",
+      "body": "{\"answers\":{\"wants_action\":{\"type\":\"noul\",\"noul\":0.91},\"is_filler\":{\"type\":\"noul\",\"noul\":0.02},\"kind_self_task\":{\"type\":\"noul\",\"noul\":0.1},\"kind_look_up\":{\"type\":\"noul\",\"noul\":0.85},\"kind_write_text\":{\"type\":\"noul\",\"noul\":0.03},\"kind_computer_change\":{\"type\":\"noul\",\"noul\":0},\"kind_delegate\":{\"type\":\"noul\",\"noul\":1},\"needs_local\":{\"type\":\"noul\",\"noul\":0.4},\"keep_note\":{\"type\":\"noul\",\"noul\":0.6},\"verify_route\":{\"type\":\"noul\",\"noul\":0.72}}}",
+      "answers": {
+        "wants_action": {
+          "noul": 0.91
+        },
+        "is_filler": {
+          "noul": 0.02
+        },
+        "kind_self_task": {
+          "noul": 0.1
+        },
+        "kind_look_up": {
+          "noul": 0.85
+        },
+        "kind_write_text": {
+          "noul": 0.03
+        },
+        "kind_computer_change": {
+          "noul": 0
+        },
+        "kind_delegate": {
+          "noul": 1
+        },
+        "needs_local": {
+          "noul": 0.4
+        },
+        "keep_note": {
+          "noul": 0.6
+        },
+        "verify_route": {
+          "noul": 0.72
+        }
+      },
+      "triage": {
+        "wants_action": 0.91,
+        "is_filler": 0.02,
+        "kind_self_task": 0.1,
+        "kind_look_up": 0.85,
+        "kind_write_text": 0.03,
+        "kind_computer_change": 0,
+        "kind_delegate": 1,
+        "needs_local": 0.4,
+        "keep_note": 0.6
+      }
     }
   ]
 }

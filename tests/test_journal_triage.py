@@ -60,7 +60,7 @@ DELIVERIES = ["<absent>", None, "paste", "sticky", "pane", "action", "history"]
 LISTED = {"<absent>", None, "history"}
 # Texts by how many local markers they hit. Every text carries QZX, which stderr must never show.
 TEXTS = {0: "今日はいい天気ですね QZX0", 1: "タスク: 牛乳を買う QZX1", 2: "タスク: 新しいマイクを調べて QZX2"}
-NO = {q: 0.05 for q in QUESTIONS}
+NO = {q: 0.05 for q in (*QUESTIONS, "needs_local", "keep_note")}  # the table and both gates, as Jev answers
 
 
 def answers(**values):

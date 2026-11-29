@@ -111,14 +111,17 @@ for row in responses {
     seen.insert("pane " + (parseJevPick(want, catalog: panes.map(\.id)) == nil ? "rejected" : "accepted"))
     seen.insert("body " + (parseJevBodyPick(want, catalog: ["c0", "c1"]) == nil ? "rejected" : "accepted"))
     seen.insert("triage " + (wantTriage == nil ? "rejected" : "accepted"))
-    if TriageClassifier.probabilities(got) != wantTriage {
-        fail("response \(name): triage read \(String(describing: TriageClassifier.probabilities(got))), want \(String(describing: wantTriage))")
+    // The app reads triage strictly (TriageService.swift requestJev strict: true): one unreadable answer drops them all.
+    let triage = TriageClassifier.probabilities(parseJevAnswers(body, strict: true))
+    if triage != wantTriage {
+        fail("response \(name): triage read \(String(describing: triage)), want \(String(describing: wantTriage))")
     }
 
     StubJev.served.withLock { $0 = (body: body, hits: 0) }
     let reply = await requestJev(Data("{}".utf8), logPrefix: "jev contract")
     if reply != .answers(want) { fail("response \(name) over HTTP 200: requestJev gave \(reply), want \(want)") }
-    if case .answers(let typed) = reply, TriageClassifier.probabilities(typed) != wantTriage {
+    let strictReply = await requestJev(Data("{}".utf8), logPrefix: "jev contract", strict: true)
+    if case .answers(let typed) = strictReply, TriageClassifier.probabilities(typed) != wantTriage {
         fail("response \(name) over HTTP 200: triage read differs from \(String(describing: wantTriage))")
     }
     let pick = describe(await jevPick("", panes, agents: [:]))
@@ -128,7 +131,7 @@ for row in responses {
     let wantBody = describe(parseJevBodyPick(want, catalog: ["c0", "c1"]).map(JevBodyOutcome.pick) ?? .error)
     if bodyPick != wantBody { fail("response \(name) over HTTP 200: jevBodyPick gave \(bodyPick), want \(wantBody)") }
     let hits = StubJev.served.withLock { $0.hits }
-    if hits != 3 { fail("response \(name): the stub served \(hits) of 3 requests") }
+    if hits != 4 { fail("response \(name): the stub served \(hits) of 4 requests") }
 }
 
 for kind in ["pane", "body", "triage"] {
