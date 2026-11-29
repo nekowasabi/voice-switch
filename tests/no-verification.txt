@@ -16,6 +16,7 @@ dotnet/VoiceSwitch.Windows.Core/TranscribeDeadline.cs tested by dotnet/VoiceSwit
 dotnet/VoiceSwitch.Windows.Core/WakeTelemetry.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows.Core/WindowsPaths.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows.Tests/NoWakeTests.cs part of the Windows test runner
+dotnet/VoiceSwitch.Windows.Tests/ProcessDeadlineTests.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/Program.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/StopWindowTests.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/TestSupport.cs part of the Windows test runner
@@ -25,7 +26,7 @@ dotnet/VoiceSwitch.Windows/ChildProcessJob.cs tested by dotnet/VoiceSwitch.Windo
 dotnet/VoiceSwitch.Windows/ImeReadings.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows/InputActivity.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows/LocalHistoryHandoff.cs tested by dotnet/VoiceSwitch.Windows.Tests
-dotnet/VoiceSwitch.Windows/TmuxPaneRouter.cs no verification yet
+dotnet/VoiceSwitch.Windows/TmuxPaneRouter.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows/Tray/HistoryWindow.cs no verification yet
 dotnet/VoiceSwitch.Windows/Tray/LoginItem.cs no verification yet
 dotnet/VoiceSwitch.Windows/Tray/ProductionRuntimeFactory.cs no verification yet
