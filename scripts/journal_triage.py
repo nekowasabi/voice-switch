@@ -374,12 +374,13 @@ def first_key(pairs: list[tuple[str, object]]) -> JsonObject:
 
 
 def json_float(literal: str) -> float:
-    """Read a JSON fraction or exponent; NaN when it underflows to zero."""
+    """Read a JSON fraction or exponent; NaN when it may underflow to zero."""
     value = float(literal)
-    # Why: JSONDecoder cannot read 1e-400 as a Double; NaN fails number() only
-    # where the value is read, as the app fails only a field it decodes.
-    significand = literal.lower().partition("e")[0]
-    if value == 0 and any(digit in "123456789" for digit in significand):
+    # Why: JSONDecoder cannot read 1e-400 as a Double, nor some zeros with an
+    # exponent (0e5, 0.000e5). NaN fails number() only where the value is read,
+    # as the app fails only a field it decodes. A zero with a nonzero digit
+    # anywhere (0e-5 too) is unreadable here, which only asks Jev again.
+    if value == 0 and any(digit in "123456789" for digit in literal):
         return math.nan
     return value
 
