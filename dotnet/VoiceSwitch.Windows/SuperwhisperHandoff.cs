@@ -467,36 +467,42 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         var preferred = WindowsPaths.DefaultHandoffPath();
         var sid = OperatingSystem.IsWindows() ? WindowsIdentity.GetCurrent().User?.Value ?? "user" : "user";
         var shared = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "voice-switch", "dictation-handoffs", sid);
-        var root = ResolveRoot(preferred, ShortPath, shared);
-        Log.Info(root == preferred ? $"dictation handoff: WAV folder {root}" : $"dictation handoff: WAV folder {root} (fallback: {preferred} is not a plain ASCII path)");
-        return root;
+        var root = DecideRoot(preferred, ShortPath, shared);
+        Log.Info(root is PreferredRoot or UnusableRoot
+            ? $"dictation handoff: WAV folder {root.Path}"
+            : $"dictation handoff: WAV folder {root.Path} (fallback: {preferred} is not a plain ASCII path)");
+        return root.Path;
     }
+
+    public static string ResolveRoot(string preferred, Func<string, string?> shortPath, string shared) =>
+        DecideRoot(preferred, shortPath, shared).Path;
 
     // Superwhisper's file intake takes only plain ASCII paths, so a non-ASCII or spaced profile name would fail every
     // dictation. Fall back to the folder's 8.3 short name, then to a folder under ProgramData that only this user can open.
-    public static string ResolveRoot(string preferred, Func<string, string?> shortPath, string shared)
+    public static HandoffRoot DecideRoot(string preferred, Func<string, string?> shortPath, string shared)
     {
         if (IsIntakeSafe(Path.GetFullPath(preferred)))
         {
-            return preferred;
+            return new PreferredRoot(preferred);
         }
 
         try
         {
             // A short name exists only for a folder that exists, and only where the volume generates 8.3 names.
             Directory.CreateDirectory(preferred);
-            if (shortPath(preferred) is { } shortened && IsIntakeSafe(Path.GetFullPath(shortened)))
+            // Judge the alias as given: on Windows Path.GetFullPath expands an existing 8.3 name back to the long name.
+            if (shortPath(preferred) is { } shortened && IsIntakeSafe(shortened))
             {
-                return shortened;
+                return new ShortNameRoot(shortened);
             }
 
             CreatePrivateDirectory(shared);
-            return shared;
+            return new SharedRoot(shared);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             Log.Info($"dictation handoff: no intake-safe WAV folder: {ex.Message}");
-            return preferred;
+            return new UnusableRoot(preferred, ex.Message);
         }
     }
 
@@ -703,7 +709,8 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
 
     private static string? BuildFileIntakeArgument(string wavPath)
     {
-        var fullPath = Path.GetFullPath(wavPath);
+        // A fully qualified root may be an 8.3 alias, which Path.GetFullPath would expand back to the long name on Windows.
+        var fullPath = Path.IsPathFullyQualified(wavPath) ? wavPath : Path.GetFullPath(wavPath);
         return IsIntakeSafe(fullPath) ? "superwhisper://file//" + fullPath : null;
     }
 
@@ -722,3 +729,14 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         }
     }
 }
+
+// Where the handoff WAVs go. Unusable keeps the preferred path, so the handoff fails before dispatch and history keeps the audio.
+public abstract record HandoffRoot(string Path);
+
+public sealed record PreferredRoot(string Path) : HandoffRoot(Path);
+
+public sealed record ShortNameRoot(string Path) : HandoffRoot(Path);
+
+public sealed record SharedRoot(string Path) : HandoffRoot(Path);
+
+public sealed record UnusableRoot(string Path, string Reason) : HandoffRoot(Path);

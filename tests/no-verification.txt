@@ -15,6 +15,7 @@ dotnet/VoiceSwitch.Windows.Core/SuperwhisperModes.cs tested by dotnet/VoiceSwitc
 dotnet/VoiceSwitch.Windows.Core/TranscribeDeadline.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows.Core/WakeTelemetry.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows.Core/WindowsPaths.cs tested by dotnet/VoiceSwitch.Windows.Tests
+dotnet/VoiceSwitch.Windows.Tests/HandoffRootTests.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/NoWakeTests.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/ProcessDeadlineTests.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/Program.cs part of the Windows test runner
