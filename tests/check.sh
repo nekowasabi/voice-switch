@@ -41,6 +41,7 @@ step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "url actions" make url-test
 step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
+step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
 step "build" make build
 total=$(( $(date +%s) - start ))
 # Why: the budget keeps every-change runs fast; a full run before a push is allowed to take longer.

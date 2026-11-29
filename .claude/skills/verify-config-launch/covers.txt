@@ -11,6 +11,8 @@ Sources/voice-switch/WakeSafety.swift NoWakeWordConfig
 Sources/voice-switch/Platform.swift Platform.defaultConfigPath
 Sources/voice-switch/MacApp.swift AppDelegate
 Sources/voice-switch/main.swift
+dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs ConfigLoader
+dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs VoiceSwitchConfig
 config.example.grokbot.json
 config.example.json
 config.example.macos-url.json
