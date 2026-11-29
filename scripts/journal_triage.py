@@ -8,6 +8,7 @@ import hashlib
 import html
 import http.client
 import json
+import math
 import os
 import re
 import sys
@@ -19,7 +20,15 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from itertools import pairwise
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, TypeGuard, cast
+from typing import (
+    TYPE_CHECKING,
+    Literal,
+    NoReturn,
+    NotRequired,
+    TypedDict,
+    TypeGuard,
+    cast,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Container, Iterable, Iterator, Mapping, Sequence
@@ -337,8 +346,28 @@ def request_state(
 
 
 def number(value: object) -> TypeGuard[float]:
-    """Tell whether a value is a JSON number (a bool is not)."""
-    return isinstance(value, int | float) and not isinstance(value, bool)
+    """Tell whether a value is a finite JSON number (a bool is not)."""
+    # Why: JSONDecoder cannot read 1e999 as a Double; Python reads it as inf.
+    return (isinstance(value, int | float) and not isinstance(value, bool)
+            and math.isfinite(value))
+
+
+def non_json_constant(name: str) -> NoReturn:
+    """Reject NaN and Infinity: JSONDecoder fails the whole body on them."""
+    raise ValueError(name)
+
+
+def triage_answers(answers: object) -> Answers | None:
+    """Return the table and gate Nouls, or None when any is missing.
+
+    The app's rule for a reply and a cache line alike (TriageClassifier.complete):
+    a gate read as missing counts as 0 and would hide session talk or a memo.
+    """
+    if not valid_answers(answers) or not all(
+        number(answers.get(qid)) for qid in GATE_IDS
+    ):
+        return None
+    return {qid: answers[qid] for qid in (*QUESTION_IDS, *GATE_IDS)}
 
 
 def jev_nouls(raw: object) -> Answers | None:
@@ -388,13 +417,10 @@ def ask_jev(
             ),
             timeout=10,
         ) as response:
-            raw = json.load(response)["answers"]
-        answers = jev_nouls(raw)
-        # Why: a gate read as missing counts as 0 and would hide session talk or a
-        # memo (TriageClassifier.complete).
-        if (answers is not None and valid_answers(answers)
-                and all(qid in answers for qid in GATE_IDS)):
-            return {qid: answers[qid] for qid in (*QUESTION_IDS, *GATE_IDS)}
+            raw = json.load(response, parse_constant=non_json_constant)["answers"]
+        answers = triage_answers(jev_nouls(raw))
+        if answers is not None:
+            return answers
     except (
         OSError, http.client.HTTPException, ValueError, KeyError, TypeError,
         RecursionError,
@@ -567,14 +593,12 @@ def classify_day(
                 destinations = local_category(entry.text)
             else:
                 saved = kept.get(entry.id, {}) if entry.id else {}
-                cached = saved.get("answers")
                 # Why: an answer given without context must not stand in for one
                 # asked with it (and the reverse).
                 if (saved.get("question_hash") == digest
-                        and saved.get("context") == include_context
-                        and valid_answers(cached)):
-                    answers = cached
-                else:
+                        and saved.get("context") == include_context):
+                    answers = triage_answers(saved.get("answers"))
+                if answers is None:
                     previous = (
                         prior_entries(entry, history, instants) if include_context
                         else ()
