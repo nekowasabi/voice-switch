@@ -55,16 +55,26 @@ description: 前のコミットで起動できた設定ファイルが、今の�
 
 ## 検査の中身
 
-- `make_inputs.py`: ルートの `config.example*.json` と、基準のコミットにある `config.example*.json` のそれぞれについて、そのもの、オブジェクトのキーを 1 つずつ抜いたもの（入れ子も配列の中も）、各オブジェクトに未知のキーを足したものを作る。名前は変えた中身を表す（例 `config.example.json-minus-dictation.endSilenceMs`）。コメントや末尾のカンマが付いた例（Windows 用）は、そのものを書かれたまま使い、変種はコメントと末尾のカンマを文字列の外だけ除いて作る。基準の例から作った入力は、同じ名前・同じ中身のものが今の側にあれば重ねず、中身が違えば `base-` を頭に付けて足す。今の側で消した例も、これで検査に残る。
+- `make_inputs.py`: ルートの `config.example*.json` と、基準のコミットにある `config.example*.json` のそれぞれについて、そのもの、オブジェクトのキーを 1 つずつ抜いたもの（入れ子も配列の中も）、各オブジェクトに未知のキーを足したものを作る。名前は変えた中身を表す（例 `config.example.json-minus-dictation.endSilenceMs`）。コメントや末尾のカンマが付いた例（Windows 用）は、そのものを書かれたまま使い、変種はコメントと末尾のカンマを文字列の外だけ除いて作る。コメントの付いた例には、書かれたままの中身の最後の `}` の前にカンマを 1 つ足した `-trailing-comma` も作る（C# の読み手が末尾のカンマを読めるのは `AllowTrailingCommas` があるからで、コミットされた例には末尾のカンマが無い）。基準の例から作った入力は、同じ名前・同じ中身のものが今の側にあれば重ねず、中身が違えば `base-` を頭に付けて足す。今の側で消した例も、これで検査に残る。
 - `harness/main.swift`: 本物の `ConfigFile(path:)` に各ファイルを読ませ、`ACCEPT` か `REJECT` を 1 行ずつ出す。`tests/core_sources.py` の `config-launch` に入力ファイルを登録してあり、両側とも、自分のコミットの `tests/core_sources.py` の一覧で組む。基準側は `git show <base>:tests/core_sources.py` で一覧を読み、そこに並ぶファイルを `git show <base>:<path>` で取り出す。型を別ファイルへ移しただけの変更は、これで壊れと見なされない。基準に `config-launch` の一覧が無いときだけ今の一覧を使い、その旨を `note:` で表示する。一覧にあるファイルが基準に無ければ、理由を書いて止まる。
-- `harness-cs/`: Windows 側。本物の `ConfigLoader.Load` に各ファイルを読ませ、`ACCEPT` か `REJECT` を 1 行ずつ出す（例外はすべて `REJECT`。トレイはどの例外でも起動しない）。`windows.sh` は基準のコミットから `dotnet/VoiceSwitch.Windows.Core`、`dotnet/Directory.Build.props`、埋め込む `silero_vad.onnx` を同じ配置で取り出し、今のハーネスをその木の同じ場所へ写して組む。今の側は作業ツリーで組む。終了コードは、読めなくなった入力があれば 1、検査自体が動かなければ 2。`mutants.sh` の Windows の壊し版は `windows.sh --tree <写し>` で、作業ツリーを基準に、壊した写しを今の側にして比べる。
+- `harness-cs/`: Windows 側。本物の `ConfigLoader.Load` に各ファイルを読ませ、`ACCEPT` か `REJECT` を 1 行ずつ出す（例外はすべて `REJECT`。トレイはどの例外でも起動しない）。`windows.sh` は基準のコミットから `dotnet/VoiceSwitch.Windows.Core`、`dotnet/Directory.Build.props`、埋め込む `silero_vad.onnx` を同じ配置で取り出し、今のハーネスをその木の同じ場所へ写して組む。今の側は作業ツリーで組む。どちらの側も、その木のハーネスのフォルダの中で組むので、SDK はその木の `global.json`（基準側は基準のコミットにあるもの）で決まる。終了コードは、読めなくなった入力があれば 1（FAIL 行に入力名が出る）、検査自体が動かなければ 2。ハーネスの実行が失敗したときと、基準側が自分のコミットの `config.example*.json`（書かれたまま）を 1 つでも読めないときも 2 で、比較の結果とは見なさない。`mutants.sh` の Windows の壊し版は `windows.sh --tree <写し>` で、作業ツリーを基準に、壊した写しを今の側にして比べる。`windows.sh` が 1 で終わり、入力名の FAIL 行を出したときだけ、壊し版を捕まえたと数える。
 - 判定は受理か拒否だけ。エラー文や件数は比べない。基準が受理して今が拒否した入力があれば、その名前と「この設定の利用者は起動できなくなる」を表示して終了コード 1。新しく受理されるようになった入力は構わない。
 - `ConfigLaunch.tla`: 設定の編集、再読み込み、終了、起動、新しい版の導入の並びを全部試す。`Gate` は、この検査を通った版かどうか。不変条件 `NoLockout` は「設定ファイルを自分で壊していない利用者が、起動できない状態にならない」。
 
 ## 本当の壊れか、検査側の誤りか
 
 - FAIL 行に入力名が出たら、まず確認項目 1 で本物のバイナリに同じ入力を読ませる。`fatal:` が出れば本物の壊れ。出なければ、ハーネスの入力ファイルの不足（`tests/core_sources.py` の `config-launch`）を疑う。
+- Windows の FAIL 行に入力名が出たら、その入力だけを今の C# のハーネスに読ませ直す。
+
+   ```sh
+   d=$(mktemp -d); python3 .claude/skills/verify-config-launch/make_inputs.py "$d"; mkdir "$d/one"; cp "$d/<FAIL 行の名前>" "$d/one/"
+   ~/.dotnet/dotnet build .claude/skills/verify-config-launch/harness-cs/ConfigLaunch.csproj -c Release -o "$d/h"
+   ~/.dotnet/dotnet "$d/h/config-launch.dll" "$d/one"
+   ```
+
+   名前が `base-` で始まるときは、基準のコミットの `config.example*.json` を `git show <基準>:<例の名前>` で別のフォルダへ書き出し、そのフォルダを `make_inputs.py` の 2 つ目の引数に渡す。`REJECT` が出れば今のコードの壊れ。`git diff <基準> -- dotnet/VoiceSwitch.Windows.Core` で、`ConfigLoader.Load` / `Validate` と設定の record のどこがその入力を拒むかを探す。`ACCEPT` が出れば、FAIL は検査側（基準の木の取り出しか組み方）を疑う。
 - `harness did not compile`、`harness did not build`、`answered for a different number of files`（`windows.sh` では終了コード 2）は、検査側の誤り（ハーネスが基準か今のどちらかの API に合わなくなった）。設定の壊れではない。
+- `harness did not run`、`stopped on a failing step`、`rejects its own committed example`（どれも `windows.sh` の終了コード 2）も検査側の誤り。最後のものは、ICU が無い（`DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` など）ように、ハーネスの動く環境がアプリと違うときに出る。両側がほとんどの入力を拒むので、比べても差が出ず、PASS に見えてしまう。
 - TLA+ の Design が落ちたら、モデルの動作か `Gate` の意味を変えていないか見る。Mutant が通ったら、モデルから「古い版だけが受理するファイル」が消えている。結果は必ず `/statechart` スキルで読む（違反は最短の並びを平易な言葉で、通過は状態の図で）。
 
 ## 意図した変更のとき
@@ -75,6 +85,7 @@ description: 前のコミットで起動できた設定ファイルが、今の�
 
 - 利用者の実際の設定ファイル。見るのはリポジトリにコミットされた `config.example*.json` と、そこから作った変種だけ。例に無いキー（たとえば `dictation.triage` 以下）の検査の厳格化は、この検査では拾えない。
 - Python 側（`scripts/`）の設定の読み方。
+- Windows の実機の ICU とロケールの振る舞い。`harness-cs/` は手元（macOS か Linux）の .NET と ICU で動くので、`locale` の読み方などが実機の Windows と違うことがある（未検証）。
 - 実行中の再読み込みでの、受理した値の中身の正しさ。
 
 ## 対象と同期

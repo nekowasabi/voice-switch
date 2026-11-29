@@ -5,7 +5,8 @@ Per example (current ones from the repo root, plus the base commit's when given)
 one file per object with an unknown key added. Names say what changed.
 Arrays are walked into by index, so a key inside routes[0] is covered too.
 An example with // or /* */ comments or trailing commas (Windows, read by the C# loader) is used as written, and its variants
-are made from it with those stripped.
+are made from it with those stripped. An example with comments also gets a "-trailing-comma" copy: as written, plus a comma
+before the last closing brace.
 A base variant whose name and content match a current one is not written twice; one that differs is written with a "base-" prefix.
 """
 import copy
@@ -22,11 +23,12 @@ COMMENT = re.compile(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*.*?\*/', re.DOTALL)
 TRAILING_COMMA = re.compile(r'("(?:\\.|[^"\\])*")|,(?=\s*[}\]])')
 
 
+def keep(match):
+    return match.group(1) or ""
+
+
 def strict_json(text):
     """Return text with comments, then trailing commas, removed outside strings."""
-    def keep(match):
-        return match.group(1) or ""
-
     return TRAILING_COMMA.sub(keep, COMMENT.sub(keep, text))
 
 
@@ -69,6 +71,11 @@ def variants(name, text):
         out[f"{name}-plus-{label(path + (EXTRA_KEY,)) if path else EXTRA_KEY}"] = variant
     files = {k + ".json": json.dumps(v, ensure_ascii=False) for k, v in out.items()}
     files[name + ".json"] = text  # the example itself as committed, comments included
+    if COMMENT.sub(keep, text) != text:
+        # Why: the C# loader reads a trailing comma only while AllowTrailingCommas is on, and no committed example has one.
+        with_comma = re.sub(r"(\S)(\s*\}\s*)$", r"\1,\2", text, count=1)
+        assert re.search(r",\s*\}\s*$", COMMENT.sub(keep, with_comma)), f"{name}: the trailing comma landed in a comment"
+        files[name + "-trailing-comma.json"] = with_comma
     return files
 
 
