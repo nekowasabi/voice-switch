@@ -12,9 +12,6 @@ public static class TmuxPaneRouter
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
 
-    // Preamble is the BOM ReadJevBodyAsync skips; it is never written.
-    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
-
     private sealed record TmuxServer(string Binary, string Socket);
 
     // Why: `wsl.exe -e` skips the login shell. A TMUX_TMPDIR set there (e.g. /run/user/1000) is invisible, and
@@ -217,23 +214,12 @@ public static class TmuxPaneRouter
     }
 
     // Any failure reading the body is no answer: an unknown charset in Content-Type throws InvalidOperationException
-    // before the JSON is parsed, invalid UTF-8 throws DecoderFallbackException, and "" parses as no answer.
+    // before the JSON is parsed, and "" parses as no answer.
     internal static async Task<string> ReadJevBodyAsync(HttpContent content)
     {
         try
         {
-            // A charset that resolves to UTF-8 under any alias takes the strict path; an unknown one throws here.
-            if (content.Headers.ContentType?.CharSet?.Trim('"') is { Length: > 0 } charset
-                && Encoding.GetEncoding(charset).CodePage != StrictUtf8.CodePage)
-            {
-                return await content.ReadAsStringAsync();
-            }
-
-            // Why: ReadAsStringAsync puts U+FFFD for a byte that is not UTF-8, so Windows would act on a body that
-            // Swift JSONDecoder and Python reject. Decode strictly; skip a byte order mark as ReadAsStringAsync does.
-            var bytes = await content.ReadAsByteArrayAsync();
-            var start = bytes.AsSpan().StartsWith(StrictUtf8.Preamble) ? StrictUtf8.Preamble.Length : 0;
-            return StrictUtf8.GetString(bytes, start, bytes.Length - start);
+            return await content.ReadAsStringAsync();
         }
         catch (Exception)
         {
