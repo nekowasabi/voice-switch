@@ -154,7 +154,7 @@ func runCases() {
     }
 
     // 2. Restore: a row left pending with its grace over sends on start, unless its stored answers miss a gate.
-    func pendingRow(_ name: String, strip: Bool) -> (home: URL, id: UUID)? {
+    func pendingRow(_ name: String, strip: Bool, unmark: Bool = false) -> (home: URL, id: UUID)? {
         guard let first = run(name, grace: 3600) else { return nil }
         serve(body(nine))
         let id = first.say()
@@ -168,6 +168,7 @@ func runCases() {
             return nil
         }
         if strip { answers["needs_local"] = nil }  // what the #109 build stored for a gate it read as missing
+        if unmark { row["context"] = nil }  // what a build before the context marker stored
         row["answers"] = answers
         row["deadline"] = (Date().timeIntervalSince1970 - 1) * 1000  // the grace ran out while the app was closed
         guard let edited = try? JSONSerialization.data(withJSONObject: row),
@@ -184,6 +185,15 @@ func runCases() {
     if let (home, id) = pendingRow("restore-gateless", strip: true), let r = run("restore-gateless", home: home) {
         r.settle(id)
         expect("a restored pending row without needs_local", r, id, stage: .review, sends: 0, reasons: failed)
+    }
+    // A build before the context marker could have taken its answers from a cache row the CLI asked without context:
+    // such a pending row waits for the user instead of going out on restore.
+    if let (home, id) = pendingRow("restore-unmarked", strip: false, unmark: true), let r = run("restore-unmarked", home: home) {
+        r.settle(id)
+        expect("a restored pending row without the context marker", r, id, stage: .review, sends: 0)
+        if r.reasons(id)?.contains("更新前の判定") != true {
+            fail("a restored pending row without the context marker: reasons \(r.reasons(id) ?? []), want 更新前の判定 shown")
+        }
     }
 
     // 3. The cache: a cached row is reused only with both gates and asked with context, as the app asks; any other
@@ -258,5 +268,5 @@ func runCases() {
 }
 MainActor.assumeIsolated { runCases() }
 
-if failures == 0 { print("PASS triage service: 10 cases over a stubbed HTTP 200 (classification, restore, cache)") }
+if failures == 0 { print("PASS triage service: 11 cases over a stubbed HTTP 200 (classification, restore, cache)") }
 exit(failures == 0 ? 0 : 1)
