@@ -28,14 +28,6 @@ enum TriageClassifier {
         let criteria: [String: String]
     }
 
-    struct Response: Decodable {
-        struct Answer: Decodable {
-            let noul: Double
-        }
-
-        let answers: [String: Answer]
-    }
-
     static let questionIDs = ["wants_action", "is_filler"] + TriageKind.allCases.map { "kind_\($0.rawValue)" }
     /// Asked with the table's questions but not part of it: they decide what may leave the journal (2026-11-22,
     /// measured on 415 labeled utterances: 13% to 90% right, and no instruction to the AI on screen sent to a bot).
