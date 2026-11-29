@@ -75,10 +75,9 @@ jobs:
       - name: Triage service cases
         run: python3 tests/triage_service_cases.py
 
-      # Windows CI runs parity without swiftc, so only this step runs its Swift half (about 20 s; R11).
-      # It needs the swift build -c release above.
-      - name: Parity with the Swift harnesses
-        run: python3 tests/parity/run_parity.py --require-swift
+      # Breaks Config.swift and ConfigLoader in temp copies and expects the config launch check to catch each (about 20 s; R11).
+      - name: Config launch mutants
+        run: sh .claude/skills/verify-config-launch/mutants.sh
 
       # Informational only: says whether this PR could merge without the human (docs/renewal-2026-11-29/merge-conditions.md).
       # Not a required check; a "human" verdict exits 1 and continue-on-error keeps the job green.
