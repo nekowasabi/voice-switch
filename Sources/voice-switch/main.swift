@@ -175,7 +175,7 @@ if mode == "--enroll-speaker" {
     } catch { log("fatal: \(error)"); exit(1) }
 } else if mode == "--check" {
     Task {
-        do { try await check(args, cfg: ConfigFile(path: configPath).cfg); exit(0) } catch { log("fatal: \(error)"); exit(1) }
+        do { try await check(args, cfg: ConfigFile(path: configPath, strict: true).cfg); exit(0) } catch { log("fatal: \(error)"); exit(1) }
     }
     dispatchMain()
 } else if mode == "--hotkey-test" {
