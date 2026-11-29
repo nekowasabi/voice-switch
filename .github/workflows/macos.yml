@@ -63,6 +63,30 @@ jobs:
       - name: Lint ratchet (Swift, Python, shell)
         run: sh tests/lint/ratchet.sh
 
+      # The merge gate's cases build two dozen scratch git repos (about 20 s), past the 120 s every-change
+      # budget of tests/check.sh, and only CI uses the gate, so they run here instead of in unittest discover.
+      - name: Merge gate cases
+        run: python3 -m unittest tests/merge_gate_cases.py
+
+      # Informational only: says whether this PR could merge without the human (docs/renewal-2026-11-29/merge-conditions.md).
+      # Not a required check; a "human" verdict exits 1 and continue-on-error keeps the job green.
+      # Why: the base branch's judge reads the PR as data, so a PR cannot rewrite the rules that judge it.
+      # It runs after the required steps with its own timeout, so a hang cannot use up their time.
+      - name: Merge gate verdict (informational)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          judge="$RUNNER_TEMP/merge-gate"
+          mkdir -p "$judge"
+          for f in merge_gate.py diff_rules.sh; do
+            if ! git show "origin/$GITHUB_BASE_REF:tests/$f" > "$judge/$f"; then
+              echo "human: the base branch has no tests/$f to judge with"
+              exit 1
+            fi
+          done
+          python3 "$judge/merge_gate.py" "origin/$GITHUB_BASE_REF"
+
       # Why: the baseline must come from the runner's pinned tool versions, not a developer's newer Swift.
       # On failure this regenerates it here for review; commit it only after reading the diff.
       - name: Regenerate the lint baseline for review
