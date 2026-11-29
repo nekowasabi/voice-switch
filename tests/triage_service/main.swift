@@ -186,8 +186,9 @@ func runCases() {
         expect("a restored pending row without needs_local", r, id, stage: .review, sends: 0, reasons: failed)
     }
 
-    // 3. The cache: a cached row is reused only with both gates; one without them is asked again.
-    func cachedRun(_ name: String, answers: [String: Double]) -> (run: Run, id: UUID)? {
+    // 3. The cache: a cached row is reused only with both gates and asked with context, as the app asks; any other
+    // row (no gates, asked without context by the CLI's --no-context, or an old row without the flag) is asked again.
+    func cachedRun(_ name: String, answers: [String: Double], context: Bool? = true) -> (run: Run, id: UUID)? {
         guard let source = run(name + "-source") else { return nil }
         serve(body(nine))
         source.settle(source.say())
@@ -202,7 +203,8 @@ func runCases() {
         }
         let home = freshHome(name)
         let id = UUID()
-        let row: [String: Any] = ["id": id.uuidString.lowercased(), "answers": answers, "question_hash": hash, "journal_hash": "x"]
+        var row: [String: Any] = ["id": id.uuidString.lowercased(), "answers": answers, "question_hash": hash, "journal_hash": "x"]
+        row["context"] = context
         let file = home.appendingPathComponent("Library/Caches/voice-switch/triage/journal/\(day)")
         guard (try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)) != nil,
               let data = try? JSONSerialization.data(withJSONObject: row),
@@ -224,8 +226,15 @@ func runCases() {
         expect("a cached row without the gates", r, id, stage: .review, sends: 0, reasons: failed)
         if hits != 1 { fail("a cached row without the gates: asked Jev \(hits) times, want 1") }
     }
+    for (name, context) in [("cache-no-context", false as Bool?), ("cache-no-flag", nil)] {
+        guard let (r, id) = cachedRun(name, answers: nine, context: context) else { continue }
+        serve(body(nine))
+        r.settle(r.say(id))
+        expect("\(name): a cached row not asked with context", r, id, stage: .done, sends: 1)
+        if hits != 1 { fail("\(name): a cached row not asked with context: asked Jev \(hits) times, want 1") }
+    }
 }
 MainActor.assumeIsolated { runCases() }
 
-if failures == 0 { print("PASS triage service: 7 cases over a stubbed HTTP 200 (classification, restore, cache)") }
+if failures == 0 { print("PASS triage service: 9 cases over a stubbed HTTP 200 (classification, restore, cache)") }
 exit(failures == 0 ? 0 : 1)
