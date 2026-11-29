@@ -41,4 +41,31 @@ internal static class JevReadTests
         byte[] bytes = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("{\"answers\":{"), .. PaneAnswer];
         return ReadPane(bytes, "application/json") is { Pane: "%0" } && ReadPane(bytes, "application/json; charset=utf-8") is { Pane: "%0" };
     }
+
+    // A raw invalid UTF-8 byte (0xFF, written ~ below) that ReadAsStringAsync turns into U+FFFD. Swift's parseJevAnswers
+    // (probed on the real JevAnswer.swift) drops the pane answer for a byte in a key of the top level, of answers or of
+    // the pane answer, or in its type or choice, and still reads it for a byte in a value or an answer it does not read.
+    public static bool RawInvalidUtf8ReadsWhereSwiftDoes()
+    {
+        const string pane = "{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9}";
+        (string Body, bool Reads)[] rows =
+        [
+            ("{\"answers\":{\"pane\":" + pane + "}}", true),
+            ("{\"~\":1,\"answers\":{\"pane\":" + pane + "}}", false),
+            ("{\"answers\":{\"~\":" + pane + ",\"pane\":" + pane + "}}", false),
+            ("{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9,\"~\":1}}}", false),
+            ("{\"answers\":{\"pane\":{\"type\":\"choice~\",\"choice\":\"%0\",\"confidence\":0.9}}}", false),
+            ("{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0~\",\"confidence\":0.9}}}", false),
+            ("{\"meta\":\"~\",\"answers\":{\"pane\":" + pane + "}}", true),
+            ("{\"answers\":{\"pane\":{\"type\":\"choice\",\"choice\":\"%0\",\"confidence\":0.9,\"x\":\"~\"}}}", true),
+            ("{\"meta\":{\"~\":1},\"answers\":{\"pane\":" + pane + "}}", true),
+            ("{\"answers\":{\"other\":{\"type\":\"choice\",\"choice\":\"~\",\"confidence\":0.5},\"pane\":" + pane + "}}", true),
+            ("{\"answers\":{\"other\":{\"~\":1,\"noul\":0.5},\"pane\":" + pane + "}}", true),
+        ];
+        return rows.All(row =>
+        {
+            var bytes = Encoding.UTF8.GetBytes(row.Body).Select(b => b == (byte)'~' ? (byte)0xFF : b).ToArray();
+            return ReadPane(bytes, "application/json") is { Pane: "%0" } == row.Reads;
+        });
+    }
 }

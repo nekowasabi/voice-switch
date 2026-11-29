@@ -200,12 +200,18 @@ public static class PaneRoute
 
     // The first value under name, as Swift's JSONDecoder reads an object it decodes: every key is unescaped (a broken one
     // throws InvalidOperationException), and of duplicate keys the first wins. TryGetProperty scans from the end and stops
-    // at a match, so it would neither check the keys before it nor pick the same duplicate.
+    // at a match, so it would neither check the keys before it nor pick the same duplicate. A key holding U+FFFD is where
+    // ReadAsStringAsync replaced an invalid UTF-8 byte that Swift rejects in such a key, so the object reads as nothing.
     private static JsonElement? First(JsonElement element, string name)
     {
         JsonElement? found = null;
         foreach (var property in element.EnumerateObject())
         {
+            if (property.Name.Contains('\uFFFD'))
+            {
+                return null;
+            }
+
             if (property.Name == name)
             {
                 found ??= property.Value;
