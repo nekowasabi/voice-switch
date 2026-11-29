@@ -1,7 +1,8 @@
 """Jev contract: each client's real encoder and decoder against tests/parity/fixtures/jev_contract.json.
 
-Python drives journal_triage.ask_jev with urlopen replaced. Swift builds tests/jev_contract/main.swift with the real
-PaneRoute.swift (skipped without swiftc). C# reads the same file in dotnet/VoiceSwitch.Windows.Tests.
+Python drives journal_triage.ask_jev with urlopen replaced and checks the triage read of each response. Swift builds
+tests/jev_contract/main.swift with the real JevAnswer.swift, PaneRoute.swift and TriageClassifier.swift and serves each
+response to requestJev as an HTTP 200 (skipped without swiftc). C# reads the same file in dotnet/VoiceSwitch.Windows.Tests.
 """
 import contextlib
 import importlib.util
@@ -24,13 +25,6 @@ spec = importlib.util.spec_from_file_location("journal_triage_contract", ROOT / 
 triage = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = triage  # dataclasses look their module up here
 spec.loader.exec_module(triage)
-
-
-def python_answers(answers):
-    """What ask_jev returns for these typed answers: the Noul probabilities, once every table question has one."""
-    asked = (*triage.QUESTION_IDS, *triage.GATE_IDS)
-    noul = {qid: answer["noul"] for qid, answer in answers.items() if "noul" in answer and qid in asked}
-    return noul if all(qid in noul for qid in triage.QUESTION_IDS) else None
 
 
 class JevContract(unittest.TestCase):
@@ -61,7 +55,7 @@ class JevContract(unittest.TestCase):
     def test_python_response(self):
         for row in FIXTURE["responses"]:
             answers, _ = self.ask(row["body"].encode("utf-8"))
-            self.assertEqual(answers, python_answers(row["answers"]), row["name"])
+            self.assertEqual(answers, row["triage"], row["name"])
 
     def test_swift(self):
         swiftc = shutil.which("swiftc")
@@ -70,7 +64,7 @@ class JevContract(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="jev-contract-") as work:
             binary = Path(work) / "jev-contract"
             subprocess.run(
-                [sys.executable, str(ROOT / "tests/core_sources.py"), "segmenter", str(ROOT / "Sources/voice-switch"),
+                [sys.executable, str(ROOT / "tests/core_sources.py"), "jev-contract", str(ROOT / "Sources/voice-switch"),
                  swiftc, "-module-name", "voice_switch", "-module-cache-path", str(Path(work) / "mc"),
                  "-o", str(binary), str(ROOT / "tests/jev_contract/main.swift")],
                 check=True, cwd=ROOT, timeout=300,

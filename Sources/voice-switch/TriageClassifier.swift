@@ -28,14 +28,6 @@ enum TriageClassifier {
         let criteria: [String: String]
     }
 
-    struct Response: Decodable {
-        struct Answer: Decodable {
-            let noul: Double
-        }
-
-        let answers: [String: Answer]
-    }
-
     static let questionIDs = ["wants_action", "is_filler"] + TriageKind.allCases.map { "kind_\($0.rawValue)" }
     /// Asked with the table's questions but not part of it: they decide what may leave the journal (2026-11-22,
     /// measured on 415 labeled utterances: 13% to 90% right, and no instruction to the AI on screen sent to a bot).
@@ -89,6 +81,13 @@ enum TriageClassifier {
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return [:]
         }
+    }
+
+    /// The table and its gates from Jev's typed reply, or nil unless every asked question came back as a Noul: a gate
+    /// read as missing counts as 0 and would let a request go out on its own.
+    static func probabilities(_ reply: [String: JevAnswer]) -> [String: Double]? {
+        let answers = reply.filter { requestIDs.contains($0.key) }.compactMapValues(\.noul)
+        return answers.count == requestIDs.count && valid(answers) ? answers : nil
     }
 
     static func valid(_ answers: [String: Double]) -> Bool {

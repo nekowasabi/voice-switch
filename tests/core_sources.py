@@ -11,10 +11,11 @@ SOURCE_DIR = ROOT / "Sources/voice-switch"
 
 # These are harness inputs. Package.swift owns membership in VoiceSwitchCore.
 JOURNAL = ("SecretLog", "Config", "Platform", "DictationJournal", "WakeSafety", "Transcript")
-SEGMENTER = (*JOURNAL, "Segmenter", "SuperwhisperModes", "PaneRoute")
-TRIAGE = ("TriageClassifier", "TriageExecution")
+SEGMENTER = (*JOURNAL, "Segmenter", "SuperwhisperModes", "JevAnswer", "PaneRoute")
+TRIAGE = ("TriageClassifier", "TriageExecution", "JevAnswer")
 HARNESSES = {
     "config-launch": JOURNAL,
+    "jev-contract": (*SEGMENTER, "TriageClassifier", "TriageExecution"),
     "journal": JOURNAL,
     "listening-policy": ("ListeningPolicy",),
     "mac-dictation-session": (*SEGMENTER, "MacDictationSession"),

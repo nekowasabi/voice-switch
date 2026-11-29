@@ -5,6 +5,7 @@ Sources/voice-switch/MacApp.swift executeWakeAction
 Sources/voice-switch/MacApp.swift postAction
 Sources/voice-switch/Platform.swift Platform.runCommand
 Sources/voice-switch/Platform.swift Platform.runURLProcess
+Sources/voice-switch/JevAnswer.swift
 Sources/voice-switch/TriageClassifier.swift
 Sources/voice-switch/TriageExecution.swift
 Sources/voice-switch/TriageFiles.swift

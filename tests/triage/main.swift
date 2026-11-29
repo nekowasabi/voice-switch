@@ -1,7 +1,8 @@
 // Swift side of the triage truth table: TriageClassifier.decide must give every case of
 // tests/parity/fixtures/triage_decide.json its "want", reading answers the way TriageService reads Jev's reply
-// and thresholds through TriageClassifier.readThresholds (the same file Python's read_thresholds reads).
-// Usage: run.sh (builds this with Sources/voice-switch/TriageClassifier.swift and TriageExecution.swift)
+// (parseJevAnswers, then TriageClassifier.probabilities) and thresholds through TriageClassifier.readThresholds
+// (the same file Python's read_thresholds reads).
+// Usage: run.sh (builds this with Sources/voice-switch/TriageClassifier.swift, TriageExecution.swift and JevAnswer.swift)
 import Foundation
 
 let args = CommandLine.arguments
@@ -10,13 +11,15 @@ let work = URL(fileURLWithPath: args[3])
 var failures = 0
 func fail(_ s: String) { failures += 1; if failures <= 10 { print("  " + s) } }
 
-// Jev's reply as TriageService decodes it (TriageService.swift: decode Response, keep the 6 questions, take noul).
+// Jev's reply as TriageService reads it (parseJevAnswers, then TriageClassifier.probabilities). A case gives the
+// table only, so its gates come back as Noul 0; how the gates are read is checked under "Gates" below.
 func answers(_ raw: Any?) -> [String: Double]? {
     guard let raw, !(raw is NSNull) else { return nil }  // the request failed
-    let body: Any = (raw as? [String: Any]).map { $0.mapValues { ["noul": $0] } } ?? raw
-    let bytes = try! JSONSerialization.data(withJSONObject: ["answers": body], options: [.fragmentsAllowed])
-    guard let response = try? JSONDecoder().decode(TriageClassifier.Response.self, from: bytes) else { return nil }
-    return response.answers.filter { TriageClassifier.questionIDs.contains($0.key) }.mapValues(\.noul)
+    let reply: Any = (raw as? [String: Any]).map { table in
+        TriageClassifier.gateIDs.reduce(into: table) { $0[$1] = $0[$1] ?? 0 }.mapValues { ["type": "noul", "noul": $0] }
+    } ?? raw
+    guard let bytes = try? JSONSerialization.data(withJSONObject: ["answers": reply], options: [.fragmentsAllowed]) else { return nil }
+    return TriageClassifier.probabilities(parseJevAnswers(bytes))
 }
 
 func bands(_ json: Data) -> [String: TriageClassifier.Band]? {
@@ -138,5 +141,15 @@ for (said, want) in [("調べてください。ストップ。", "調べてく�
     let got = TriageClassifier.withoutStopWords(said, stopWords: stops)
     if got != want { fail("gate: stop word \(said) -> \(got), want \(want)") }
 }
-print(failures == gateFailures ? "PASS gates (session talk, review band, memo, stop word at the end)" : "FAIL gates")
+// A gate that does not come back as a Noul would read as 0 and let a request go out on its own: the whole read fails.
+let table = TriageClassifier.questionIDs.map { "\"\($0)\":{\"type\":\"noul\",\"noul\":0.9}" }.joined(separator: ",")
+for (gates, label) in [(#""needs_local":{"type":"noul","noul":0.1},"keep_note":{"type":"noul","noul":0.2}"#, nil),
+                       (#""needs_local":{"type":"choice","choice":"yes","confidence":0.9},"keep_note":{"type":"noul","noul":0.2}"#, "a gate as a choice"),
+                       (#""needs_local":{"type":"noul","noul":"0.1"},"keep_note":{"type":"noul","noul":0.2}"#, "an unreadable gate"),
+                       (#""keep_note":{"type":"noul","noul":0.2}"#, "a missing gate")] as [(String, String?)] {
+    let read = TriageClassifier.probabilities(parseJevAnswers(Data("{\"answers\":{\(table),\(gates)}}".utf8)))
+    if let label, let read { fail("gate: \(label) still reads as \(read)") }
+    if label == nil, read?["needs_local"] != 0.1 || read?["keep_note"] != 0.2 { fail("gate: both gates as Noul do not read: \(String(describing: read))") }
+}
+print(failures == gateFailures ? "PASS gates (session talk, review band, memo, stop word at the end, gates read as Noul)" : "FAIL gates")
 exit(failures == 0 ? 0 : 1)
