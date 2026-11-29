@@ -19,15 +19,19 @@ judge() { # $1 = label, $2 = diff range for git diff, stdin = git diff --name-st
   touched=$(printf '%s\n' "$changed" | awk '$1 ~ /^(M|D|R)/ {print $2}' | grep -E "$check_re" || true)
   for f in $touched; do
     # Why: a fixed diagnostic must leave the lint baseline in the same change; removing lines only tightens the check.
-    case "$f" in tests/lint/*-baseline.txt)
-      if [ -z "$(git diff "$2" -- "$f" | grep -E '^\+[^+]' || true)" ]; then continue; fi ;;
+    case "${f}" in
+      tests/lint/*-baseline.txt)
+        added_lines=$(git diff "${2}" -- "${f}" | grep -E '^\+[^+]' || true)
+        if [ -z "${added_lines}" ]; then continue; fi ;;
+      *) ;;
     esac
     echo "FAIL $1 $f: existing check file changed together with production code; land the check change in its own commit"
     fail=1
   done
 }
 for c in $(git rev-list --no-merges "$base"..HEAD); do
-  judge "$(git rev-parse --short "$c")" "$c^..$c" <<EOF
+  short=$(git rev-parse --short "${c}")
+  judge "${short}" "${c}^..${c}" <<EOF
 $(git diff --name-status "$c^" "$c")
 EOF
 done
