@@ -87,7 +87,13 @@ enum TriageClassifier {
     /// read as missing counts as 0 and would let a request go out on its own.
     static func probabilities(_ reply: [String: JevAnswer]) -> [String: Double]? {
         let answers = reply.filter { requestIDs.contains($0.key) }.compactMapValues(\.noul)
-        return answers.count == requestIDs.count && valid(answers) ? answers : nil
+        return complete(answers) ? answers : nil
+    }
+
+    /// The table in range and both gates present: what a stored or cached read needs before it may send on its own.
+    static func complete(_ answers: [String: Double]?) -> Bool {
+        guard let answers else { return false }
+        return valid(answers) && gateIDs.allSatisfy { answers[$0] != nil }
     }
 
     static func valid(_ answers: [String: Double]) -> Bool {
