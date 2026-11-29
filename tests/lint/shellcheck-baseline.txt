@@ -1947,10 +1947,6 @@ tests/budget.sh:SC2250:Prefer putting braces around variable references even whe
 tests/budget.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ "$sync" -gt 16 ]; then
 tests/budget.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:n=$(wc -l < "$f" | tr -d " "); max=$(limit "$f")
 tests/budget.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:n=$(wc -l < "$f" | tr -d " "); max=$(limit "$f")
-tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
-tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
-tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
-tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:d=$(( $(date +%s) - t )); if [ "$d" -gt "$slowest" ]; then slowest=$d; slow=$name; fi
 tests/check.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "FAIL quick checks took ${total} s, over ${CHECK_BUDGET_SECONDS:-120} s. Slowest: $slow (${slowest} s). Move it to the pre-PR list in .claude/skills/verify-triage-execution/SKILL.md instead of adding time here." >&2
 tests/macos/ListeningPolicy/run.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$work/listening-policy"
 tests/macos/ListeningPolicy/run.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:-module-name voice_switch -package-name voice-switch tests/macos/ListeningPolicy/main.swift -o "$work/listening-policy"
