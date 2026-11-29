@@ -1969,7 +1969,6 @@ tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even
 tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:for c in $(git rev-list --no-merges "$base"..HEAD); do
 tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:for f in $touched; do
 tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -n "$added" ]; then
-tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:judge "$(git rev-parse --short "$c")" <<EOF
 tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:printf '%s\n' "$added" | sed 's/^/FAIL added suppression: /'
 tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:prod=$(printf '%s\n' "$changed" | awk '{print $2}' | grep -E "$prod_re" || true)
 tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:prod=$(printf '%s\n' "$changed" | awk '{print $2}' | grep -E "$prod_re" || true)
@@ -1978,7 +1977,6 @@ tests/diff_rules.sh:SC2250:Prefer putting braces around variable references even
 tests/diff_rules.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:$(git diff --name-status "$c^" "$c")
 tests/diff_rules.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:$(git diff --name-status HEAD)
 tests/diff_rules.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:[ "$fail" -eq 0 ] && echo "PASS diff rules (base $(git rev-parse --short "$base"))"
-tests/diff_rules.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:judge "$(git rev-parse --short "$c")" <<EOF
 tests/macos/ListeningPolicy/run.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$work/listening-policy"
 tests/macos/ListeningPolicy/run.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:-module-name voice_switch -package-name voice-switch tests/macos/ListeningPolicy/main.swift -o "$work/listening-policy"
 tests/macos/MacDictationSession/run.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:-module-name voice_switch -package-name voice-switch tests/macos/MacDictationSession/main.swift -o "$work/session"
