@@ -55,7 +55,17 @@ func body(_ answers: [String: Double], extra: [String: Any] = [:]) -> Data {
     return (try? JSONSerialization.data(withJSONObject: ["answers": typed, "model": "jev-latest"])) ?? Data()
 }
 
-final class Sends { var count = 0 }
+final class Sends {
+    var count = 0
+    var commands: [String] = []  // where each send went, by its route's command
+}
+
+/// Candidates told apart by command and name, as a config lists them.
+let stubs = ["A": "/usr/bin/true", "B": "/usr/bin/env true", "C": "/bin/echo"]
+func candidates(_ names: [String]) -> String {
+    "[" + names.map { "{\"command\": \"\(stubs[$0] ?? "")\", \"heavy\": false, \"name\": \"\($0)\"}" }
+        .joined(separator: ", ") + "]"
+}
 
 @MainActor
 final class Run {
@@ -63,15 +73,17 @@ final class Run {
     let sends = Sends()
     let service: TriageService
 
-    init?(home: URL, grace: Double) {
-        let json = "{\"enabled\": true, \"graceSeconds\": \(grace), \"routes\": {\"computer_change\": "
-            + "{\"command\": \"/usr/bin/true\", \"heavy\": false, \"name\": \"stub\"}}}"
+    init?(home: URL, grace: Double, kind: String = "computer_change", command: String = "/usr/bin/true",
+          routes: String? = nil) {
+        let route = routes ?? "{\"command\": \"\(command)\", \"heavy\": false, \"name\": \"stub\"}"
+        let json = "{\"enabled\": true, \"graceSeconds\": \(grace), \"routes\": {\"\(kind)\": \(route)}}"
         guard let settings = try? JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8)) else { return nil }
         self.home = home
         let sends = sends
         service = TriageService(settings: settings, journalDir: home.appendingPathComponent("journal").path, home: home,
-                                questionsURL: { questions }, runAction: { _, _, _, _ in
+                                questionsURL: { questions }, runAction: { action, _, _, _ in
                                     sends.count += 1
+                                    if case .command(let command) = action.delivery { sends.commands.append(command) }
                                     return true
                                 })
         service.start()
@@ -120,8 +132,9 @@ URLProtocol.registerClass(StubJev.self)
 setenv("TYPESAFE_API_KEY", "k-triage-service", 1)  // requestJev is off without a key; the stub answers before any network
 var runs: [Run] = []  // a service whose row is still pending keeps its timer; holding it keeps the cases apart
 @MainActor
-func run(_ name: String, home: URL? = nil, grace: Double = 0) -> Run? {
-    guard let made = Run(home: home ?? freshHome(name), grace: grace) else {
+func run(_ name: String, home: URL? = nil, grace: Double = 0, kind: String = "computer_change",
+         command: String = "/usr/bin/true", routes: String? = nil) -> Run? {
+    guard let made = Run(home: home ?? freshHome(name), grace: grace, kind: kind, command: command, routes: routes) else {
         fail("\(name): the triage settings did not load")
         return nil
     }
@@ -154,11 +167,13 @@ func runCases() {
     }
 
     // 2. Restore: a row left pending with its grace over sends on start, unless its stored answers miss a gate.
-    func pendingRow(_ name: String, strip: Bool) -> (home: URL, id: UUID)? {
-        guard let first = run(name, grace: 3600) else { return nil }
-        serve(body(nine))
+    func pendingRow(_ name: String, strip: Bool, unmark: Bool = false, answers said: [String: Double] = nine,
+                    kind: String = "computer_change", routes: String? = nil, switchTo: Int? = nil) -> (home: URL, id: UUID)? {
+        guard let first = run(name, grace: 3600, kind: kind, routes: routes) else { return nil }
+        serve(body(said))
         let id = first.say()
         first.settle(id, waiting: [.said])  // its 3600 s grace keeps it pending
+        if let switchTo { first.service.switchDestination(id.uuidString.lowercased(), to: switchTo) }
         let file = first.home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
         guard first.stage(id) == .pending, let text = try? String(contentsOf: file, encoding: .utf8),
               let line = text.split(separator: "\n").last,
@@ -168,6 +183,7 @@ func runCases() {
             return nil
         }
         if strip { answers["needs_local"] = nil }  // what the #109 build stored for a gate it read as missing
+        if unmark { row["context"] = nil }  // what a build before the context marker stored
         row["answers"] = answers
         row["deadline"] = (Date().timeIntervalSince1970 - 1) * 1000  // the grace ran out while the app was closed
         guard let edited = try? JSONSerialization.data(withJSONObject: row),
@@ -185,9 +201,75 @@ func runCases() {
         r.settle(id)
         expect("a restored pending row without needs_local", r, id, stage: .review, sends: 0, reasons: failed)
     }
+    // A build before the context marker could have taken its answers from a cache row the CLI asked without context:
+    // such a pending row waits for the user instead of going out on restore.
+    if let (home, id) = pendingRow("restore-unmarked", strip: false, unmark: true), let r = run("restore-unmarked", home: home) {
+        r.settle(id)
+        expect("a restored pending row without the context marker", r, id, stage: .review, sends: 0)
+        if r.reasons(id)?.contains("更新前の判定") != true {
+            fail("a restored pending row without the context marker: reasons \(r.reasons(id) ?? []), want 更新前の判定 shown")
+        }
+    }
+    // The panel shows a review row's own reasons and the buttons sendChoices gives. A restored row that was going to
+    // 自分の作業 on its own, a kind the buttons otherwise leave to the classifier, still offers that destination, and its
+    // press sends once. The context restore and #113's restore take the same path.
+    let ownTask = nine.merging(["kind_self_task": 0.95, "kind_computer_change": 0.02]) { _, given in given }
+    for (name, strip, unmark, reason) in [("restore-self-task-unmarked", false, true, "更新前の判定"),
+                                          ("restore-self-task-gateless", true, false, "振り分けに失敗")] {
+        guard let (home, id) = pendingRow(name, strip: strip, unmark: unmark, answers: ownTask, kind: "self_task"),
+              let r = run(name, home: home, kind: "self_task") else { continue }
+        r.settle(id)
+        expect(name, r, id, stage: .review, sends: 0)
+        if r.reasons(id)?.contains(reason) != true { fail("\(name): reasons \(r.reasons(id) ?? []), want \(reason) shown") }
+        guard let proposal = r.service.review.first(where: { $0.id == id.uuidString.lowercased() }),
+              let choice = r.service.sendChoices(for: proposal).first(where: { $0.kind == .selfTask }) else {
+            fail("\(name): the row offers no 自分の作業 button, only \(r.service.review.first.map(r.service.sendChoices) ?? [])")
+            continue
+        }
+        r.service.send(proposal.id, as: choice.kind, routeIndex: choice.route)
+        r.settle(id)
+        expect("\(name): sent from its 自分の作業 button", r, id, stage: .done, sends: 1)
+    }
+    // The restored row's 自分の作業 button and send() find its destination by the route's id and name, not by its place
+    // in the list: after a reorder it still goes there; removed or replaced, no button, and send() sends nowhere.
+    // press: the button, else send() with no candidate given.
+    let cases: [(String, [String], Int?, [String], String?, Bool)] = [
+        ("restore-self-task-reordered", ["A", "B"], 1, ["B", "A"], "B", true),
+        ("restore-self-task-reordered-send", ["A", "B"], 1, ["B", "A"], "B", false),
+        ("restore-self-task-removed", ["B", "A"], nil, ["A"], nil, false),
+        ("restore-self-task-replaced", ["A", "B"], 1, ["A", "C"], nil, false),
+    ]
+    for (name, before, switchTo, after, want, press) in cases {
+        guard let (home, id) = pendingRow(name, strip: false, answers: ownTask, kind: "self_task",
+                                          routes: candidates(before), switchTo: switchTo),
+              let r = run(name, home: home, kind: "self_task", routes: candidates(after)) else { continue }
+        r.settle(id)
+        expect(name, r, id, stage: .review, sends: 0)
+        let rowID = id.uuidString.lowercased()
+        guard let proposal = r.service.review.first(where: { $0.id == rowID }) else {
+            fail("\(name): the row is not in 確認が要るもの")
+            continue
+        }
+        let choice = r.service.sendChoices(for: proposal).first { $0.kind == .selfTask }
+        if choice?.name != want { fail("\(name): 自分の作業 button \(choice?.name ?? "none"), want \(want ?? "none")") }
+        if press, let choice { r.service.send(rowID, as: choice.kind, routeIndex: choice.route) } else { r.service.send(rowID) }
+        r.settle(id)
+        let sent = want.flatMap { stubs[$0] }.map { [$0] } ?? []
+        if r.sends.commands != sent { fail("\(name): sent to \(r.sends.commands), want \(sent)") }
+    }
+    // A pending row whose route changed while the app was closed waits for the user and says why.
+    if let (home, id) = pendingRow("restore-route-changed", strip: false),
+       let r = run("restore-route-changed", home: home, command: "/usr/bin/env true") {
+        r.settle(id)
+        expect("a restored pending row whose route changed", r, id, stage: .review, sends: 0)
+        if r.reasons(id)?.contains("送り先の設定が変わりました") != true {
+            fail("a restored pending row whose route changed: reasons \(r.reasons(id) ?? []), want 送り先の設定が変わりました shown")
+        }
+    }
 
-    // 3. The cache: a cached row is reused only with both gates; one without them is asked again.
-    func cachedRun(_ name: String, answers: [String: Double]) -> (run: Run, id: UUID)? {
+    // 3. The cache: a cached row is reused only with both gates and asked with context, as the app asks; any other
+    // row (no gates, asked without context by the CLI's --no-context, or an old row without the flag) is asked again.
+    func cachedRun(_ name: String, answers: [String: Double], context: Bool? = true) -> (run: Run, id: UUID)? {
         guard let source = run(name + "-source") else { return nil }
         serve(body(nine))
         source.settle(source.say())
@@ -202,7 +284,8 @@ func runCases() {
         }
         let home = freshHome(name)
         let id = UUID()
-        let row: [String: Any] = ["id": id.uuidString.lowercased(), "answers": answers, "question_hash": hash, "journal_hash": "x"]
+        var row: [String: Any] = ["id": id.uuidString.lowercased(), "answers": answers, "question_hash": hash, "journal_hash": "x"]
+        row["context"] = context
         let file = home.appendingPathComponent("Library/Caches/voice-switch/triage/journal/\(day)")
         guard (try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)) != nil,
               let data = try? JSONSerialization.data(withJSONObject: row),
@@ -224,8 +307,38 @@ func runCases() {
         expect("a cached row without the gates", r, id, stage: .review, sends: 0, reasons: failed)
         if hits != 1 { fail("a cached row without the gates: asked Jev \(hits) times, want 1") }
     }
+    for (name, context) in [("cache-no-context", false as Bool?), ("cache-no-flag", nil)] {
+        guard let (r, id) = cachedRun(name, answers: nine, context: context) else { continue }
+        // The cached answers would send; this re-asked one holds the row, so the outcome shows which answer was used.
+        serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))
+        r.settle(r.say(id))
+        expect("\(name): a cached row not asked with context", r, id, stage: .review, sends: 0)
+        if hits != 1 { fail("\(name): a cached row not asked with context: asked Jev \(hits) times, want 1") }
+    }
+
+    // 4. Only rows the app wrote itself: a first service asks Jev once and caches the answer; a second service on the
+    // same HOME, with no proposal for the utterance (proposals.jsonl removed), must reuse that row without asking.
+    // tests/test_triage_service.py then has the CLI read the same row from the HOME this prints.
+    if let first = run("cache-shared") {
+        serve(body(nine))
+        let id = first.say()
+        first.settle(id)
+        expect("cache-shared: the first read", first, id, stage: .done, sends: 1)
+        if hits != 1 { fail("cache-shared: the first read asked Jev \(hits) times, want 1") }
+        let file = first.home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
+        if (try? FileManager.default.removeItem(at: file)) == nil { fail("cache-shared: could not remove proposals.jsonl") }
+        DictationHistory.shared.clear()  // the history refuses an id it already holds
+        if let second = run("cache-shared-again", home: first.home) {
+            // A miss would read this body, whose gate is a choice, and hold the row in review.
+            serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))
+            second.settle(second.say(id))
+            expect("cache-shared: the app's own row read again", second, id, stage: .done, sends: 1)
+            if hits != 0 { fail("cache-shared: the app's own row read again asked Jev \(hits) times, want 0") }
+            print("cache-shared home \(first.home.path)")
+        }
+    }
 }
 MainActor.assumeIsolated { runCases() }
 
-if failures == 0 { print("PASS triage service: 7 cases over a stubbed HTTP 200 (classification, restore, cache)") }
+if failures == 0 { print("PASS triage service: 18 cases over a stubbed HTTP 200 (classification, restore, cache)") }
 exit(failures == 0 ? 0 : 1)
