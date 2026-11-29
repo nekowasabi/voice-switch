@@ -38,6 +38,7 @@ QUESTIONS_PATH = (
 )
 
 JsonObject = dict[str, object]
+Record = tuple[str, JsonObject, bytes]  # a line's id, object and bytes as written
 Answers = dict[str, float]  # Noul probability by question id
 Band = dict[str, float]  # {"no": edge, "yes": edge}
 Thresholds = dict[str, Band]
@@ -385,19 +386,19 @@ def json_float(literal: str) -> float:
     return value
 
 
-def nested_too_deep(value: object) -> bool:
-    """Tell whether a parsed body nests deeper than JSONDecoder reads."""
-    pending: list[tuple[object, int]] = [(value, 1)]
-    while pending:
-        item, depth = pending.pop()
-        fields = json_object(item)
-        children = list(fields.values()) if fields is not None else json_list(item)
-        if children is None:
-            continue
+def nested_too_deep(body: str) -> bool:
+    """Tell whether a JSON text nests deeper than JSONDecoder reads."""
+    # Why: counted on the text, so a value a repeated key drops counts too.
+    depth = 0
+    for bracket in BRACKET.findall(JSON_STRING.sub("", body)):
+        depth += 1 if bracket in "[{" else -1
         if depth > MAX_NESTING:
             return True
-        pending.extend((child, depth + 1) for child in children)
     return False
+
+
+JSON_STRING = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
+BRACKET = re.compile(r"[\[\]{}]")
 
 
 def non_json_constant(name: str) -> NoReturn:
@@ -476,7 +477,7 @@ def cache_lines(
 ) -> dict[str, JsonObject]:
     """Read a cache file by id: the last line list reuses, else the last line."""
     lines: dict[str, JsonObject] = {}
-    for entry_id, line in records(path, strict=True):
+    for entry_id, line, _ in records(path, strict=True):
         # Why: the app reuses the last line it can, so a later line it cannot
         # use must not hide an earlier one it can.
         if (reused(lines.get(entry_id), digest, include_context=include_context) is None
@@ -506,14 +507,16 @@ def ask_jev(
             ),
             timeout=10,
         ) as response:
-            reply = json.loads(
-                response.read(), parse_constant=non_json_constant,
+            raw = response.read()
+            body = raw.decode(json.detect_encoding(raw), "surrogatepass")
+            reply = None if nested_too_deep(body) else json.loads(
+                body, parse_constant=non_json_constant,
                 parse_float=json_float, object_pairs_hook=first_key,
             )
         # Why: JSONDecoder reads every key of the reply, so a lone surrogate in
         # one fails it, as does nesting past its limit.
-        readable = not nested_too_deep(reply) and all(map(text, reply))
-        answers = triage_answers(jev_nouls(reply["answers"])) if readable else None
+        answers = (triage_answers(jev_nouls(reply["answers"]))
+                   if reply is not None and all(map(text, reply)) else None)
         if answers is not None:
             return answers
     except (
@@ -553,8 +556,8 @@ def cache_path(device: str, day: date) -> Path:
     return cache_directory() / device / f"{day}.jsonl"
 
 
-def records(path: Path, *, strict: bool = False) -> Iterator[tuple[str, JsonObject]]:
-    """Yield (id, object) for each JSON object line of a file that has an id.
+def records(path: Path, *, strict: bool = False) -> Iterator[Record]:
+    """Yield (id, object, bytes) for each JSON object line of a file that has an id.
 
     strict reads a cache line as the app's JSONDecoder does (see ask_jev).
     """
@@ -565,34 +568,42 @@ def records(path: Path, *, strict: bool = False) -> Iterator[tuple[str, JsonObje
     with stream:
         for line in stream:
             try:
-                parsed = json.loads(
-                    line, parse_constant=non_json_constant,
-                    parse_float=json_float, object_pairs_hook=first_key,
-                ) if strict else json.loads(line)
+                body = line.decode(json.detect_encoding(line), "surrogatepass")
+                if not strict:
+                    parsed = json.loads(body)
+                elif nested_too_deep(body):
+                    continue
+                else:
+                    parsed = json.loads(
+                        body, parse_constant=non_json_constant,
+                        parse_float=json_float, object_pairs_hook=first_key,
+                    )
             except (ValueError, RecursionError):
                 continue
-            row = None if strict and nested_too_deep(parsed) else json_object(parsed)
+            row = json_object(parsed)
             entry_id = row.get("id") if row is not None else None
             if row is not None and isinstance(entry_id, str) and entry_id:
-                yield entry_id, row
+                yield entry_id, row, line
 
 
-def write_atomic(path: Path, content: str) -> None:
+def write_atomic(path: Path, content: str | bytes) -> None:
     """Replace a file's content in one rename."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         pending = Path(tmp.name)
         try:
-            tmp.write(content.encode("utf-8"))
+            tmp.write(content.encode("utf-8") if isinstance(content, str) else content)
             tmp.close()
             pending.replace(path)
         finally:
             pending.unlink(missing_ok=True)
 
 
-def write_cache(path: Path, entries: Mapping[str, JsonObject]) -> None:
-    """Write the cache lines of a device's day."""
-    write_atomic(path, "".join(json.dumps(row) + "\n" for row in entries.values()))
+def write_cache(path: Path, lines: Iterable[Record]) -> None:
+    """Write the cache lines of a device's day, each as its bytes."""
+    write_atomic(path, b"".join(
+        line if line.endswith(b"\n") else line + b"\n" for _, _, line in lines
+    ))
 
 
 def sources_by_device(journal: Path, device: str) -> dict[str, list[Path]]:
@@ -630,11 +641,14 @@ def context_history(
 
 
 def prune_cache(
-    stored: Mapping[str, JsonObject], ids: Container[str | None], journal_hash: str,
-) -> dict[str, JsonObject]:
-    """Drop this journal's cache lines whose utterance is gone."""
-    return {entry_id: row for entry_id, row in stored.items()
-            if entry_id in ids or row.get("journal_hash") != journal_hash}
+    stored: Iterable[Record], ids: Container[str | None], journal_hash: str,
+) -> list[Record]:
+    """Drop this journal's cache lines whose utterance is gone; keep the rest as is."""
+    # Why: the app reads these files too; a line rewritten from its read values
+    # (1e-400 read as NaN) or one of several lines of an id dropped could be the
+    # line it reuses.
+    return [(entry_id, row, line) for entry_id, row, line in stored
+            if entry_id in ids or row.get("journal_hash") != journal_hash]
 
 
 def prune_other_days(
@@ -649,8 +663,8 @@ def prune_other_days(
         paths = sources.get(path.parent.name, [])
         if paths and cached_day == day:
             continue
-        stored = dict(records(path))
-        if not any(row.get("journal_hash") == journal_hash for row in stored.values()):
+        stored = list(records(path))
+        if not any(row.get("journal_hash") == journal_hash for _, row, _ in stored):
             continue
         ids = {
             entry.id for source in paths
@@ -688,15 +702,14 @@ def classify_day(
         )
         path = cache_path(device, day)
         stored = cache_lines(path, digest, include_context=include_context)
-        ids = {entry.id for entry in entries}
-        kept = prune_cache(stored, ids, journal_hash)
+        asked: dict[str, JsonObject] = {}
         for entry in entries:
             answers = None
             if not key:
                 destinations = local_category(entry.text)
             else:
                 answers = reused(
-                    kept.get(entry.id) if entry.id else None, digest,
+                    stored.get(entry.id) if entry.id else None, digest,
                     include_context=include_context,
                 )
                 if answers is None:
@@ -709,13 +722,19 @@ def classify_day(
                     )
                     answers = ask_jev(key, state, questions)
                     if answers is not None and entry.id is not None:
-                        kept[entry.id] = {
+                        asked[entry.id] = {
                             "id": entry.id, "answers": answers, "question_hash": digest,
                             "context": include_context, "journal_hash": journal_hash,
                         }
                 destinations = decide(answers, thresholds)
             output.append((entry, device, destinations, answers))
-        if kept != stored:
+        written = list(records(path))
+        kept = [line for line in prune_cache(written, {entry.id for entry in entries},
+                                             journal_hash)
+                if line[0] not in asked]
+        kept += [(entry_id, row, (json.dumps(row) + "\n").encode("utf-8"))
+                 for entry_id, row in asked.items()]
+        if kept != written:
             write_cache(path, kept)
     prune_other_days(sources, journal_hash, day)
     output.sort(key=lambda item: item[0].instant)
@@ -983,12 +1002,11 @@ def add_label(
     digest = question_hash(load_questions()) if use_jev else None
     answers: Answers | None = None
     if digest is not None:
-        # Why: list reads the cache by the app's rule; a line it would ask
-        # again about must not become a label's observation.
-        cache_file = cache_path(device, entry.timestamp.date())
-        for row_id, line in records(cache_file, strict=True):
-            reused = cached_answers(line, digest) if row_id == entry_id else None
-            answers = reused or answers
+        # Why: label observes what list shows; label has no --no-context, so
+        # that is list's default, the answers asked with context.
+        lines = cache_lines(cache_path(device, entry.timestamp.date()), digest,
+                            include_context=True)
+        answers = reused(lines.get(entry_id), digest, include_context=True)
     row: LabelRecord = {
         "id": entry_id, "target": destinations,
         "observed": (
@@ -1028,7 +1046,7 @@ def read_labels(directory: Path) -> list[Label]:
     """Return the latest label of each utterance."""
     latest: dict[str, tuple[str, Label]] = {}
     for path in sorted(directory.glob("*.jsonl")):
-        for entry_id, row in records(path):
+        for entry_id, row, _ in records(path):
             target, timestamp = row.get("target"), row.get("timestamp")
             if not valid_destinations(target) or not isinstance(timestamp, str):
                 continue
