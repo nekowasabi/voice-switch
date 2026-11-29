@@ -179,6 +179,8 @@ internal static class HandoffRootTests
         try
         {
             var stale = DateTime.UtcNow.AddMinutes(-11);
+            // Every WAV carries a name the handoff writes, so only the guard under test can keep it.
+            var old = () => $"{Guid.NewGuid():N}.wav";
             string Wav(string dir, string name, DateTime? stamp = null)
             {
                 Directory.CreateDirectory(dir);
@@ -193,7 +195,9 @@ internal static class HandoffRootTests
 
             var active = Path.Combine(temp.FullName, "active");
             var shared = Path.Combine(temp.FullName, "shared", "S-1-5-21-1");
-            var sharedOld = Wav(shared, "old.wav", stale);
+            // Created the way the root decision creates it, so on Windows it carries the private ACL.
+            _ = RegisteredSuperwhisperHandoff.DecideRoot(Path.Combine(temp.FullName, "Jöhn Smith", "handoff"), _ => null, shared);
+            var sharedOld = Wav(shared, old(), stale);
             var sharedFresh = Wav(shared, "fresh.wav");
             var journal = Path.Combine(shared, "mode-restore.json");
             File.WriteAllText(journal, JsonSerializer.Serialize(new ModeRestore("before", "temporary")));
@@ -204,9 +208,9 @@ internal static class HandoffRootTests
 
             // A foreign directory beside the WAVs stops that root's sweep and only that root's.
             var blocked = Path.Combine(temp.FullName, "blocked");
-            var blockedOld = Wav(blocked, "old.wav", stale);
+            var blockedOld = Wav(blocked, old(), stale);
             Directory.CreateDirectory(Path.Combine(blocked, "foreign"));
-            var activeOld = Wav(active, "old.wav", stale);
+            var activeOld = Wav(active, old(), stale);
             Start(active, blocked);
             if (!File.Exists(blockedOld) || File.Exists(activeOld))
                 return TestOutcome.Fail($"blocked shared root: shared old kept={File.Exists(blockedOld)} active old kept={File.Exists(activeOld)}");
@@ -219,13 +223,13 @@ internal static class HandoffRootTests
             if (OperatingSystem.IsWindows()) return TestOutcome.Pass();
             // Links are portable only off Windows: a linked shared root, or a linked WAV in it, deletes nothing.
             var outside = Path.Combine(temp.FullName, "outside");
-            var outsideOld = Wav(outside, "old.wav", stale);
+            var outsideOld = Wav(outside, old(), stale);
             var linkedRoot = Path.Combine(temp.FullName, "linked-root");
             Directory.CreateSymbolicLink(linkedRoot, outside);
             Start(active, linkedRoot);
             var withLink = Path.Combine(temp.FullName, "with-link");
-            var besideLinkOld = Wav(withLink, "old.wav", stale);
-            File.CreateSymbolicLink(Path.Combine(withLink, "stale.wav"), outsideOld);
+            var besideLinkOld = Wav(withLink, old(), stale);
+            File.CreateSymbolicLink(Path.Combine(withLink, old()), outsideOld);
             Start(active, withLink);
             return File.Exists(outsideOld) && File.Exists(besideLinkOld)
                 ? TestOutcome.Pass()

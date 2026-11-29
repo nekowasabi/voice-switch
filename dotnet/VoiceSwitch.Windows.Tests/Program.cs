@@ -4660,7 +4660,8 @@ static bool DictationHandoffSweepsOldFiles()
     using var temp = RuntimeTemp();
     var root = Path.Combine(temp.Dir, "handoff");
     Directory.CreateDirectory(root);
-    var old = Path.Combine(root, "old.wav");
+    // The sweep deletes only names the handoff writes (<session GUID in N format>.wav).
+    var old = Path.Combine(root, $"{Guid.NewGuid():N}.wav");
     var fresh = Path.Combine(root, "fresh.wav");
     File.WriteAllBytes(old, [1]);
     File.WriteAllBytes(fresh, [2]);
@@ -4674,7 +4675,7 @@ static bool DictationHandoffSweepKeepsModeRestore()
     using var temp = RuntimeTemp();
     var root = Path.Combine(temp.Dir, "handoff");
     Directory.CreateDirectory(root);
-    var old = Path.Combine(root, "old.wav");
+    var old = Path.Combine(root, $"{Guid.NewGuid():N}.wav");
     var journal = Path.Combine(root, "mode-restore.json");
     File.WriteAllBytes(old, [1]);
     File.WriteAllText(journal, """{"Previous":"a","Temporary":"b"}""");
@@ -5733,7 +5734,7 @@ static TestOutcome HandoffOwnedLinksRejectSafely()
     Directory.CreateDirectory(outside);
     var rootLink = Path.Combine(temp.Dir, "root-link");
     Directory.CreateSymbolicLink(rootLink, outside);
-    var outsideOld = Path.Combine(outside, "old.wav");
+    var outsideOld = Path.Combine(outside, $"{Guid.NewGuid():N}.wav");
     File.WriteAllBytes(outsideOld, [1]);
     File.SetLastWriteTimeUtc(outsideOld, DateTime.UtcNow.AddHours(-1));
     var rejected = SubmitHandoff(FakeSuperwhisper(rootLink, recordings, _ => { launches++; return Process.GetCurrentProcess(); }), audio);
