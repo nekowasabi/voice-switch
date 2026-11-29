@@ -103,11 +103,11 @@ def load_questions() -> Questions:
     for qid in (*QUESTION_IDS, *GATE_IDS):
         question = json_object((stored or {}).get(qid)) or {}
         kind, instructions = question.get("type"), question.get("instructions")
-        criteria = json_object(question.get("criteria")) or {}
-        strings = {key: value for key, value in criteria.items()
+        criteria = json_object(question.get("criteria"))
+        strings = {key: value for key, value in (criteria or {}).items()
                    if isinstance(value, str)}
         if not (isinstance(kind, str) and isinstance(instructions, str)
-                and "criteria" in question and len(strings) == len(criteria)):
+                and criteria is not None and len(strings) == len(criteria)):
             message = f"invalid question {qid} in {QUESTIONS_PATH}"
             raise ValueError(message)
         questions[qid] = {
