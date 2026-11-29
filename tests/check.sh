@@ -20,6 +20,8 @@ step "verification coverage" sh tests/coverage_gate.sh
 step "swift core boundary" python3 tests/core_sources.py check
 step "journal boundary entries" python3 tests/boundary_entries.py
 step "boundary list matches the code" python3 tests/boundary_list.py
+# Why: nothing ran this proof, so it went stale for seven weeks (a18e184 dropped the paste it required).
+step "pane route proof (source anchors, fixtures)" python3 scripts/pane_route_proof.py
 step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
 step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.sh
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time:

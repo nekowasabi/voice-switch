@@ -16,7 +16,9 @@ no network and score the answers kept with the labels; C10 label writes one line
 
 JOURNAL_TRIAGE points the test at another copy of the script (run.sh mutants uses it).
 """
+import ast
 import contextlib
+import hashlib
 import importlib.util
 import io
 import itertools
@@ -471,6 +473,101 @@ class Cache(unittest.TestCase):
                         rest.setdefault(cached[line.pop("id")], set()).add(json.dumps(line, sort_keys=True))
                     self.assertTrue(all(len(v) == 1 for v in rest.values()) and len(set().union(*rest.values()) if rest else ()) == len(rest),
                                     "C4 cache line does not tell the wording apart " + where)
+
+
+class CacheContext(unittest.TestCase):
+    """A cache line is reused only for its own context and wording, and a re-asked id keeps the lines asked the other
+    way: the app writes context:true lines into the same file a --no-context run rewrites."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.world = World(tmp.name)
+        self.world.write([row("IDS-0", T0, "発話 QZX")])
+        self.digest = triage.question_hash(triage.load_questions())
+        self.journal_hash = hashlib.sha256(os.fsencode(self.world.root.resolve())).hexdigest()
+
+    def seed(self, context, **fields):
+        """Write one cache line as the app does (TriageFiles.cache) and return its text."""
+        line = json.dumps({"id": "IDS-0", "answers": answers(), "question_hash": self.digest, "context": context,
+                           "journal_hash": self.journal_hash} | fields)
+        path = self.world.cache / "private" / f"{DAY}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(line + "\n", encoding="utf-8")
+        return line
+
+    def asked(self, *args, questions=None):
+        with mock.patch.object(triage, "QUESTIONS_PATH", questions or triage.QUESTIONS_PATH):
+            _, net = listed(self.world, *args, reply=answers())
+        return len(net.requests)
+
+    def test_a_run_the_other_way_keeps_the_seeded_line(self):
+        for context, other in ((True, ["--no-context"]), (False, [])):
+            where = f"seeded context={context}"
+            seeded = self.seed(context)
+            self.assertEqual(self.asked(*other), 1, "C4 asked the other way " + where)
+            self.assertIn(seeded, self.world.cached(), "C5 a run the other way deleted the line " + where)
+            for args in ([], ["--no-context"]):
+                self.assertEqual(self.asked(*args), 0, f"C4 asked again {args} " + where)
+
+    def test_a_reasked_line_of_the_same_context_is_replaced(self):
+        seeded = self.seed(False, answers=answers() | {"keep_note": None})
+        self.assertEqual(self.asked("--no-context"), 1, "C4 reused an incomplete line")
+        self.assertNotIn(seeded, self.world.cached(), "C5 kept the line it asked again")
+        self.assertEqual(self.asked("--no-context"), 0, "C4 asked again")
+
+    def test_a_context_that_is_not_a_bool_is_not_reused(self):
+        self.seed(1)
+        self.assertEqual(self.asked(), 1, "C4 reused context 1, which the app cannot decode as a Bool")
+
+    def test_a_duplicate_context_key_is_read_as_the_app_reads_it(self):
+        line = self.seed(True)[:-1] + ', "context": false}'
+        (self.world.cache / "private" / f"{DAY}.jsonl").write_text(line + "\n", encoding="utf-8")
+        self.assertEqual(self.asked("--no-context"), 1, "C4 reused the line JSONDecoder reads as context:true")
+        self.assertIn(line, self.world.cached(), "C5 a --no-context run deleted the app's context:true line")
+
+    def test_a_line_without_a_bool_context_goes_when_its_id_is_asked_again(self):
+        for context, args in itertools.product((None, 1, "true", "missing"), ([], ["--no-context"])):
+            where = f"context={context} args={args}"
+            seeded = self.seed(context)
+            if context == "missing":  # an app line written before the field
+                seeded = seeded.replace(', "context": "missing"', "")
+                (self.world.cache / "private" / f"{DAY}.jsonl").write_text(seeded + "\n", encoding="utf-8")
+            self.assertEqual(self.asked(*args), 1, "C4 reused a line the app cannot decode " + where)
+            self.assertNotIn(seeded, self.world.cached(), "C5 kept a line nobody can reuse " + where)
+
+    def test_question_keys_the_app_does_not_decode_keep_the_wording(self):
+        self.seed(True)
+        stored = json.loads(triage.QUESTIONS_PATH.read_text(encoding="utf-8"))
+        stored["is_filler"]["note"] = "not a field of TriageClassifier.Question"
+        extra = self.tmp / "questions-extra.json"
+        extra.write_text(json.dumps(stored, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(self.asked(questions=extra), 0, "C4 an undecoded key changed the question wording")
+
+    def test_a_malformed_question_stops_with_an_error_and_asks_nothing(self):
+        stored = json.loads(triage.QUESTIONS_PATH.read_text(encoding="utf-8"))
+        for name, change in (("missing", lambda q: q.pop("keep_note")),
+                             ("not an object", lambda q: q.update(keep_note="text")),
+                             ("criteria not strings", lambda q: q["keep_note"].update(criteria={"true": 1})),
+                             ("criteria not an object", lambda q: q["keep_note"].update(criteria="text"))):
+            broken = json.loads(json.dumps(stored))
+            change(broken)
+            path = self.tmp / "questions-broken.json"
+            path.write_text(json.dumps(broken, ensure_ascii=False), encoding="utf-8")
+            before = self.world.snapshot()
+            with mock.patch.object(triage, "QUESTIONS_PATH", path):
+                code, _, net = run(self.world, ["list", DAY, "--root", str(self.world.root)], reply=answers())
+            self.assertEqual((code, len(net.requests)), (2, 0), f"C4 {name} question: exit and requests")
+            self.assertEqual(self.world.snapshot(), before, f"C5 {name} question wrote")
+
+
+
+class PythonVersion(unittest.TestCase):
+    """README runs the CLI with plain python3, so it must still parse on Python 3.11."""
+
+    def test_the_script_parses_as_python_3_11(self):
+        ast.parse(SCRIPT.read_text(encoding="utf-8"), filename=str(SCRIPT), feature_version=(3, 11))
 
 
 def label_world(tmp, specs):
