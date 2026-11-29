@@ -972,11 +972,13 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         return .delivered
     }
     if let action {
-        // Superwhisper pasted the text itself unless it ran in a mode verified not to paste (only sticky and automatic check first).
-        let pasted = !(modeRequested && superwhisperAutoPasteDisabled(wantedMode, modeJsons: readSuperwhisperModeJsons()))
-        await deliverActionThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy,
-                                       superwhisperPasted: pasted) { exited in
-            _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier, onExit: exited)
+        // Superwhisper pasted the text only when it ran in a mode known to auto-paste; unknown journals history so triage sees it.
+        let pasted = modeRequested && superwhisperAutoPaste(wantedMode, modeJsons: readSuperwhisperModeJsons()) == true
+        // shortcut: the row is written at launch, so an open or command that launches and later exits non-zero stays action;
+        // journal its exit instead only if rows can still be written after quit and in utterance order.
+        await deliverThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) {
+            let launched = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)
+            return .reached(.action, delivered: launched, superwhisperPasted: pasted)
         }
         return .delivered
     }
@@ -989,21 +991,18 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     return .delivered
 }
 
-/// `onExit` hears the final result once: a POST when it answers, an open or a command when it exits (at once when it cannot start).
 func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: Bool = false, quiet: Bool = false,
-                       onFailure: ((String) -> Void)? = nil, onExit: (@Sendable (Bool) -> Void)? = nil) async -> Bool {
+                       onFailure: ((String) -> Void)? = nil) async -> Bool {
     switch action.delivery {
     case .post(let url):
         do {
             try await postAction(action, to: url, text: text)
             if !quiet { log("dictation delivered: post \(action.name)") }
-            onExit?(true)
             return true
         } catch {
             if !quiet { log("dictation action \(action.name) failed: \(error.localizedDescription)") }
             let failure = error as? PostActionError
             onFailure?(failure?.reason ?? "POST 通信失敗")
-            onExit?(false)
             return false
         }
     case .open(let url):
@@ -1012,10 +1011,10 @@ func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: B
         }
         let process = Platform.urlProcess(url)
         process.arguments = action.openArguments(input: text)
-        return Platform.runURLProcess(process, wait: wait, quiet: quiet, onFailure: onFailure, onExit: onExit)
+        return Platform.runURLProcess(process, wait: wait, quiet: quiet, onFailure: onFailure)
     case .command(let command):
         let sent = Platform.runCommand(command, stdin: text, environment: ["VOICE_SWITCH_APP": app ?? ""],
-                                       wait: wait, quiet: quiet, onFailure: onFailure, onExit: onExit)
+                                       wait: wait, quiet: quiet, onFailure: onFailure)
         if !quiet { log("dictation delivered: command \(action.name)") }
         return sent
     }
