@@ -112,6 +112,20 @@ public final class TriageService {
         (routes[kind] ?? []).map { routeName($0) ?? kind.rawValue }
     }
 
+    public struct SendChoice: Equatable {
+        public let kind: TriageKind
+        public let route: Int
+        public let name: String
+    }
+
+    /// The send buttons of a row in 確認が要るもの, 下書き first so it keeps key 1. 自分の作業 is left to the classifier.
+    public func sendChoices(for proposal: TriageProposal) -> [SendChoice] {
+        let kinds = [TriageKind.writeText] + TriageKind.allCases.filter { $0 != .writeText && $0 != .selfTask }
+        return kinds.flatMap { kind in
+            routeNames(kind).enumerated().map { SendChoice(kind: kind, route: $0.offset, name: $0.element) }
+        }
+    }
+
     public func routeName(_ proposal: TriageProposal) -> String? {
         proposal.routeName ?? proposal.kind.flatMap { kind in
             route(kind, at: proposal.routeIndex ?? 0).flatMap(routeName)

@@ -75,7 +75,6 @@ final class TriagePanel {
         if service.storeError { stack.addArrangedSubview(label("依頼ファイルを読み書きできません。", secondary: true)) }
 
         let review = service.review
-        let choices = sendChoices()
         digitAction = nil
         section("確認が要るもの", count: review.count, in: stack)
         for proposal in review {
@@ -97,6 +96,7 @@ final class TriagePanel {
             let reasons = proposal.stage == .pending ? ["送り先の設定が変わりました"] : proposal.reasons
             stack.addArrangedSubview(label((reasons + [service.routeName(proposal)].compactMap { $0 }).joined(separator: " · "),
                                            secondary: true))
+            let choices = sendChoices(for: proposal)
             let numbered = digitAction == nil && !service.storeError
             var keys: [Int: () -> Void] = [:]
             var groups: [[NSView]] = []
@@ -201,21 +201,18 @@ final class TriagePanel {
         let icon: NSImage?
     }
 
-    // 下書きを 1 に固定する。自分の作業は自動の振り分けにだけ任せ、ボタンは出さない
-    private func sendChoices() -> [SendChoice] {
-        let kinds = [TriageKind.writeText] + TriageKind.allCases.filter { $0 != .writeText && $0 != .selfTask }
-        return kinds.flatMap { kind in
-            service.routeNames(kind).enumerated().map { index, name in
-                let app = name.split(whereSeparator: { $0 == "（" || $0 == "(" }).first
-                    .map { $0.trimmingCharacters(in: .whitespaces) } ?? name
-                let path = "/Applications/\(app).app"
-                var icon: NSImage?
-                if FileManager.default.fileExists(atPath: path) {
-                    icon = NSWorkspace.shared.icon(forFile: path)
-                    icon?.size = NSSize(width: 16, height: 16)
-                }
-                return SendChoice(kind: kind, route: index, name: name, icon: icon)
+    private func sendChoices(for proposal: TriageProposal) -> [SendChoice] {
+        service.sendChoices(for: proposal).map { choice in
+            let name = choice.name
+            let app = name.split(whereSeparator: { $0 == "（" || $0 == "(" }).first
+                .map { $0.trimmingCharacters(in: .whitespaces) } ?? name
+            let path = "/Applications/\(app).app"
+            var icon: NSImage?
+            if FileManager.default.fileExists(atPath: path) {
+                icon = NSWorkspace.shared.icon(forFile: path)
+                icon?.size = NSSize(width: 16, height: 16)
             }
+            return SendChoice(kind: choice.kind, route: choice.route, name: name, icon: icon)
         }
     }
 
