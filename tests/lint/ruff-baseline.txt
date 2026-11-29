@@ -339,24 +339,20 @@ scripts/pane_route_proof.py:D103:Missing docstring in public function:def tmux(a
 scripts/pane_route_proof.py:D103:Missing docstring in public function:def wait_node_pane():
 scripts/pane_route_proof.py:D205:1 blank line required between summary line and description:"""Pane hit + null body must not become a paste of the full dictation (critique fix).
 scripts/pane_route_proof.py:D209:Multi-line docstring closing quotes should be on a separate line:"""Pane hit + null body must not become a paste of the full dictation (critique fix).
-scripts/pane_route_proof.py:E501:Line too long (100 > 88):if "readonly record struct RouteResult(RouteDisposition Disposition, string? Body" not in modes:
 scripts/pane_route_proof.py:E501:Line too long (102 > 88):comm = (entry / "comm").read_bytes().split(b"\0", 1)[0].decode("utf-8", "replace").strip()
 scripts/pane_route_proof.py:E501:Line too long (106 > 88):# tmux 3.5a says "no server running"; 3.6a says "server exited unexpectedly" while the socket lingers.
 scripts/pane_route_proof.py:E501:Line too long (108 > 88):return fail(f"resolve jev {row['name']!r} cands[{idx}]={cands[idx]!r} want {row['body']!r}")
-scripts/pane_route_proof.py:E501:Line too long (110 > 88):return fail("Disposition must return SendFailed carrying the send body when pane set and send failed")
 scripts/pane_route_proof.py:E501:Line too long (112 > 88):if "route is RouteDisposition.Sent or RouteDisposition.SkippedNoBody ? DictationDelivery.Pane" not in modes:
 scripts/pane_route_proof.py:E501:Line too long (117 > 88):others = [pane_id for pane_id, names in agents.items() if "claude" in names and pane_id != node[0]["id"]]
 scripts/pane_route_proof.py:E501:Line too long (118 > 88):# Structural only for parse/resolve on the Python side: ensure rows exist and quoted short-circuit still extracts.
 scripts/pane_route_proof.py:E501:Line too long (140 > 88):for needle in ("ParseJevBodyPick", "JevBodyRequestBody", "ResolveSendBody", "BeginBodyResolve", "CompleteBodyResolve", "LabelsForHits"):
 scripts/pane_route_proof.py:E501:Line too long (89 > 88):"""Pane hit + null body must not become a paste of the full dictation (critique fix).
 scripts/pane_route_proof.py:E501:Line too long (89 > 88):Only the quoted send body is typed (first non-empty 「…」, else 『…』); no body, no send.
-scripts/pane_route_proof.py:E501:Line too long (89 > 88):return fail("RouteAsync must return RouteResult (disposition + SendFailed body)")
 scripts/pane_route_proof.py:E501:Line too long (89 > 88):swift_fmt = '"#{pane_id}\\t#{window_name}\\t#{pane_title}\\t#{pane_current_command}"'
 scripts/pane_route_proof.py:E501:Line too long (91 > 88):extra = tmux(["new-window", "-d", "-n", "claude", "bash", "--noprofile", "--norc"])
 scripts/pane_route_proof.py:E501:Line too long (93 > 88):return fail(f"candidates {row['name']!r} got {got!r} want {row['candidates']!r}")
 scripts/pane_route_proof.py:E501:Line too long (94 > 88):# Agent-name discovery walks /proc/*/environ, so the live tmux part cannot run on Mac.
 scripts/pane_route_proof.py:E501:Line too long (94 > 88):got = [(pane["id"], pane["window"], pane["title"], pane["command"]) for pane in panes]
-scripts/pane_route_proof.py:E501:Line too long (94 > 88):return fail("swift routeDictation must pass the send-keys body into routeDisposition")
 scripts/pane_route_proof.py:E501:Line too long (95 > 88):for needle in ("AskJevBodyAsync", "BeginBodyResolve", "CompleteBodyResolve", "bodySource"):
 scripts/pane_route_proof.py:E501:Line too long (97 > 88):["new-session", "-d", "-s", "vsproof", "-n", "dev", "bash", "--noprofile", "--norc"],
 scripts/pane_route_proof.py:E501:Line too long (99 > 88):return fail(f"resolve quoted {row['name']!r} extract {got!r} want {row['body']!r}")

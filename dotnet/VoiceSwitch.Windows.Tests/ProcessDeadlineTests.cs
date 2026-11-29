@@ -9,7 +9,7 @@ internal static class ProcessDeadlineTests
     private const string Dictation = "editorに「ハロー」と送って";
 
     // Mac waitForTmux gives each tmux call 5 s and kills it. A hung list-panes reads as NotRouted ("nothing sent");
-    // a hung send-keys reads as SendFailed with the body (the handoff pastes it) and says the text may still arrive.
+    // a hung send-keys reads as SendFailed (voice-switch pastes nothing) and says the text may still arrive.
     public static TestOutcome HungTmuxCallSendsNothing()
     {
         var run = RunRoutes(FakeWsl("send-keys", Hang), FakeWsl("list-panes", Hang));
@@ -19,7 +19,7 @@ internal static class ProcessDeadlineTests
         }
 
         var (results, text, killed) = (run.Results, run.Log, run.Killed);
-        return results[0] == RouteResult.SendFailed("ハロー")
+        return results[0].Disposition == RouteDisposition.SendFailed
             && run.AfterHandover.All(AtDeadline)
             && results[1] == RouteResult.NotRouted
             && text.Contains("tmux: send-keys timed out after 5 s; the text may still arrive", StringComparison.Ordinal)
@@ -35,7 +35,7 @@ internal static class ProcessDeadlineTests
         ExpectSent(FakeWsl(null, default), "a healthy tmux");
 
     // Mac checks isRunning after its deadline. A send-keys that already exited 0 while a leftover child still held
-    // its output pipe did its work, so it must count as sent, not as a timeout that also pastes the body.
+    // its output pipe did its work, so it must count as sent, not as a timeout.
     // The fake hands the call over only once it has exited. On CI run 46265281671 the Windows fake had not exited by the
     // 5 s deadline (likely a slow PowerShell start), so the call was a real timeout. The child lives 30 s, so even after
     // the fake's 15 s exit wait it still holds the pipe past the deadline, and only the deadline can end the call.
@@ -53,7 +53,7 @@ internal static class ProcessDeadlineTests
             return TestOutcome.Fail(run.Error);
         }
 
-        return run.Results[0] == RouteResult.SendFailed("ハロー")
+        return run.Results[0].Disposition == RouteDisposition.SendFailed
             && run.Log.Contains("tmux: send-keys exited 1: no such pane", StringComparison.Ordinal)
             ? TestOutcome.Pass()
             : TestOutcome.Fail($"send={run.Results[0]}\n{run.Log}");

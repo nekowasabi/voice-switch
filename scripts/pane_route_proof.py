@@ -338,8 +338,8 @@ def choose(utterance, panes, agents):
 def check_windows_no_body_no_paste():
     """Pane hit + null body must not become a paste of the full dictation (critique fix).
     Superwhisper's auto-paste delivers wake dictations (a18e184, 223e91a), so on
-    SendFailed the handoff pastes nothing itself; pasting RouteResult.Body or an
-    ExtractSendBody re-run would paste twice."""
+    SendFailed the handoff pastes nothing itself; an ExtractSendBody re-run would
+    paste twice."""
     modes = (ROOT / "dotnet/VoiceSwitch.Windows.Core/SuperwhisperModes.cs").read_text()
     pane = (ROOT / "dotnet/VoiceSwitch.Windows.Core/PaneRoute.cs").read_text()
     router = (ROOT / "dotnet/VoiceSwitch.Windows/TmuxPaneRouter.cs").read_text()
@@ -352,18 +352,18 @@ def check_windows_no_body_no_paste():
         return fail("Decide does not treat SkippedNoBody as non-paste")
     if "SuppressFallback: true" not in pane:
         return fail("RequireSendBody must set SuppressFallback")
-    if "RouteResult.SendFailed(body)" not in pane:
-        return fail("Disposition must return SendFailed carrying the send body when pane set and send failed")
-    if "readonly record struct RouteResult(RouteDisposition Disposition, string? Body" not in modes:
-        return fail("RouteResult must carry Disposition and Body")
+    if "RouteResult.SendFailed" not in pane:
+        return fail("Disposition must return SendFailed when send-keys fails")
+    if "readonly record struct RouteResult(RouteDisposition Disposition" not in modes:
+        return fail("RouteResult must carry Disposition")
     if "PaneRoute.Disposition" not in router:
         return fail("TmuxPaneRouter must return Disposition (not bare bool)")
     if "Task<bool> RouteAsync" in router:
         return fail("RouteAsync still returns bool (loses no-body vs unrouted)")
     if "Task<RouteResult> RouteAsync" not in router:
-        return fail("RouteAsync must return RouteResult (disposition + SendFailed body)")
-    if "PaneRoute.Disposition(decision, sent, body)" not in router:
-        return fail("RouteAsync must pass the send-keys body into Disposition")
+        return fail("RouteAsync must return RouteResult")
+    if "PaneRoute.Disposition(decision, sent" not in router:
+        return fail("RouteAsync must pass the send result into Disposition")
     if "Func<string, Task<RouteResult>>" not in handoff:
         return fail("handoff onTranscribed must return RouteResult")
     if "route.Body" in handoff:
@@ -382,8 +382,8 @@ def check_swift():
         return fail("swift extractSendBody missing")
     if "func routeDictation(_ text: String) async -> RouteResult" not in src:
         return fail("swift routeDictation must return RouteResult")
-    if "sent: sent, body: body)" not in src:
-        return fail("swift routeDictation must pass the send-keys body into routeDisposition")
+    if "suppressFallback: false, sent: sent" not in src:
+        return fail("swift routeDictation must pass sent to routeDisposition")
     mac = (ROOT / "Sources/voice-switch/MacApp.swift").read_text()
     if "extractSendBody" in mac:
         return fail("MacApp must not re-run extractSendBody after a failed send")

@@ -11,7 +11,7 @@ public enum DictationDelivery
 
 // How the pane router disposed of a dictation. SkippedNoBody is not "unrouted":
 // a pane was chosen but had no extractable body, so paste must not fall back to the full text.
-// SendFailed: pane and body were known but send-keys failed; paste the resolved body only (RouteResult.Body).
+// SendFailed: pane and body were known but send-keys failed; Superwhisper's auto-paste delivers the full text.
 public enum RouteDisposition
 {
     Sent,
@@ -20,14 +20,13 @@ public enum RouteDisposition
     NotRouted
 }
 
-// What the router did, plus for SendFailed the exact body send-keys tried. The handoff pastes that body
-// instead of re-extracting: an unquoted (body Jev) body would otherwise be lost on send-keys failure.
-public readonly record struct RouteResult(RouteDisposition Disposition, string? Body = null)
+// What the router did.
+public readonly record struct RouteResult(RouteDisposition Disposition)
 {
     public static RouteResult Sent => new(RouteDisposition.Sent);
     public static RouteResult SkippedNoBody => new(RouteDisposition.SkippedNoBody);
     public static RouteResult NotRouted => new(RouteDisposition.NotRouted);
-    public static RouteResult SendFailed(string? body) => new(RouteDisposition.SendFailed, body);
+    public static RouteResult SendFailed => new(RouteDisposition.SendFailed);
 }
 
 public enum SuperwhisperRun
@@ -107,7 +106,7 @@ public static class SuperwhisperModes
 
     // With a no-auto-paste mode in use, a dictation no pane took would otherwise land nowhere.
     // SkippedNoBody must not Paste: that would be a full-text fallback after extract failure.
-    // SendFailed pastes via DictationDelivery.Paste; handoff uses RouteResult.Body (the body send-keys tried), not the full text.
+    // SendFailed decides Paste only when a mode was requested; no handoff pastes on Paste (a18e184, 223e91a).
     public static DictationDelivery Decide(bool modeRequested, RouteDisposition route) =>
         route is RouteDisposition.Sent or RouteDisposition.SkippedNoBody ? DictationDelivery.Pane
         : modeRequested ? DictationDelivery.Paste
