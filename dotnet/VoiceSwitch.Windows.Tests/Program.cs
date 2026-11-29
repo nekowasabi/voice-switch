@@ -4663,7 +4663,9 @@ static bool DictationHandoffRootFallsBackToIntakeSafePath()
     using var temp = RuntimeTemp();
     var ascii = Path.Combine(temp.Dir, "handoff");
     var profile = Path.Combine(temp.Dir, "Jöhn Smith", "handoff");
-    var shortName = Path.Combine(temp.Dir, "JHNSMI~1", "handoff");
+    // Under a parent with no long-named sibling: on Windows, Path.GetFullPath expands a ~ alias that exists on disk,
+    // and NTFS gives "Jöhn Smith" a real alias like JHNSMI~1 in temp.Dir.
+    var shortName = Path.Combine(temp.Dir, "alias", "JHNSMI~1", "handoff");
     var shared = Path.Combine(temp.Dir, "shared", "S-1-5-21-1");
     var asked = new List<string>();
     var kept = RegisteredSuperwhisperHandoff.ResolveRoot(ascii, path => { asked.Add(path); return null; }, shared);
