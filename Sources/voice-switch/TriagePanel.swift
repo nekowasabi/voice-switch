@@ -93,8 +93,7 @@ final class TriagePanel {
                 stack.addArrangedSubview(NSStackView(views: buttons))
                 continue
             }
-            let reasons = proposal.stage == .pending ? ["送り先の設定が変わりました"] : proposal.reasons
-            stack.addArrangedSubview(label((reasons + [service.routeName(proposal)].compactMap { $0 }).joined(separator: " · "),
+            stack.addArrangedSubview(label((proposal.reasons + [service.routeName(proposal)].compactMap { $0 }).joined(separator: " · "),
                                            secondary: true))
             let choices = sendChoices(for: proposal)
             let numbered = digitAction == nil && !service.storeError

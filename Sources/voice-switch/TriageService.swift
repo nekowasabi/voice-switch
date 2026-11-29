@@ -66,8 +66,12 @@ public final class TriageService {
                     proposal.reasons = ["更新前の判定"]
                     proposal.deadline = nil
                 }
-                guard proposal.routeIndex == nil, let kind = proposal.kind, let destination = savedRoute(proposal) else { return proposal }
-                select(destination, kind: kind, index: 0, for: &proposal)
+                if proposal.routeIndex == nil, let kind = proposal.kind, let destination = savedRoute(proposal) {
+                    select(destination, kind: kind, index: 0, for: &proposal)
+                }
+                if proposal.stage == .pending, proposal.reasons.isEmpty, !canAutoSend(proposal) {
+                    proposal.reasons = ["送り先の設定が変わりました"]  // its route changed while the app was closed
+                }
                 return proposal
             }
             state.rows = proposals.mapValues { proposal in
@@ -118,12 +122,20 @@ public final class TriageService {
         public let name: String
     }
 
-    /// The send buttons of a row in 確認が要るもの, 下書き first so it keeps key 1. 自分の作業 is left to the classifier.
+    /// The send buttons of a row in 確認が要るもの, 下書き first so it keeps key 1. 自分の作業 is left to the classifier,
+    /// except on a row that was going there on its own (still pending on disk, held back on restore): it keeps that
+    /// destination, last so the other keys stay put.
     public func sendChoices(for proposal: TriageProposal) -> [SendChoice] {
         let kinds = [TriageKind.writeText] + TriageKind.allCases.filter { $0 != .writeText && $0 != .selfTask }
-        return kinds.flatMap { kind in
+        var choices = kinds.flatMap { kind in
             routeNames(kind).enumerated().map { SendChoice(kind: kind, route: $0.offset, name: $0.element) }
         }
+        let index = proposal.routeIndex ?? 0
+        if proposal.stage == .pending, let kind = proposal.kind, !kinds.contains(kind),
+           routeNames(kind).indices.contains(index) {
+            choices.append(SendChoice(kind: kind, route: index, name: routeNames(kind)[index]))
+        }
+        return choices
     }
 
     public func routeName(_ proposal: TriageProposal) -> String? {
