@@ -5,6 +5,7 @@ dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs HoldForMeetAsync
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs HoldRunAsync
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs MeetBrowser
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs ObserveCompletionAsync
+dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs RunEnded
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs PauseAsync
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs PauseRunAsync
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs ReloadAsync

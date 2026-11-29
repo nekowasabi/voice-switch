@@ -368,23 +368,14 @@ public sealed class TrayRuntimeSupervisor : IAsyncDisposable
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (!ReferenceEquals(run, observedRun) || generation != observedGeneration || quitRequested)
+            var current = ReferenceEquals(run, observedRun) && generation == observedGeneration && !quitRequested;
+            if (RunEnded(snapshot.State, snapshot.LastError, current, code, error) is not { } next)
             {
                 return;
             }
 
-            var priorError = snapshot.State == TrayState.Error;
             await StopCurrentRunAsync(CancellationToken.None).ConfigureAwait(false);
-            if (code == 0 && priorError)
-            {
-                // A stop that timed out already reported Error and retained the run; the late
-                // exit 0 must not clear it to Finished or the device retry stops firing.
-                // StopCurrentRunAsync left Stopping behind, so restore the Error it preserved.
-                SetSnapshot(TrayState.Error, snapshot.LastError, snapshot.LastExitCode ?? code);
-                return;
-            }
-
-            SetSnapshot(code == 0 ? TrayState.Finished : TrayState.Error, code == 0 ? null : error ?? $"runtime exited {code}", code);
+            SetSnapshot(next.State, next.Error, next.ExitCode);
         }
         finally
         {
@@ -472,6 +463,17 @@ public sealed class TrayRuntimeSupervisor : IAsyncDisposable
     // its return can fail, and nothing else would try again until the device flickered.
     public static bool ShouldRetryStart(TrayState state, bool changed, string? effective, int ticks) =>
         state == TrayState.Error && effective is not null && (changed || ticks % 20 == 0);
+
+    // What the tray shows once an observed run ends, after its resources are released; null leaves the tray alone
+    // (a stale run, an older generation, or a quit). fault: the exception message when Completion threw (code 1).
+    // A stop that timed out already reported Error and retained the run; its late exit 0 must not clear that to
+    // Finished, or ShouldRetryStart stops firing.
+    public static (TrayState State, string? Error, int ExitCode)? RunEnded(
+        TrayState shown, string? shownError, bool current, int code, string? fault) =>
+        !current ? null
+        : code == 0 && shown == TrayState.Error ? (TrayState.Error, shownError, code)
+        : code == 0 ? (TrayState.Finished, null, code)
+        : (TrayState.Error, fault ?? $"runtime exited {code}", code);
 
     private static void ValidateTrayConfig(VoiceSwitchConfig config, TrayInputSource source)
     {

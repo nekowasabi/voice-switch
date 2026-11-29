@@ -5,6 +5,7 @@ dotnet/VoiceSwitch.Windows/WinMmCapture.cs CurrentDevice
 dotnet/VoiceSwitch.Windows/WinMmCapture.cs DisposeAsync
 dotnet/VoiceSwitch.Windows/Tray/TrayHost.cs Main
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs ObserveCompletionAsync
+dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs RunEnded
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs PauseAsync
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs PauseRunAsync
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs ReloadAsync
