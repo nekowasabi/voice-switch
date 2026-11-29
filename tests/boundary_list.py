@@ -1,106 +1,279 @@
 """Check docs/renewal-2026-11-29/boundaries.md against the tree, so the boundary list cannot drift from the code.
 
-usage: python3 tests/boundary_list.py [doc]   (default: docs/renewal-2026-11-29/boundaries.md)
+usage: python3 tests/boundary_list.py [--root DIR]   (default: this repository; the doc is DOC under DIR)
 
-The table is the one whose header has the columns named in COLUMNS. In its cells every backticked token is a repo path
-(check columns) or path:Scope.name (entry column); a row fails when
-  (a) a backticked check path does not exist,
-  (b) a check in the guard column is not reachable from tests/check.sh or .github/workflows/*.yml (see reached()),
-  (c) an entry names a file or a function that does not exist, or a row names no entry or no guard;
-and the known-issue list fails when
-  (d) a top-level bullet under "## 既知の問題" does not start with 済み（#PR） or 未解決（what is left）.
-The manual column lists checks a person runs; they only have to exist.
+What runs is read once into Runs, by narrow rules and without following text that only names a path:
+  - tests/check.sh: a line that starts with step or model (column 0); the label, then the command. The command
+    runs a path when it is sh/bash/python3 SCRIPT (the first non-option argument) or the unittest discover below.
+    model lines run with CHECK_FULL=1 only (pre-push sets it, CI does not).
+  - .github/workflows/*.yml of workflows triggered by pull_request: the non-comment lines of run: values, of steps
+    and jobs without if: or continue-on-error:. sh/bash/python SCRIPT and dotnet run --project P run a path;
+    dotnet build does not.
+  - tests/test_*.py run through the check.sh step python3 -m unittest discover -s tests -p 'test_*.py', which must exist.
+  - a .cs under the Windows test project runs when CI dotnet-runs that project and the file is its Program.cs or
+    declares a class the runner list in Program.cs (var tests = ... };) calls.
+  - a .claude/skills/verify-* folder runs when a script inside it runs.
+Then the doc fails when
+  (a) a backticked path does not exist,
+  (b) a guard does not run as written: not run at all, run only by a model line without （CHECK_FULL）, or marked
+      （CHECK_FULL） while every change runs it,
+  (c) an entry names no file or function (C#: Type.Method with Method inside Type's body), or a row names none,
+  (d) a top-level bullet under "## 既知の問題" lacks 済み（#PR） or 未解決（what is left）, a 済み PR is neither a
+      "Merge pull request #N" in git history nor BOUNDARY_LIST_PR (CI sets it to the PR's own number), or a
+      bullet-like line is not a top-level "- " bullet,
+  (e) a manual check is run by check.sh or CI,
+  (f) the table has another shape: ids 1..8 once each in order, the header's column count, no empty cell, the
+      separator row, no table line after the rows end,
+  (g) a check or entry cell holds text outside its backticked items (items are joined with 、).
 """
 
+import argparse
 import ast
+import os
 from pathlib import Path
 import re
+import shlex
+import subprocess
 import sys
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import boundary_entries as entries  # the Swift scope scanner is reused, not copied
 
-ROOT = Path(__file__).resolve().parents[1]
-DOC = ROOT / "docs/renewal-2026-11-29/boundaries.md"
+REPO = Path(__file__).resolve().parents[1]
+DOC = "docs/renewal-2026-11-29/boundaries.md"
 COLUMNS = ("型にする入口", "守る検査", "手で走らせる検査")
+IDS = [str(n) for n in range(1, 9)]
 ISSUES = "## 既知の問題"
-STATUS = re.compile(r"- (?:済み（#\d+(?:・#\d+)*）|未解決（[^）]+）)")
-TICK = re.compile(r"\x60([^\x60]+)\x60")
-PATH = re.compile(r"[\w.\-]+(?:/[\w.\-]+)+/?")
-DISCOVER = re.compile(r"unittest discover -s (\S+) -p '([^']+)'")
+STATUS = re.compile(r"- (?:済み（(#\d+(?:・#\d+)*)）|未解決（[^）]+）)")
+BULLET = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
+SEPARATOR = re.compile(r"\|(?:\s*:?-+:?\s*\|)+")
+ITEM = re.compile(r"\x60([^\x60]+)\x60")
+GUARD_ITEM = re.compile(r"\x60([^\x60]+)\x60(（CHECK_FULL）)?")
+RUNNER = "dotnet/VoiceSwitch.Windows.Tests/Program.cs"
+RUNNER_PROJECT = "dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj"
+DISCOVER = ["-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]
+OPERATORS = {"&&", "||", ";", "|", "&", ";;"}
+KEYWORDS = {"then", "do", "else", "if", "while", "until", "!"}
 
 
-def commands():
-    """The command text of the roots: step and model lines of tests/check.sh and run: values of the workflows.
+class Runs(NamedTuple):
+    step: frozenset[str]  # run by every change: a check.sh step, a CI run line, or the discover step
+    model: frozenset[str]  # run by a check.sh model line (CHECK_FULL=1)
+    discover: bool
+    registered: frozenset[str]  # classes the Windows runner list calls
 
-    Only command positions count, so a path named in a comment or a message does not make a check reachable.
-    model lines run with CHECK_FULL=1 (pre-push sets it, CI does not); they count, and the doc marks them.
-    """
-    out = [line for line in (ROOT / "tests/check.sh").read_text(encoding="utf-8").splitlines()
-           if re.match(r"\s*(step|model)\s", line)]
-    for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
-        block = None
-        for line in workflow.read_text(encoding="utf-8").splitlines():
-            indent = len(line) - len(line.lstrip())
-            if block is not None and (indent > block or not line.strip()):
-                out.append(line)
-                continue
-            block = None
-            if m := re.match(r"\s*(?:- )?run:\s*(.*)", line):
-                if m[1].strip() in ("|", ">", "|-", ">-"):
-                    block = indent
-                else:
-                    out.append(m[1])
+
+def segments(line: str) -> list[list[str]]:
+    """Simple commands of one shell line, in order; nothing after a false, so false && x does not run x."""
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = "#"
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        return []
+    out, current = [], []
+    for token in [*tokens, ";"]:
+        if token in OPERATORS:
+            while current and (current[0] in KEYWORDS or re.match(r"\w+=", current[0])):
+                current.pop(0)
+            if current and current[0] == "false":
+                break
+            if current:
+                out.append(current)
+            current = []
+        else:
+            current.append(token)
     return out
 
 
-def named(text):
-    """Existing repo paths written in text, normalized without a trailing slash."""
-    found = set()
-    for token in PATH.findall(text):
-        path = token.rstrip("/.")
-        if path and (ROOT / path).exists() and ".." not in Path(path).parts:
-            found.add(path)
-    return found
+def ran(root: Path, command: list[str]) -> set[str]:
+    """Repo paths one simple command runs: sh/bash/python SCRIPT or dotnet run --project P."""
+    if command[:2] == ["dotnet", "run"] and "--project" in command[:-1]:
+        found = [command[command.index("--project") + 1]]
+    elif command and command[0] in ("sh", "bash", "python3", "python"):
+        found = [a for a in command[1:] if not a.startswith("-")][:1]
+        if "-m" in command[1:2]:
+            found = []
+    else:
+        found = []
+    return {p.removeprefix("./") for p in found if (root / p).exists() and ".." not in Path(p).parts}
 
 
-def code_lines(path):
-    try:
-        text = (ROOT / path).read_text(encoding="utf-8")
-    except (UnicodeDecodeError, IsADirectoryError):
-        return ""
-    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(("#", "//")))
+def check_sh(root: Path) -> tuple[set[str], set[str], bool]:
+    step, model, discover = set(), set(), False
+    for line in (root / "tests/check.sh").read_text(encoding="utf-8").splitlines():
+        if not re.match(r"(step|model) ", line):
+            continue  # shortcut: step/model inside an if or a function body is not seen; none sits there today
+        first = segments(line)[:1]
+        if not first or len(first[0]) < 3:
+            continue
+        kind, command = first[0][0], first[0][2:]
+        (step if kind == "step" else model).update(ran(root, command))
+        if kind == "step" and command[:1] == ["python3"] and command[1:] == DISCOVER:
+            discover = True
+            step.update(str(p.relative_to(root)) for p in (root / "tests").glob("test_*.py"))
+    return step, model, discover
 
 
-def reached():
-    """Repo paths the roots run. Hops, in order:
-    1. a path written in a root command;
-    2. a unittest discover in a root command reaches the files its -s and -p match;
-    3. a reached .csproj reaches every .cs under its folder (SDK projects compile all of them);
-    4. one hop: a path written in a non-comment line of a file reached by 1-3 (a test file that names a path counts
-       as running it; write a path a test only mentions as data so it does not read as one).
-    A listed check is reachable when it is a reached path or a folder holding one (a verify-* skill folder whose
-    check.sh a root runs counts).
-    shortcut: make targets (make url-test) and calls two hops deep are not followed, so such a check reads as not run;
-    follow the Makefile recipe if a guard needs one.
-    """
-    cmds = commands()
-    first = set().union(*(named(c) for c in cmds))
-    for c in cmds:
-        for folder, pattern in DISCOVER.findall(c):
-            first |= {str(p.relative_to(ROOT)) for p in (ROOT / folder).glob(pattern)}
-    for project in [p for p in first if p.endswith(".csproj")]:
-        first |= {str(p.relative_to(ROOT)) for p in (ROOT / project).parent.rglob("*.cs")
-                  if "obj" not in p.parts and "bin" not in p.parts}
-    hop = set().union(*(named(code_lines(p)) for p in first if (ROOT / p).is_file()))
-    return first | hop
+def run_lines(text: str) -> list[str]:
+    """Non-comment run: lines of the steps that run on every pull request push."""
+    lines = text.splitlines()
+    top = [i for i, line in enumerate(lines) if re.match(r"[\w\"']", line)]
+    on = next((i for i in top if re.match(r"[\"']?on[\"']?:", lines[i])), None)
+    if on is None:
+        return []
+    end = next((i for i in top if i > on), len(lines))
+    if not any("pull_request" in line for line in lines[on:end]):
+        return []
+    out: list[str] = []
+    job_skips, step_skips, step_indent, pending = False, False, -1, []
+
+    def flush():
+        if not (job_skips or step_skips):
+            out.extend(pending)
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        indent = len(line) - len(line.lstrip())
+        stripped = line.strip()
+        if re.match(r"  [\w-]+:\s*$", line):  # a job under jobs:
+            flush()
+            job_skips, step_skips, step_indent, pending = False, False, -1, []
+        elif indent == 4 and re.match(r"(if|continue-on-error):", stripped):
+            job_skips = True
+        elif stripped.startswith("- ") and (step_indent < 0 or indent <= step_indent):
+            flush()
+            step_skips, step_indent, pending = False, indent, []
+        key = re.match(r"(?:- )?(if|continue-on-error|run):\s*(.*)", stripped)
+        if key and step_indent >= 0 and indent in (step_indent, step_indent + 2):
+            if key[1] != "run":
+                step_skips = step_skips or key[2].strip() != "false"
+            elif key[2].strip() in ("|", ">", "|-", ">-"):
+                j = i + 1
+                while j < len(lines) and (not lines[j].strip() or len(lines[j]) - len(lines[j].lstrip()) > indent):
+                    pending.append(lines[j])
+                    j += 1
+                i = j
+                continue
+            else:
+                pending.append(key[2])
+        i += 1
+    flush()
+    joined = "\n".join(line for line in out if not line.strip().startswith("#"))
+    return joined.replace("\\\n", " ").splitlines()
 
 
-def reachable(check, paths):
-    return any(p == check or p.startswith(check + "/") for p in paths)
+def csharp_code(src: str) -> str:
+    """C# source with comments, strings and char literals blanked, same length and line breaks."""
+    out, i, n = list(src), 0, len(src)
+
+    def blank(a: int, b: int) -> None:
+        for k in range(a, min(b, n)):
+            if out[k] != "\n":
+                out[k] = " "
+
+    def string_end(j: int) -> int:
+        """Index after the literal whose opening prefix starts at j."""
+        k = j
+        while src[k] in "$@":
+            k += 1
+        dollars = src[j:k].count("$")
+        if src.startswith('"""', k):
+            q = k
+            while q < n and src[q] == '"':
+                q += 1
+            quotes = q - k
+            end = src.find('"' * quotes, q)
+            return n if end < 0 else end + quotes
+        verbatim, k = "@" in src[j:k], k + 1
+        while k < n:
+            c = src[k]
+            if c == "\\" and not verbatim:
+                k += 2
+                continue
+            if c == '"':
+                if verbatim and src.startswith('""', k):
+                    k += 2
+                    continue
+                return k + 1
+            if dollars and c == "{" and not src.startswith("{{", k):
+                depth, k = 1, k + 1
+                while k < n and depth:
+                    if src[k] == '"' or (src[k] in "$@" and src[k + 1:k + 2] in ('"', "$", "@")):
+                        k = string_end(k)
+                        continue
+                    depth += {"{": 1, "}": -1}.get(src[k], 0)
+                    k += 1
+                continue
+            k += 2 if dollars and c == "{" else 1
+        return n
+
+    while i < n:
+        if src.startswith("//", i):
+            end = src.find("\n", i)
+            end = n if end < 0 else end
+        elif src.startswith("/*", i):
+            end = src.find("*/", i + 2)
+            end = n if end < 0 else end + 2
+        elif src[i] == '"' or (src[i] in "$@" and src[i + 1:i + 2] in ('"', "$", "@")):
+            end = string_end(i)
+        elif src[i] == "'" and (m := re.match(r"'(?:\\.[^']*|[^\\'])'", src[i:])):
+            end = i + m.end()
+        else:
+            i += 1
+            continue
+        blank(i, end)
+        i = end
+    return "".join(out)
 
 
-def python_scopes(path):
+def registered(root: Path) -> set[str]:
+    path = root / RUNNER
+    if not path.is_file():
+        return set()
+    code = csharp_code(path.read_text(encoding="utf-8"))
+    m = re.search(r"\bvar tests\s*=\s*new\b[^{;]*\{", code)
+    body = braced(code, m.end() - 1) if m else ""
+    return set(re.findall(r"\b([A-Z]\w*)\.\w", body))
+
+
+def runs(root: Path) -> Runs:
+    step, model, discover = check_sh(root)
+    for workflow in sorted((root / ".github/workflows").glob("*.yml")):
+        for line in run_lines(workflow.read_text(encoding="utf-8")):
+            for command in segments(line):
+                step |= ran(root, command)
+    return Runs(frozenset(step), frozenset(model), discover, frozenset(registered(root)))
+
+
+def how_run(root: Path, path: str, r: Runs) -> str | None:
+    """"step" when every change runs path, "model" when only CHECK_FULL=1 does, None when nothing does."""
+    if path.endswith(".cs") and path.startswith(str(Path(RUNNER).parent) + "/"):
+        if RUNNER_PROJECT not in r.step:
+            return None
+        declared = set(re.findall(r"\bclass\s+(\w+)", (root / path).read_text(encoding="utf-8")))
+        return "step" if path == RUNNER or declared & r.registered else None
+    folder = path.startswith(".claude/skills/verify-") and (root / path).is_dir()
+    for kind, paths in (("step", r.step), ("model", r.model)):
+        if path in paths or (folder and any(p.startswith(path.rstrip("/") + "/") for p in paths)):
+            return kind
+    return None
+
+
+def braced(code: str, start: int) -> str:
+    """The text between the brace at start and its match."""
+    depth = 0
+    for i in range(start, len(code)):
+        depth += {"{": 1, "}": -1}.get(code[i], 0)
+        if depth == 0:
+            return code[start + 1:i]
+    return ""
+
+
+def python_scopes(path: Path) -> set[str]:
     names = set()
 
     def visit(node, prefix):
@@ -113,7 +286,7 @@ def python_scopes(path):
     return names
 
 
-def swift_scopes(path):
+def swift_scopes(path: Path) -> set[str]:
     """Dotted names of every Swift function or property with a body, using boundary_entries' scanner."""
     names, stack, pending = set(), [], None
     for m in entries.TOKEN.finditer(entries.swift_code(path.read_text(encoding="utf-8"))):
@@ -138,20 +311,24 @@ def swift_scopes(path):
     return names
 
 
-def csharp_has(path, scope):
-    """shortcut: a regex, so Type must be declared in the file and Method declared with a modifier somewhere in it,
-    without checking that the method sits inside that type; upgrade to Roslyn if a cell names a nested type."""
+def csharp_has(path: Path, scope: str) -> bool:
+    """Type.Method: Method is declared inside the body of Type (nested types by dotted path)."""
     *types, method = scope.split(".")
-    code = entries.swift_code(path.read_text(encoding="utf-8"))  # C# comments and strings blank the same way
-    if any(not re.search(rf"\b(?:class|struct|record|interface|enum)\s+{re.escape(t)}\b", code) for t in types):
+    if not types:
         return False
+    code = csharp_code(path.read_text(encoding="utf-8"))
+    for name in types:
+        m = re.search(rf"\b(?:class|struct|record|interface)\s+{re.escape(name)}\b[^{{;]*\{{", code)
+        if not m:
+            return False
+        code = braced(code, m.end() - 1)
     modifiers = r"(?:public|private|protected|internal|static|async|sealed|override|virtual|readonly)"
     return re.search(rf"^\s*(?:{modifiers}\s+)+[^=;\n]*?\b{re.escape(method)}\s*(?:<[^>\n]*>)?\s*\(", code, re.M) is not None
 
 
-def entry_exists(cell):
+def entry_exists(root: Path, cell: str) -> bool:
     path, _, scope = cell.partition(":")
-    file = ROOT / path
+    file = root / path
     if not scope or not file.is_file():
         return False
     if file.suffix == ".py":
@@ -163,66 +340,135 @@ def entry_exists(cell):
     return False
 
 
-def table(lines):
-    """Rows of the boundary table as dicts keyed by header, with the 1-based line number under '_line'."""
+def table(lines: list[str], errors: list[str], name: str) -> list[dict[str, str]]:
+    """Rows of the boundary table keyed by header, with the 1-based line number under '_line'."""
     for i, line in enumerate(lines):
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if line.startswith("|") and all(c in cells for c in COLUMNS):
-            rows = []
-            for j in range(i + 2, len(lines)):
-                if not lines[j].startswith("|"):
-                    break
-                values = [c.strip() for c in lines[j].strip().strip("|").split("|")]
-                rows.append({**dict(zip(cells, values)), "_line": j + 1})
-            return rows
-    return None
+        header = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not (line.startswith("|") and all(c in header for c in COLUMNS)):
+            continue
+        if i + 1 >= len(lines) or not SEPARATOR.fullmatch(lines[i + 1].strip()):
+            errors.append(f"{name}:{i + 2}: (f) no separator row under the header")
+            return []
+        rows, j = [], i + 2
+        while j < len(lines) and lines[j].startswith("|"):
+            values = [c.strip() for c in lines[j].strip().strip("|").split("|")]
+            if len(values) != len(header):
+                errors.append(f"{name}:{j + 1}: (f) {len(values)} cells, the header has {len(header)}")
+            elif "" in values:
+                errors.append(f"{name}:{j + 1}: (f) empty cell under {header[values.index('')]}")
+            rows.append({**dict(zip(header, values)), "_line": str(j + 1)})
+            j += 1
+        for k in range(j, len(lines)):
+            if lines[k].startswith("## "):
+                break
+            if lines[k].lstrip().startswith("|"):
+                errors.append(f"{name}:{k + 1}: (f) table line after the table ended at line {j}")
+        ids = [row.get("#", "") for row in rows]
+        if ids != IDS:
+            errors.append(f"{name}: (f) boundary ids are {ids}, want {IDS}")
+        return rows
+    errors.append(f"{name}: (f) no table with the columns {', '.join(COLUMNS)}")
+    return []
 
 
-def issues(lines):
-    """(line number, text) of each top-level bullet under the known-issue heading."""
-    out, inside = [], False
-    for i, line in enumerate(lines, 1):
+def items(cell: str, pattern: re.Pattern[str]) -> list[re.Match[str]] | None:
+    """The 、-joined items of a cell, or None when any item is not a whole match of pattern."""
+    found = [pattern.fullmatch(part.strip()) for part in cell.split("、")]
+    return None if None in found else [m for m in found if m]
+
+
+def merged_prs() -> set[str] | None:
+    """PR numbers merged into this repository's history; history comes from the script's own repository."""
+    log = subprocess.run(["git", "-C", str(REPO), "log", "--merges", "--format=%s"], capture_output=True, text=True, check=False)
+    if log.returncode != 0:
+        return None
+    return set(re.findall(r"^Merge pull request (#\d+) ", log.stdout, re.M))
+
+
+def issues(lines: list[str], errors: list[str], name: str) -> int:
+    inside, bullets, known = False, 0, None
+    own = os.environ.get("BOUNDARY_LIST_PR", "").strip()  # empty on push runs
+    for n, line in enumerate(lines, 1):
         if line.startswith("## "):
             inside = line.strip() == ISSUES
-        elif inside and line.startswith("- "):
-            out.append((i, line))
-    return out
-
-
-def check(doc=DOC):
-    lines = doc.read_text(encoding="utf-8").splitlines()
-    rows, errors = table(lines), []
-    if rows is None:
-        errors.append(f"{doc.name}: no table with the columns {', '.join(COLUMNS)}")
-        rows = []
-    paths = reached()
-    for row in rows:
-        where = f"{doc.name}:{row['_line']}"
-        entry_cells = TICK.findall(row.get(COLUMNS[0], ""))
-        guards = TICK.findall(row.get(COLUMNS[1], ""))
-        manual = TICK.findall(row.get(COLUMNS[2], ""))
-        if not entry_cells:
-            errors.append(f"{where}: (c) no typed entry named")
-        errors += [f"{where}: (c) typed entry {e} does not exist" for e in entry_cells if not entry_exists(e)]
-        if not guards:
-            errors.append(f"{where}: (b) no check guards this boundary")
-        for path in guards + manual:
-            if not (ROOT / path).exists():
-                errors.append(f"{where}: (a) check {path} does not exist")
-            elif path in guards and not reachable(path, paths):
-                errors.append(f"{where}: (b) check {path} is not run by tests/check.sh or .github/workflows; move it to {COLUMNS[2]} or wire it in")
-    bullets = issues(lines)
+            continue
+        if not inside or not line.strip():
+            continue
+        if not line.startswith("- "):
+            if bullets or BULLET.match(line):
+                errors.append(f"{name}:{n}: (d) not a top-level - bullet with a status: {line.strip()[:40]}")
+            continue
+        bullets += 1
+        m = STATUS.match(line)
+        if not m:
+            errors.append(f"{name}:{n}: (d) known issue without 済み（#PR） or 未解決（...）: {line[:40]}")
+            continue
+        for pr in m[1].split("・") if m[1] else []:
+            if pr == f"#{own}":
+                continue
+            known = merged_prs() if known is None else known
+            if known is None:
+                errors.append(f"{name}:{n}: (d) no git history to check {pr}")
+            elif pr not in known:
+                errors.append(f"{name}:{n}: (d) {pr} is not a merged PR in git history nor BOUNDARY_LIST_PR")
     if not bullets:
-        errors.append(f"{doc.name}: no bullets under {ISSUES}")
-    errors += [f"{doc.name}:{n}: (d) known issue without 済み（#PR） or 未解決（...）: {text[:40]}"
-               for n, text in bullets if not STATUS.match(text)]
+        errors.append(f"{name}: (d) no bullets under {ISSUES}")
+    return bullets
+
+
+def check_row(root: Path, row: dict[str, str], r: Runs, where: str) -> list[str]:
+    errors = []
+    entry = items(row.get(COLUMNS[0], ""), ITEM)
+    guard = items(row.get(COLUMNS[1], ""), GUARD_ITEM)
+    manual = [] if row.get(COLUMNS[2]) == "なし" else items(row.get(COLUMNS[2], ""), ITEM)
+    for column, value in zip(COLUMNS, (entry, guard, manual)):
+        if value is None:
+            errors.append(f"{where}: (g) {column} holds text outside its backticked items joined with 、")
+    if row.get(COLUMNS[0]) == "なし":
+        errors.append(f"{where}: (c) no typed entry named")
+    if row.get(COLUMNS[1]) == "なし":
+        errors.append(f"{where}: (b) no check guards this boundary")
+    for m in entry or []:
+        if not entry_exists(root, m[1]):
+            errors.append(f"{where}: (c) typed entry {m[1]} does not exist")
+    for m in [*(guard or []), *(manual or [])]:
+        path, full = m[1], m.re is GUARD_ITEM and bool(m[2])
+        if not (root / path).exists() or ".." in Path(path).parts:
+            errors.append(f"{where}: (a) check {path} does not exist")
+            continue
+        kind = how_run(root, path, r)
+        if m.re is ITEM:
+            if kind:
+                errors.append(f"{where}: (e) manual check {path} is run by tests/check.sh or CI; list it under {COLUMNS[1]}")
+        elif kind is None:
+            errors.append(f"{where}: (b) check {path} is not run by tests/check.sh or .github/workflows; move it to {COLUMNS[2]} or wire it in")
+        elif kind == "model" and not full:
+            errors.append(f"{where}: (b) check {path} runs only with CHECK_FULL=1; mark it （CHECK_FULL）")
+        elif kind == "step" and full:
+            errors.append(f"{where}: (b) check {path} runs on every change; drop （CHECK_FULL）")
+    return errors
+
+
+def check(root: Path = REPO) -> int:
+    doc = root / DOC
+    lines = doc.read_text(encoding="utf-8").splitlines()
+    errors: list[str] = []
+    rows = table(lines, errors, doc.name)
+    r = runs(root)
+    if not r.discover:
+        errors.append("tests/check.sh: no step runs python3 " + " ".join(DISCOVER))
+    for row in rows:
+        errors += check_row(root, row, r, f"{doc.name}:{row['_line']}")
+    bullets = issues(lines, errors, doc.name)
     for error in errors:
         print(f"FAIL {error}", file=sys.stderr)
     if errors:
         return 1
-    print(f"PASS boundary list ({len(rows)} boundaries, {len(bullets)} known issues)")
+    print(f"PASS boundary list ({len(rows)} boundaries, {bullets} known issues)")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(check(Path(sys.argv[1]) if len(sys.argv) > 1 else DOC))
+    parser = argparse.ArgumentParser(description="Check the boundary list against the tree.")
+    parser.add_argument("--root", type=Path, default=REPO)
+    raise SystemExit(check(parser.parse_args().root.resolve()))

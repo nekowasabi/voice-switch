@@ -47,6 +47,8 @@ jobs:
           # downloads tla2tools.jar and NuGet packages and builds the .NET wake check from scratch.
           # Unmeasured: tighten to the first green run's total plus a margin.
           CHECK_BUDGET_SECONDS: "600"
+          # tests/boundary_list.py accepts this PR's own number in 済み（#N） before it is merged; empty on push runs.
+          BOUNDARY_LIST_PR: ${{ github.event.pull_request.number }}
         run: sh tests/check.sh
 
       # Pinned tools for tests/lint/ratchet.sh. GitHub sets CI=true, so a missing tool or another version fails.

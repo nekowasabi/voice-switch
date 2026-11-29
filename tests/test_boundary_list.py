@@ -1,120 +1,241 @@
-"""The boundary list check fails on each kind of drift and passes on the committed doc."""
+"""The boundary list check, driven as a CLI on a small made-up tree: each mutant a reviewer reproduced fails."""
 
-import contextlib
-import io
+import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import boundary_list as b
+SCRIPT = Path(__file__).resolve().parent / "boundary_list.py"
+T = chr(96)
+OWN = "4242"  # stands for this PR's own number, as CI passes it
 
-# Built at run time: a path written in this file would count as run (hop 4 reads the discovered test files).
-UNRUN = ["/".join(p) for p in (("tests", "equivalence.py"), (".claude", "skills", "verify-voice-switch-mac"))]
-TICK = chr(96)
-# A small doc of its own, so these tests keep passing when the real list changes.
-GOOD = "\n".join([
+
+def row(n, entry="src/entry.py:parse", guard=f"{T}tests/alpha.sh{T}", manual="なし"):
+    return f"| {n} | 例 | {T}{entry}{T} | {guard} | {manual} |"
+
+
+DOC = "\n".join([
+    "# 一覧",
+    "",
     "| # | 境界 | 型にする入口 | 守る検査 | 手で走らせる検査 |",
     "|---|---|---|---|---|",
-    f"| 1 | 例 | {TICK}tests/boundary_entries.py:check{TICK} | {TICK}tests/boundary_entries.py{TICK} | なし |",
+    row(1),
+    row(2, guard=f"{T}tests/test_beta.py{T}"),
+    row(3, guard=f"{T}.claude/skills/verify-thing{T}（CHECK_FULL）"),
+    row(4, guard=f"{T}dotnet/VoiceSwitch.Windows.Tests/FooTests.cs{T}"),
+    row(5, entry="src/Thing.cs:Owner.Read", guard=f"{T}tests/gamma.sh{T}、{T}tests/alpha.sh{T}"),
+    row(6, manual=f"{T}tests/manual.sh{T}"),
+    row(7),
+    row(8),
     "",
     "## 既知の問題",
     "",
-    "- 済み（#106）: 直った。",
+    "各項目の頭に状態を書く。",
+    "",
+    f"- 済み（#{OWN}）: 直った。",
     "- 未解決（残り）: まだ。",
     "",
 ])
+CHECK_SH = "\n".join([
+    "#!/bin/sh",
+    "# step \"commented\" sh tests/manual.sh",
+    "step \"alpha\" sh tests/alpha.sh",
+    "step \"python tests\" python3 -m unittest discover -s tests -p 'test_*.py'",
+    "model \"thing\" sh .claude/skills/verify-thing/check.sh design",
+    "",
+])
+WORKFLOW = "\n".join([
+    "name: ci",
+    "on:",
+    "  pull_request:",
+    "jobs:",
+    "  w:",
+    "    runs-on: x",
+    "    steps:",
+    "      - name: build",
+    "        run: dotnet build dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj",
+    "      - name: tests",
+    "        run: dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj",
+    "      - name: gamma",
+    "        run: |",
+    "          echo start",
+    "          sh tests/gamma.sh",
+    "",
+])
+PROGRAM = "\n".join([
+    "var tests = new (string Name, Func<int> Test)[]",
+    "{",
+    "    (\"foo runs\", () => FooTests.Run()),",
+    "};",
+    "",
+])
+FILES = {
+    "docs/renewal-2026-11-29/boundaries.md": DOC,
+    "tests/check.sh": CHECK_SH,
+    ".github/workflows/ci.yml": WORKFLOW,
+    "dotnet/VoiceSwitch.Windows.Tests/Program.cs": PROGRAM,
+    "dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj": "<Project />\n",
+    "dotnet/VoiceSwitch.Windows.Tests/FooTests.cs": "internal static class FooTests { public static int Run() { return 0; } }\n",
+    "src/entry.py": "def parse():\n    return 0\n",
+    "src/Thing.cs": "public static class Owner\n{\n    public static int Read(string s) { return 0; }\n}\npublic static class Other\n{\n}\n",
+    "tests/alpha.sh": "",
+    "tests/gamma.sh": "",
+    "tests/manual.sh": "",
+    "tests/test_beta.py": "",
+    ".claude/skills/verify-thing/check.sh": "",
+}
 
 
-class Broken(unittest.TestCase):
-    def run_on(self, text):
-        with tempfile.TemporaryDirectory() as tmp:
-            doc = Path(tmp) / "boundaries.md"
-            doc.write_text(text, encoding="utf-8")
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
-                code = b.check(doc)
-        return code, err.getvalue()
-
-    def broken(self, old, new):
-        self.assertIn(old, GOOD)
-        return self.run_on(GOOD.replace(old, new, 1))
-
-    def test_fixture_passes(self):
-        self.assertEqual(self.run_on(GOOD), (0, ""))
-
-    def test_missing_check_path(self):
-        code, err = self.broken(f"{TICK}tests/boundary_entries.py{TICK} |", f"{TICK}tests/gone.py{TICK} |")
-        self.assertEqual(code, 1)
-        self.assertIn("(a) check tests/gone.py does not exist", err)
-
-    def test_flag_in_a_check_cell_is_not_a_path(self):
-        code, err = self.broken("| なし |", f"| {TICK}--check{TICK} |")
-        self.assertEqual(code, 1)
-        self.assertIn("(a) check --check does not exist", err)
-
-    def test_check_nothing_runs(self):
-        code, err = self.broken(f"{TICK}tests/boundary_entries.py{TICK} |", f"{TICK}{UNRUN[0]}{TICK} |")
-        self.assertEqual(code, 1)
-        self.assertIn(f"(b) check {UNRUN[0]} is not run", err)
-
-    def test_a_manual_check_only_has_to_exist(self):
-        self.assertEqual(self.broken("| なし |", f"| {TICK}{UNRUN[0]}{TICK} |")[0], 0)
-
-    def test_missing_entry_function(self):
-        code, err = self.broken("boundary_entries.py:check", "boundary_entries.py:checks")
-        self.assertEqual(code, 1)
-        self.assertIn("(c) typed entry tests/boundary_entries.py:checks does not exist", err)
-
-    def test_row_without_entry(self):
-        code, err = self.broken(f"{TICK}tests/boundary_entries.py:check{TICK}", "なし")
-        self.assertEqual(code, 1)
-        self.assertIn("(c) no typed entry named", err)
-
-    def test_issue_without_status(self):
-        code, err = self.broken("- 未解決（残り）:", "- まだ:")
-        self.assertEqual(code, 1)
-        self.assertIn("(d) known issue without", err)
-
-    def test_fixed_needs_a_pr_number(self):
-        code, err = self.broken("- 済み（#106）:", "- 済み:")
-        self.assertEqual(code, 1)
-        self.assertIn("(d)", err)
+def run(*mutations, own=OWN):
+    """Exit code and stderr of the CLI on the made-up tree after each (file, old, new) replacement."""
+    files = dict(FILES)
+    for name, old, new in mutations:
+        assert files[name].count(old) == 1, (name, old)
+        files[name] = files[name].replace(old, new)
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, text in files.items():
+            (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+            (Path(tmp) / name).write_text(text, encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if k != "BOUNDARY_LIST_PR"}
+        env["BOUNDARY_LIST_PR"] = own
+        done = subprocess.run([sys.executable, str(SCRIPT), "--root", tmp], capture_output=True, text=True, env=env, check=False)
+    return done.returncode, done.stdout + done.stderr
 
 
-class Reach(unittest.TestCase):
-    paths = b.reached()
+DOC_FILE, CHECK, CI, RUNNER = "docs/renewal-2026-11-29/boundaries.md", "tests/check.sh", ".github/workflows/ci.yml", "dotnet/VoiceSwitch.Windows.Tests/Program.cs"
 
-    def test_what_runs_is_reached(self):
-        for check in ("tests/test_jev_contract.py",  # unittest discover
-                      "dotnet/VoiceSwitch.Windows.Tests/TrayRunEndTests.cs",  # a .cs under a run .csproj
-                      ".claude/skills/verify-journal-append",  # a skill folder whose script check.sh runs
-                      "tests/triage/main.swift"):  # one hop through tests/triage/run.sh
-            self.assertTrue(b.reachable(check, self.paths), check)
 
-    def test_what_nothing_runs_is_not(self):
-        for check in UNRUN:
-            self.assertFalse(b.reachable(check, self.paths), check)
+class Fixture(unittest.TestCase):
+    def test_passes(self):
+        code, out = run()
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS boundary list", out)
 
-    def test_comments_are_not_commands(self):
-        self.assertFalse(any(line.lstrip().startswith("#") for line in b.commands()))
+
+class NotRun(unittest.TestCase):
+    """A guard fails once nothing runs it, whatever text still names it."""
+
+    def assertNotRun(self, path, *mutations):
+        code, out = run(*mutations)
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"(b) check {path} is not run", out)
+
+    def test_echo(self):
+        self.assertNotRun("tests/alpha.sh", (CHECK, "step \"alpha\" sh tests/alpha.sh", "step \"alpha\" echo tests/alpha.sh"))
+
+    def test_after_false(self):
+        self.assertNotRun("tests/alpha.sh", (CHECK, "step \"alpha\" sh", "false && step \"alpha\" sh"))
+        self.assertNotRun("tests/gamma.sh", (CI, "          sh tests/gamma.sh", "          false && sh tests/gamma.sh"))
+
+    def test_removed_step(self):
+        self.assertNotRun("tests/alpha.sh", (CHECK, "step \"alpha\" sh tests/alpha.sh\n", ""))
+
+    def test_commented_ci_line(self):
+        self.assertNotRun("tests/gamma.sh", (CI, "          sh tests/gamma.sh", "          # sh tests/gamma.sh"))
+
+    def test_ci_step_that_may_fail_or_skip(self):
+        for key in ("continue-on-error: true", "if: failure()"):
+            self.assertNotRun("tests/gamma.sh", (CI, "      - name: gamma\n", f"      - name: gamma\n        {key}\n"))
+
+    def test_workflow_not_on_pull_requests(self):
+        self.assertNotRun("tests/gamma.sh", (CI, "  pull_request:", "  workflow_dispatch:"))
+
+    def test_build_only(self):
+        self.assertNotRun("dotnet/VoiceSwitch.Windows.Tests/FooTests.cs", (CI, "run: dotnet run --project", "run: dotnet build"))
+
+    def test_runner_registration_removed(self):
+        self.assertNotRun("dotnet/VoiceSwitch.Windows.Tests/FooTests.cs", (RUNNER, "() => FooTests.Run()", "() => 0"))
+
+    def test_discover_step_removed(self):
+        code, out = run((CHECK, "step \"python tests\" python3 -m unittest discover -s tests -p 'test_*.py'\n", ""))
+        self.assertEqual(code, 1, out)
+        self.assertIn("no step runs python3 -m unittest discover", out)
+        self.assertIn("(b) check tests/test_beta.py is not run", out)
+
+
+class CheckFull(unittest.TestCase):
+    def test_model_only_needs_the_mark(self):
+        code, out = run((DOC_FILE, "（CHECK_FULL）", ""))
+        self.assertEqual(code, 1, out)
+        self.assertIn("runs only with CHECK_FULL=1", out)
+
+    def test_every_change_check_must_not_carry_it(self):
+        code, out = run((DOC_FILE, f"{T}tests/test_beta.py{T}", f"{T}tests/test_beta.py{T}（CHECK_FULL）"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("runs on every change; drop （CHECK_FULL）", out)
+
+
+class Shape(unittest.TestCase):
+    def assertFails(self, reason, *mutations):
+        code, out = run(*mutations)
+        self.assertEqual(code, 1, out)
+        self.assertIn(reason, out)
+
+    def test_empty_table(self):
+        self.assertFails("(f) boundary ids", (DOC_FILE, DOC[DOC.index(row(1)):DOC.index(row(8)) + len(row(8)) + 1], ""))
+
+    def test_blank_line_inside_table(self):
+        self.assertFails("(f) table line after the table ended", (DOC_FILE, row(1) + "\n", row(1) + "\n\n"))
+
+    def test_duplicate_id(self):
+        self.assertFails("(f) boundary ids", (DOC_FILE, row(8), row(7)))
+
+    def test_column_count(self):
+        self.assertFails("(f) 4 cells", (DOC_FILE, row(7), row(7).replace(" | なし |", " |")))
+
+    def test_empty_cell(self):
+        self.assertFails("(f) empty cell", (DOC_FILE, row(7), row(7).replace("| 例 |", "|  |")))
+
+    def test_missing_separator(self):
+        self.assertFails("(f) no separator row", (DOC_FILE, "|---|---|---|---|---|\n", ""))
+
+    def test_unticked_path(self):
+        self.assertFails("(g) 守る検査 holds text outside", (DOC_FILE, row(7), row(7).replace(f"{T}tests/alpha.sh{T}", f"{T}tests/alpha.sh{T}、tests/nope.sh")))
+        self.assertFails("(g) 型にする入口 holds text outside", (DOC_FILE, row(7), row(7).replace(f"{T}src/entry.py:parse{T}", f"{T}src/entry.py:parse{T} ほか")))
+
+    def test_missing_path(self):
+        self.assertFails("(a) check tests/gone.sh does not exist", (DOC_FILE, row(7), row(7).replace("alpha", "gone")))
+
+    def test_manual_check_that_runs(self):
+        self.assertFails("(e) manual check tests/alpha.sh is run", (DOC_FILE, f"{T}tests/manual.sh{T}", f"{T}tests/alpha.sh{T}"))
 
 
 class Entries(unittest.TestCase):
-    def test_each_language(self):
-        for cell in ("scripts/journal_triage.py:ask_jev", "Sources/voice-switch/TriageService.swift:TriageService.questions",
-                     "dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs:TrayRuntimeSupervisor.RunEnded"):
-            self.assertTrue(b.entry_exists(cell), cell)
-        for cell in ("scripts/journal_triage.py:nope", "Sources/voice-switch/HudView.swift:HudView.hudView",
-                     "dotnet/VoiceSwitch.Windows.Core/PaneRoute.cs:Nope.ParseJevPick", "README.md:x"):
-            self.assertFalse(b.entry_exists(cell), cell)
+    def assertMissing(self, entry):
+        code, out = run((DOC_FILE, "src/Thing.cs:Owner.Read", entry))
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"(c) typed entry {entry} does not exist", out)
+
+    def test_wrong_owner_type(self):
+        self.assertMissing("src/Thing.cs:Other.Read")
+
+    def test_no_type(self):
+        self.assertMissing("src/Thing.cs:Read")
+
+    def test_missing_function(self):
+        code, out = run((DOC_FILE, row(7), row(7, entry="src/entry.py:parsed")))
+        self.assertEqual(code, 1, out)
+        self.assertIn("(c) typed entry src/entry.py:parsed does not exist", out)
 
 
-class Tree(unittest.TestCase):
-    def test_today_passes(self):
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(b.check(), 0)
+class Issues(unittest.TestCase):
+    def test_unknown_pr_number(self):
+        code, out = run(own="4243")
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"(d) #{OWN} is not a merged PR", out)
+
+    def test_status_missing(self):
+        code, out = run((DOC_FILE, "- 未解決（残り）:", "- まだ:"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("(d) known issue without", out)
+
+    def test_bullet_that_is_not_top_level(self):
+        for bullet in ("  - 未解決（残り）:", "* 未解決（残り）:", "1. 未解決（残り）:"):
+            code, out = run((DOC_FILE, "- 未解決（残り）:", bullet))
+            self.assertEqual(code, 1, out)
+            self.assertIn("(d) not a top-level - bullet", out)
 
 
 if __name__ == "__main__":
