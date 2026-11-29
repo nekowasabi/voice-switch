@@ -11,23 +11,31 @@ base=${1:-$(git merge-base HEAD origin/main 2>/dev/null || git merge-base HEAD m
 fail=0
 prod_re='^(Sources/|dotnet/VoiceSwitch\.Windows(\.Core)?/|scripts/|Package\.swift$|Vendor/)'
 check_re='^(tests/|dotnet/VoiceSwitch\.Windows\.Tests/|\.claude/skills/verify-|\.github/|Makefile$)'
-judge() { # $1 = label, stdin = git diff --name-status
+judge() { # $1 = label, $2 = diff range for git diff, stdin = git diff --name-status
   changed=$(awk '{print $1" "$NF}')
   prod=$(printf '%s\n' "$changed" | awk '{print $2}' | grep -E "$prod_re" || true)
   [ -n "$prod" ] || return 0
   # Why: a modified or deleted existing check file in the same unit as production code can hide a weakened check.
   touched=$(printf '%s\n' "$changed" | awk '$1 ~ /^(M|D|R)/ {print $2}' | grep -E "$check_re" || true)
   for f in $touched; do
+    # Why: a fixed diagnostic must leave the lint baseline in the same change; removing lines only tightens the check.
+    case "${f}" in
+      tests/lint/*-baseline.txt)
+        added_lines=$(git diff "${2}" -- "${f}" | grep -E '^\+[^+]' || true)
+        if [ -z "${added_lines}" ]; then continue; fi ;;
+      *) ;;
+    esac
     echo "FAIL $1 $f: existing check file changed together with production code; land the check change in its own commit"
     fail=1
   done
 }
 for c in $(git rev-list --no-merges "$base"..HEAD); do
-  judge "$(git rev-parse --short "$c")" <<EOF
+  short=$(git rev-parse --short "${c}")
+  judge "${short}" "${c}^..${c}" <<EOF
 $(git diff --name-status "$c^" "$c")
 EOF
 done
-judge "working-tree" <<EOF
+judge "working-tree" "HEAD" <<EOF
 $(git diff --name-status HEAD)
 EOF
 # Why: these patterns silence a tool or drop a failing exit code (audit items 2 and 3 were a "| tail").
