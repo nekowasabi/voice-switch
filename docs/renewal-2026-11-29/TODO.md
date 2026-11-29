@@ -5,17 +5,17 @@
 | 工程 | 項目 | 終わりの条件 | 状態 |
 |---|---|---|---|
 | 0 | 基準を固定 | PR #94・#95 をマージし、新しく clone した main でビルドと --vad-selftest が通る | 済み（#94・#95 マージ、clone した main で Build complete! と vad-selftest: ok） |
-| 1a | CI（macOS） | GitHub Actions の macOS 26 ランナーで、キャッシュ無しのビルドと tests/check.sh が通る | PR #96（macOS は緑） |
-| 1b | CI（Windows） | Windows ランナーで dotnet のビルドとテストが通る | PR #96（4 件のテストを直した。CI 待ち） |
+| 1a | CI（macOS） | GitHub Actions の macOS 26 ランナーで、キャッシュ無しのビルドと tests/check.sh が通る | 済み（PR #96 で緑） |
+| 1b | CI（Windows） | Windows ランナーで dotnet のビルドとテストが通る | 済み（4 件のテストを直し、PR #96〜#100 で緑） |
 | 1c | 差分の規則 | 検査ファイルを変える PR が本番コードを変えると落ちる。抑制の追加も落ちる | 実装済み（tests/diff_rules.sh、4 つの場合で確認。ブランチ chore/renewal-phase1-guards） |
-| 1d | main の保護 | 必須の status check を設定する（承認はあなたの手動マージ） | 未着手 |
+| 1d | main の保護 | 必須の status check を設定する（承認はあなたの手動マージ） | 済み（必須の検査 check と windows、最新であること必須、force push と削除は禁止） |
 | 1e | 8 境界の一覧 | 書き手・読み手・副作用・既存データ・確かめ方の表 | 下書き済み（docs/renewal-2026-11-29/boundaries.md、未コミット） |
 | 1f | 比較器の修正 | verify-config-launch が基準側のファイル一覧で取り出す。ファイル分割で落ちない | 済み（手元で 4 条件を確認） |
-| 2 | 診断の基準 | 道具の版を固定し、ファイル・規則・箇所の組で記録。新しい違反だけ落ちる | PR #100（Swift の基準は CI の版で作り直す段つき） |
+| 2 | 診断の基準 | 道具の版を固定し、ファイル・規則・箇所の組で記録。新しい違反だけ落ちる | PR #100（CI 緑。Swift の基準は CI の Xcode 26.6 の版） |
 | 3a | 指摘 10 の接続 | tests/check.sh から指摘 10 の検査が走る | PR #97（済み、壊し版の検出を確認） |
-| 3b | ジャーナルの契約 | Swift と C# の書き手の出力を Python が読む検査（現行・旧形式・1 件削除） | PR #97（Swift と Python は確認。C# は CI 待ち） |
-| 3c | ペイン配送の観察 | Superwhisper 無しでペインへの配送を観察できる検査 | 観察のハーネス済み（今は落ちる。worktree-agent-ad0ccb427ac832fa7 の 0072649） |
-| 3d | DeliveredNotListed | ペインや欄に届けた発話が依頼の一覧に一度も載らない | PR #99（移行用の検査は PR #98） |
+| 3b | ジャーナルの契約 | Swift と C# の書き手の出力を Python が読む検査（現行・旧形式・1 件削除） | PR #97（C# も Windows の CI で通過） |
+| 3c | ペイン配送の観察 | Superwhisper 無しでペインへの配送を観察できる検査 | 済み（PR #99 の回帰テストに統合） |
+| 3d | DeliveredNotListed | ペインや欄に届けた発話が依頼の一覧に一度も載らない | PR #99（CI 緑。移行用の検査は PR #98） |
 | 3e | 入口の型と静的解析 | ジャーナルと振り分けの入口を型にし、厳しい静的解析を通す | 未着手 |
 | 3f | 迂回の禁止 | 入口の外での生の JSON 解析が落ちる | 未着手 |
 | 4 | 残りの境界 | 設定 → Jev → 外部プロセスと Superwhisper → OS と状態判断 | 未着手 |
