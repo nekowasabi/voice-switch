@@ -48,6 +48,7 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("a real 8.3 short name of an intake-unsafe folder reaches Superwhisper unexpanded", HandoffRootTests.RealShortNameReachesSuperwhisper),
     ("a handoff root with .. or mixed separators is normalized alike by the decision and the submit", () => Check(HandoffRootTests.DecisionAndSubmitNormalizeAlike())),
     ("after an upgrade off the shared folder, its crash-left temporary mode is restored once", () => Check(HandoffRootTests.RecoversTheSharedRootAfterAnUpgrade())),
+    ("after an upgrade off the shared folder, the start sweep removes its stale WAVs and follows no link", HandoffRootTests.SweepsTheSharedRootAfterAnUpgrade),
     ("normalizes punctuation and spaces", () => Check(Normalizes())),
     ("reading normalization folds katakana and width", () => Check(ReadingNormalizationFoldsKatakanaAndWidth())),
     ("decides wake and stop commands", () => Check(DecidesCommands())),

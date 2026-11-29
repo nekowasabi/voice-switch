@@ -170,4 +170,70 @@ internal static class HandoffRootTests
             temp.Delete(recursive: true);
         }
     }
+
+    // An upgrade off the ProgramData folder must not strand the WAVs an earlier version left there: the start sweep
+    // removes them by the same age rule as the active root's, and never through a link or beside a foreign entry.
+    public static TestOutcome SweepsTheSharedRootAfterAnUpgrade()
+    {
+        var temp = Directory.CreateTempSubdirectory("vs-handoff-shared-sweep-");
+        try
+        {
+            var stale = DateTime.UtcNow.AddMinutes(-11);
+            string Wav(string dir, string name, DateTime? stamp = null)
+            {
+                Directory.CreateDirectory(dir);
+                var path = Path.Combine(dir, name);
+                File.WriteAllBytes(path, [1]);
+                if (stamp is { } at) File.SetLastWriteTimeUtc(path, at);
+                return path;
+            }
+
+            void Start(string active, string shared) =>
+                _ = new RegisteredSuperwhisperHandoff(active, Path.Combine(temp.FullName, "recordings"), sharedRoot: shared);
+
+            var active = Path.Combine(temp.FullName, "active");
+            var shared = Path.Combine(temp.FullName, "shared", "S-1-5-21-1");
+            var sharedOld = Wav(shared, "old.wav", stale);
+            var sharedFresh = Wav(shared, "fresh.wav");
+            var journal = Path.Combine(shared, "mode-restore.json");
+            File.WriteAllText(journal, JsonSerializer.Serialize(new ModeRestore("before", "temporary")));
+            File.SetLastWriteTimeUtc(journal, stale);
+            Start(active, shared);
+            if (File.Exists(sharedOld) || !File.Exists(sharedFresh) || !File.Exists(journal))
+                return TestOutcome.Fail($"shared root: old={File.Exists(sharedOld)} fresh={File.Exists(sharedFresh)} journal={File.Exists(journal)}");
+
+            // A foreign directory beside the WAVs stops that root's sweep and only that root's.
+            var blocked = Path.Combine(temp.FullName, "blocked");
+            var blockedOld = Wav(blocked, "old.wav", stale);
+            Directory.CreateDirectory(Path.Combine(blocked, "foreign"));
+            var activeOld = Wav(active, "old.wav", stale);
+            Start(active, blocked);
+            if (!File.Exists(blockedOld) || File.Exists(activeOld))
+                return TestOutcome.Fail($"blocked shared root: shared old kept={File.Exists(blockedOld)} active old kept={File.Exists(activeOld)}");
+
+            var absent = Path.Combine(temp.FullName, "absent", "S-1-5-21-1");
+            Start(active, absent);
+            if (Directory.Exists(Path.GetDirectoryName(absent)))
+                return TestOutcome.Fail("a missing shared root was created");
+
+            if (OperatingSystem.IsWindows()) return TestOutcome.Pass();
+            // Links are portable only off Windows: a linked shared root, or a linked WAV in it, deletes nothing.
+            var outside = Path.Combine(temp.FullName, "outside");
+            var outsideOld = Wav(outside, "old.wav", stale);
+            var linkedRoot = Path.Combine(temp.FullName, "linked-root");
+            Directory.CreateSymbolicLink(linkedRoot, outside);
+            Start(active, linkedRoot);
+            var withLink = Path.Combine(temp.FullName, "with-link");
+            var besideLinkOld = Wav(withLink, "old.wav", stale);
+            File.CreateSymbolicLink(Path.Combine(withLink, "stale.wav"), outsideOld);
+            Start(active, withLink);
+            return File.Exists(outsideOld) && File.Exists(besideLinkOld)
+                ? TestOutcome.Pass()
+                : TestOutcome.Fail($"links: outside kept={File.Exists(outsideOld)} beside link kept={File.Exists(besideLinkOld)}");
+        }
+        finally
+        {
+            temp.Delete(recursive: true);
+        }
+    }
 }
