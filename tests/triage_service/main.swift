@@ -232,12 +232,14 @@ func runCases() {
     }
     // The restored row's 自分の作業 button and send() find its destination by the route's id and name, not by its place
     // in the list: after a reorder it still goes there; removed or replaced, no button, and send() sends nowhere.
-    let cases: [(String, [String], Int?, [String], String?)] = [
-        ("restore-self-task-reordered", ["A", "B"], 1, ["B", "A"], "B"),
-        ("restore-self-task-removed", ["B", "A"], nil, ["A"], nil),
-        ("restore-self-task-replaced", ["A", "B"], 1, ["A", "C"], nil),
+    // press: the button, else send() with no candidate given.
+    let cases: [(String, [String], Int?, [String], String?, Bool)] = [
+        ("restore-self-task-reordered", ["A", "B"], 1, ["B", "A"], "B", true),
+        ("restore-self-task-reordered-send", ["A", "B"], 1, ["B", "A"], "B", false),
+        ("restore-self-task-removed", ["B", "A"], nil, ["A"], nil, false),
+        ("restore-self-task-replaced", ["A", "B"], 1, ["A", "C"], nil, false),
     ]
-    for (name, before, switchTo, after, want) in cases {
+    for (name, before, switchTo, after, want, press) in cases {
         guard let (home, id) = pendingRow(name, strip: false, answers: ownTask, kind: "self_task",
                                           routes: candidates(before), switchTo: switchTo),
               let r = run(name, home: home, kind: "self_task", routes: candidates(after)) else { continue }
@@ -250,7 +252,7 @@ func runCases() {
         }
         let choice = r.service.sendChoices(for: proposal).first { $0.kind == .selfTask }
         if choice?.name != want { fail("\(name): 自分の作業 button \(choice?.name ?? "none"), want \(want ?? "none")") }
-        if let choice { r.service.send(rowID, as: choice.kind, routeIndex: choice.route) } else { r.service.send(rowID) }
+        if press, let choice { r.service.send(rowID, as: choice.kind, routeIndex: choice.route) } else { r.service.send(rowID) }
         r.settle(id)
         let sent = want.flatMap { stubs[$0] }.map { [$0] } ?? []
         if r.sends.commands != sent { fail("\(name): sent to \(r.sends.commands), want \(sent)") }
@@ -338,5 +340,5 @@ func runCases() {
 }
 MainActor.assumeIsolated { runCases() }
 
-if failures == 0 { print("PASS triage service: 17 cases over a stubbed HTTP 200 (classification, restore, cache)") }
+if failures == 0 { print("PASS triage service: 18 cases over a stubbed HTTP 200 (classification, restore, cache)") }
 exit(failures == 0 ? 0 : 1)
