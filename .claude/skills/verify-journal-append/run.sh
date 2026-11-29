@@ -75,10 +75,10 @@ unsure-filler-is-filler|C2|scripts/journal_triage.py|if filler >= filler_band["y
 markers-say-filler|C2|scripts/journal_triage.py|else ["unjudged:no-jev"]|else ["filler"]
 context-despite-no-context|C3|scripts/journal_triage.py|if not include_context:|if False:
 send-id|C3|scripts/journal_triage.py|{"text": prior.text, "seconds_before"|{"text": prior.text, "id": prior.id, "seconds_before"
-cache-ignored|C4|scripts/journal_triage.py|if (saved.get("question_hash") == digest|if False and (saved.get("question_hash") == digest
+cache-ignored|C4|scripts/journal_triage.py|answers = reused(|answers = None and reused(
 skip-automatic|C4|scripts/journal_triage.py|if not key:|if not key or entry.origin == "自動":
 markers-before-jev|C4|scripts/journal_triage.py|if not key:|if not key or local_category(entry.text) != ["unjudged:no-jev"]:
-hash-ignored|C4|scripts/journal_triage.py|if (saved.get("question_hash") == digest|if (True
+hash-ignored|C4|scripts/journal_triage.py|and row.get("question_hash") == digest):|):
 error-cached|C5|scripts/journal_triage.py|if answers is not None and entry.id is not None:|if entry.id is not None:
 no-prune|C5|scripts/journal_triage.py|if entry_id in ids or row.get("journal_hash") != journal_hash}|if True}
 log-text|C6|scripts/journal_triage.py|answers = ask_jev(key, state, questions)|answers = ask_jev(key, state, questions); print(entry.text, file=sys.stderr)
