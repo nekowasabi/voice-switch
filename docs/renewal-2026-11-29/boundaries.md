@@ -1,22 +1,40 @@
-# 8 つの境界の一覧（工程 1e、2026-11-29）
+# 8 つの境界の一覧（2026-11-29、main 25414ea で照合）
 
-境界 = データが形を変えて受け渡される場所。作り替えでは、境界ごとに「入口で一度だけ型に変換する」場所を 1 つに決める。この表は、その前に今の姿を記録するもの。行番号は 2026-11-29 の main（99e8bca）で、サブエージェントの調査と私が読んだ箇所による。私が直接読んでいない行は「未確認」と書いた。
+境界 = データが形を変えて受け渡される場所。作り替えでは、境界ごとに「外のデータを一度だけ型に変える場所」（型にする入口）を決め、その外では型を信じる。この表は main 25414ea（PR #115 まで）のコードと照らして書き直した。最初の版（99e8bca、工程 1e）の後に入った PR は #97〜#116。
 
-| # | 境界 | 書き手 | 読み手 | 外への副作用 | 既存データ | 今の確かめ方 | 移す順 |
-|---|---|---|---|---|---|---|---|
-| 1 | ジャーナル JSONL | Sources/voice-switch/DictationJournal.swift、dotnet/VoiceSwitch.Windows.Core/DictationJournal.cs | scripts/journal_triage.py、WakeSafety.swift（eligibleForTriage）、memo-inbox-add / memo-import | ファイル追記、1 件削除 | 利用者の過去の行（delivery 欠落を含む） | verify-journal-append、tests/journal、tests/test_journal_triage.py | 1（工程 3） |
-| 2 | 振り分けの質問・応答・proposals | Resources/triage_questions.json、TriageService.swift、TriageFiles.swift | TriageClassifier.swift、journal_triage.py | proposals.jsonl 追記、送信 | proposals.jsonl、キャッシュ | verify-triage-execution、tests/triage | 1（工程 3、1 と一緒） |
-| 3 | 設定 config.json | 利用者 | Config.swift、VoiceSwitchConfig.cs、journal_triage.py（journalDir だけ） | 起動の可否 | 利用者の設定ファイル | verify-config-launch（Mac のみ）、tests/parity | 2 |
-| 4 | Jev の HTTP | PaneRoute.swift（requestJev）、journal_triage.py（ask_jev）、TmuxPaneRouter.cs | 同じ | 外部 API | なし | tests/triage、journal_triage のテスト（HTTP は模擬） | 3 |
-| 5 | 外部プロセス | PaneRoute.swift（tmux 5 秒）、MacApp.swift（open、osascript ほか）、DictationRuntime.cs（SAPI の PowerShell 子）、SuperwhisperHandoff.cs | 同じ | プロセス起動、貼り付け | なし | verify-voice-switch-mac、verify-voice-switch（Windows） | 4 |
-| 6 | Superwhisper 連携 | MacApp.swift、SuperwhisperModes.swift / .cs、SuperwhisperHandoff.cs | 同じ | モード切替、mode-restore.json | Superwhisper の設定と録音 | verify-voice-switch-mac、verify-voice-switch | 4 |
-| 7 | OS・機器・IPC・環境変数 | CoreAudio、AXUIElement、CGEventTap、Windows の NamedPipe（TrayIpc.cs）、WinMM / WASAPI | 同じ | マイク、HUD、トレイ | なし | verify-mic-*、verify-hud-*、verify-meet-pause* | 5 |
-| 8 | 言語をまたぐ取り決めと検証 | tests/parity、tests/core_sources.py、tests/verification_coverage.py | 全言語 | なし | fixtures | tests/check.sh | 全工程で横断 |
+列の決まり:
 
-## 境界ごとの既知の問題
+- 型にする入口: `ファイル:関数` の形で書く。関数は Python と Swift では型の名前を点でつないだ名前、C# では `型.メソッド` の名前。
+- 守る検査: `tests/check.sh` か `.github/workflows/*.yml` が走らせる検査だけを書く。（CHECK_FULL）と付けたものは、手元で CHECK_FULL=1 のときだけ走る TLA+ のモデル（pre-push が CHECK_FULL=1 で走らせる。CI では走らない）。
+- 手で走らせる検査: 人が実機や手元で走らせる検査。どの自動の検査からも呼ばれない。
+- この表は `tests/boundary_list.py` が検査する。書いたパスと関数があること、守る検査が実際に走ること、既知の問題に状態が付いていることを確かめる。
 
-- 1 と 2: 記録の delivery は配送の前に書かれ、後で直らない（MacApp.swift:961）。ペインや欄に届いた発話が振り分けに渡る（DeliveredNotListed、採用済み）。状態機械は .claude/skills/verify-voice-switch-mac/boundary/。
-- 2: Swift のキャッシュは context を書かず、Python は context の一致を再利用の条件にする（journal_triage.py の再利用条件、未確認）。取り違えではなく、問い直しになるだけと見ている（未検証）。
-- 3: 未知のキーは Swift も C# も黙って無視する。決めたこと: 起動時は警告のログ、--check と検査で拒否。Windows には起動互換の検査が無い。
-- 6: 短縮名に Path.GetFullPath をかけてから判定していたため、本物の 8.3 名は長い名前に戻り、短縮名の分岐は実機で選ばれなかった（2026-11-29 のテスト修正で判明）。PR #110 で修正済み。判定と送信は同じ IntakePath で .. と区切りを文字の上だけでたたみ、8.3 名を展開しない。前の版が ProgramData に残した mode-restore.json も、移行後に一度だけ戻す。Windows の実機での 8.3 名の確認は未検証。
-- 5: C# の tmux 呼び出しに期限が見当たらない（TmuxPaneRouter.cs、未確認）。要求から応答までの期限と、終了時の出力の回収は別の取り決めにする。
+| # | 境界 | 書き手 | 読み手 | 外への副作用 | 既存データ | 型にする入口 | 守る検査 | 手で走らせる検査 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | ジャーナル JSONL | Swift の DictationJournal.record、C# の DictationJournal | journal_triage.py、WakeSafety.swift（eligibleForTriage）、memo-inbox-add / memo-import | ファイル追記、1 件削除 | 利用者の過去の行（delivery 欠落を含む） | `scripts/journal_triage.py:parse_line` | `.claude/skills/verify-journal-append`、`tests/test_journal_contract.py`、`tests/journal`、`tests/test_journal_triage.py`、`tests/boundary_entries.py` | `tests/macos/PaneTriage` |
+| 2 | 振り分けの質問・proposals・キャッシュ・しきい値 | Resources/triage_questions.json、TriageService.swift、TriageFiles.swift、journal_triage.py | TriageClassifier.swift、TriageFiles.swift、journal_triage.py | proposals.jsonl とキャッシュの追記、送信 | proposals.jsonl、キャッシュ、しきい値のファイル | `scripts/journal_triage.py:load_questions`、`scripts/journal_triage.py:records`、`scripts/journal_triage.py:read_thresholds`、`Sources/voice-switch/TriageService.swift:TriageService.questions`、`Sources/voice-switch/TriageFiles.swift:TriageFiles.read`、`Sources/voice-switch/TriageClassifier.swift:TriageClassifier.readThresholds` | `tests/triage/run.sh`、`tests/test_triage_service.py`、`tests/boundary_entries.py`、`.claude/skills/verify-triage-execution`（CHECK_FULL） | なし |
+| 3 | 設定 config.json | 利用者 | Config.swift、VoiceSwitchConfig.cs、journal_triage.py（journalDir だけ） | 起動の可否、未知のキーの警告 | 利用者の設定ファイル | `Sources/voice-switch/Config.swift:ConfigFile.load`、`Sources/voice-switch/Config.swift:UnknownConfigKeys.paths`、`dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs:ConfigLoader.Load`、`dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs:ConfigLoader.UnknownKeys`、`scripts/journal_triage.py:configured_journal` | `.claude/skills/verify-config-launch`、`tests/macos/ConfigUnknownKeys`、`dotnet/VoiceSwitch.Windows.Tests/UnknownConfigKeyTests.cs`、`tests/parity` | なし |
+| 4 | Jev の HTTP | PaneRoute.swift（requestJev）、journal_triage.py（ask_jev）、TmuxPaneRouter.cs（AskJevAsync） | 同じ | 外部 API | なし | `Sources/voice-switch/JevAnswer.swift:parseJevAnswers`、`scripts/journal_triage.py:ask_jev`、`dotnet/VoiceSwitch.Windows.Core/PaneRoute.cs:PaneRoute.ParseJevPick`、`dotnet/VoiceSwitch.Windows.Core/PaneRoute.cs:PaneRoute.ParseJevBodyPick` | `tests/test_jev_contract.py`、`tests/jev_contract`、`tests/parity/fixtures/jev_contract.json`、`tests/triage/run.sh`、`dotnet/VoiceSwitch.Windows.Tests/Program.cs` | なし |
+| 5 | 外部プロセス | PaneRoute.swift（tmux）、MacApp.swift（open、osascript ほか）、DictationRuntime.cs（認識の子プロセス）、TmuxPaneRouter.cs（wsl.exe の tmux） | 同じ | プロセス起動、貼り付け | なし | `Sources/voice-switch/PaneRoute.swift:waitForTmux`、`dotnet/VoiceSwitch.Windows/TmuxPaneRouter.cs:TmuxPaneRouter.RunAsync`、`dotnet/VoiceSwitch.Windows/DictationRuntime.cs:SpeechPowerShellDictationRecognizer.ExchangeAsync`、`dotnet/VoiceSwitch.Windows/SpeechPowerShell.cs:RecognizerMessage.TryParse` | `tests/macos/MacDictationSession`、`dotnet/VoiceSwitch.Windows.Tests/ProcessDeadlineTests.cs`、`.claude/skills/verify-sticky-mode`（CHECK_FULL） | `.claude/skills/verify-voice-switch-mac`、`.claude/skills/verify-voice-switch`、`.claude/skills/verify-voice-switch-dotnet` |
+| 6 | Superwhisper 連携 | MacApp.swift、SuperwhisperModes.swift / .cs、SuperwhisperHandoff.cs | 同じ | モード切替、mode-restore.json、受け渡しの WAV | Superwhisper の設定と録音、前の版の mode-restore.json | `Sources/voice-switch/SuperwhisperModes.swift:superwhisperRuns`、`Sources/voice-switch/MacWakeUI.swift:MacModeRestoreStore.read`、`dotnet/VoiceSwitch.Windows/SuperwhisperHandoff.cs:RegisteredSuperwhisperHandoff.ReadRuns`、`dotnet/VoiceSwitch.Windows.Core/SuperwhisperModes.cs:SuperwhisperRuns.Classify`、`dotnet/VoiceSwitch.Windows/SuperwhisperHandoff.cs:RegisteredSuperwhisperHandoff.RecoverOwnedAsync`、`dotnet/VoiceSwitch.Windows/SuperwhisperHandoff.cs:RegisteredSuperwhisperHandoff.DecideRoot` | `tests/macos/SuperwhisperResult`、`dotnet/VoiceSwitch.Windows.Tests/HandoffRootTests.cs` | `.claude/skills/verify-voice-switch-mac`、`.claude/skills/verify-voice-switch` |
+| 7 | OS・機器・IPC と状態の判断 | CoreAudio、AXUIElement、CGEventTap、Windows の NamedPipe（TrayIpc.cs）、WinMM / WASAPI | 同じ | マイク、HUD、トレイ | なし | `Sources/voice-switch/HudView.swift:hudView`、`dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs:TrayRuntimeSupervisor.RunEnded`、`dotnet/VoiceSwitch.Windows/Tray/TrayIpc.cs:TrayIpcServer.TryParseCommand` | `tests/macos/HudView`、`tests/macos/ListeningPolicy`、`dotnet/VoiceSwitch.Windows.Tests/TrayRunEndTests.cs`、`.claude/skills/verify-hud-blip`（CHECK_FULL）、`.claude/skills/verify-hud-noise`（CHECK_FULL）、`.claude/skills/verify-meet-pause`（CHECK_FULL）、`.claude/skills/verify-meet-pause-windows`（CHECK_FULL）、`.claude/skills/verify-mic-fallback`（CHECK_FULL）、`.claude/skills/verify-mic-live`（CHECK_FULL）、`.claude/skills/verify-mic-port-windows`（CHECK_FULL） | `.claude/skills/verify-voice-switch-mac` |
+| 8 | 言語をまたぐ取り決めと検証 | tests/parity、tests/journal/contract.json、tests/parity/fixtures | 全言語の検査 | なし | 見本のファイル | `tests/parity/run_parity.py:load_json` | `tests/parity`、`tests/journal/contract.json`、`tests/core_sources.py`、`tests/verification_coverage.py`、`tests/boundary_entries.py`、`tests/boundary_list.py` | なし |
+
+## 既知の問題
+
+各項目の頭に状態を書く。済み（#PR 番号）か、未解決（残っていること）。
+
+- 済み（#99）: 1 と 2。ウェイクの発話は、ペインへの配送を試した後で delivery を書くようになった（PaneRoute.swift の deliverWakeDictation）。ペインや欄に届いた発話は振り分けに渡らない（DeliveredNotListed）。
+- 未解決（sticky と貼り付けの delivery は配送の前に書く）: 1。MacApp.swift:962（sticky、履歴、アクション）と MacApp.swift:2235（手元の文字起こし）は、配送の前に意図した delivery を書く。記録は追記だけで書き直さないので、配送に失敗しても直らない。振り分けに渡るのは delivery が無いか history の行だけ（WakeSafety.swift の eligibleForTriage）なので、sticky の貼り付けに失敗して stickyFallback に回った発話も、sticky か pane と記録されたまま依頼の一覧に載らない。
+- 未解決（DeliveredNotListed の回帰テストが走っていない）: 1。tests/macos/PaneTriage/run.sh は tests/check.sh からも CI からも呼ばれない（tests/boundary_list.py の (b) で見つけた）。check.sh に足すのは別の検査だけのコミットで行う。
+- 未解決（Swift のキャッシュに context が無い）: 2。Swift のキャッシュの行（TriageFiles.swift の Cached）は context を書かず、journal_triage.py は context の一致を再利用の条件にする（journal_triage.py:541-543）。Python は Swift の行を使わずに Jev に問い直すだけで、別の答えを取り違えることは無い。Jev への問い合わせが増えるだけなので後回しにしている。
+- 済み（#114）: 3。未知のキーは Swift も C# も起動時に警告し、--check で失敗する（UnknownConfigKeys.paths、ConfigLoader.UnknownKeys）。
+- 済み（#107）: 3。Windows にも起動互換の検査ができた（.claude/skills/verify-config-launch/windows.sh、check.sh から走る）。
+- 未解決（5c）: 4。journal_triage.py の ask_jev は門の質問の答えを任意として扱い、valid_answers は表の質問しか見ない。門の答えが欠けていても、0 から 1 の確率でなくても受け取る。並行する工程 5c で直している。
+- 未解決（C# の Jev の状態が文字列）: 4。TmuxPaneRouter.cs の AskJevAsync と AskJevBodyAsync は、鍵が無いときと失敗したときを "off" と "error" の文字列で返す。Swift と Python は型（JevReply、Answers | None）で返す。残りはこの二つを型にすること。この値はログの欄にもそのまま出るので、型にしたときにログの行が変わるかは未検証。
+- 済み（#108）: 5。C# の tmux 呼び出しに 5 秒の期限が付いた（TmuxPaneRouter.RunAsync、出力の読み取りも期限の内側）。認識の子プロセスにも期限がある（SpeechPowerShellDictationRecognizer.ExchangeAsync、長さは TranscribeDeadline）。
+- 未解決（期限の後に届くことがある）: 5。tmux の send-keys が 5 秒で打ち切られても、止まった tmux サーバーがキーを受け取っていれば後から届く。そのとき貼り付けと二重になる。Mac も同じ。失った発話より二重の行の方が見えるので、既知の限界として残している（TmuxPaneRouter.cs の shortcut の注記）。
+- 未解決（一つの入口が無い）: 5 と 7。Mac の open・osascript の呼び出しと、CoreAudio・AXUIElement・CGEventTap の読み取りには、型にする入口が一つに決まっていない。表に書いたのは、状態の判断を純関数に移した場所（#115 の hudView、#116 の RunEnded）と、期限をまとめた場所だけ。
+- 済み（#110・#111）: 6。短縮名に Path.GetFullPath をかけてから判定していたため、本物の 8.3 名が長い名前に戻り、短縮名の分岐が選ばれなかった。判定と送信は同じ IntakePath で .. と区切りを文字の上だけでたたみ、8.3 名を展開しない。前の版が ProgramData に残した mode-restore.json も、移行後に一度だけ戻す。Windows の実機での 8.3 名の確認は未検証。
+- 未解決（ProgramData の古い WAV が消えない）: 6。RegisteredSuperwhisperHandoff の Sweep は今の受け渡し先だけを掃除する（SuperwhisperHandoff.cs:636-660）。前の版が ProgramData に置いた WAV は、受け渡し先が移った後は誰も消さない。sharedRoot は mode-restore.json を戻すためにだけ使っている。
+- 未解決（macOS で時間を測れない）: 5。.claude/skills/verify-voice-switch-dotnet/verify.sh:169 と :178 の date +%s%3N は GNU date の書き方で、macOS の date ではミリ秒にならない。この検査は Linux の .NET で走らせる前提で、check.sh からも CI からも呼ばれない。
