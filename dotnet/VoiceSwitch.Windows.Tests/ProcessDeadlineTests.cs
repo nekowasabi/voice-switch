@@ -201,7 +201,7 @@ internal static class ProcessDeadlineTests
     // Stands in for wsl.exe: the named tmux call runs script, the others answer like a live server with one pane.
     // exitedFirst returns the scripted call only after its process has exited, so the router's deadline starts after that.
     // handedOver marks the moment the scripted call reaches the router.
-    private static Func<List<int>, Action, Func<ProcessStartInfo, Process?>> FakeWsl(string? scripted, (string Unix, string Windows) script, bool exitedFirst = false) => (started, handedOver) => psi =>
+    internal static Func<List<int>, Action, Func<ProcessStartInfo, Process?>> FakeWsl(string? scripted, (string Unix, string Windows) script, bool exitedFirst = false) => (started, handedOver) => psi =>
     {
         var args = psi.ArgumentList.ToList();
         var call = args.Contains("send-keys") ? "send-keys" : args.Contains("list-panes") ? "list-panes" : "probe";

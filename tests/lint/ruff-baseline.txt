@@ -343,7 +343,6 @@ scripts/pane_route_proof.py:E501:Line too long (100 > 88):if "readonly record st
 scripts/pane_route_proof.py:E501:Line too long (102 > 88):comm = (entry / "comm").read_bytes().split(b"\0", 1)[0].decode("utf-8", "replace").strip()
 scripts/pane_route_proof.py:E501:Line too long (106 > 88):# tmux 3.5a says "no server running"; 3.6a says "server exited unexpectedly" while the socket lingers.
 scripts/pane_route_proof.py:E501:Line too long (108 > 88):return fail(f"resolve jev {row['name']!r} cands[{idx}]={cands[idx]!r} want {row['body']!r}")
-scripts/pane_route_proof.py:E501:Line too long (110 > 88):Pane+body with send-keys failure must paste the body send-keys tried (RouteResult.Body), not the full text
 scripts/pane_route_proof.py:E501:Line too long (110 > 88):return fail("Disposition must return SendFailed carrying the send body when pane set and send failed")
 scripts/pane_route_proof.py:E501:Line too long (112 > 88):if "route is RouteDisposition.Sent or RouteDisposition.SkippedNoBody ? DictationDelivery.Pane" not in modes:
 scripts/pane_route_proof.py:E501:Line too long (117 > 88):others = [pane_id for pane_id, names in agents.items() if "claude" in names and pane_id != node[0]["id"]]
@@ -354,9 +353,6 @@ scripts/pane_route_proof.py:E501:Line too long (89 > 88):Only the quoted send bo
 scripts/pane_route_proof.py:E501:Line too long (89 > 88):return fail("RouteAsync must return RouteResult (disposition + SendFailed body)")
 scripts/pane_route_proof.py:E501:Line too long (89 > 88):swift_fmt = '"#{pane_id}\\t#{window_name}\\t#{pane_title}\\t#{pane_current_command}"'
 scripts/pane_route_proof.py:E501:Line too long (91 > 88):extra = tmux(["new-window", "-d", "-n", "claude", "bash", "--noprofile", "--norc"])
-scripts/pane_route_proof.py:E501:Line too long (91 > 88):return fail("handoff must paste RouteResult.Body on SendFailed, not the full text")
-scripts/pane_route_proof.py:E501:Line too long (93 > 88):if "route.Disposition == RouteDisposition.SendFailed ? route.Body : text" not in handoff:
-scripts/pane_route_proof.py:E501:Line too long (93 > 88):return fail("MacApp must paste route.body on SendFailed, not re-run extractSendBody")
 scripts/pane_route_proof.py:E501:Line too long (93 > 88):return fail(f"candidates {row['name']!r} got {got!r} want {row['candidates']!r}")
 scripts/pane_route_proof.py:E501:Line too long (94 > 88):# Agent-name discovery walks /proc/*/environ, so the live tmux part cannot run on Mac.
 scripts/pane_route_proof.py:E501:Line too long (94 > 88):got = [(pane["id"], pane["window"], pane["title"], pane["command"]) for pane in panes]
