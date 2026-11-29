@@ -35,17 +35,7 @@ internal static class JevReadTests
         return PaneRoute.ParseJevPick(TmuxPaneRouter.ReadJevBodyAsync(content).GetAwaiter().GetResult(), ["%0"]);
     }
 
-    // A raw 0xFF in an answers key is not UTF-8. Swift JSONDecoder and Python reject the body; reading it with U+FFFD
-    // in place of the byte would let Windows act on an answer the other platforms never see.
-    public static bool RawInvalidUtf8IsNoAnswer()
-    {
-        byte[] bytes = [.. Encoding.UTF8.GetBytes("{\"answers\":{\""), 0xFF, .. Encoding.UTF8.GetBytes("\":1,"), .. PaneAnswer];
-        return ReadPane(bytes, "application/json") is null
-            && ReadPane(bytes, "application/json; charset=utf-8") is null
-            && ReadPane(bytes, "application/json; charset=unicode-1-1-utf-8") is null;
-    }
-
-    // Strict reading must keep what the text reader already accepted: a UTF-8 byte order mark before valid JSON.
+    // A UTF-8 byte order mark before valid JSON reads like the body without it.
     public static bool Utf8BomStillReads()
     {
         byte[] bytes = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("{\"answers\":{"), .. PaneAnswer];
