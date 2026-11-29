@@ -32,7 +32,6 @@ from typing import (
 
 if TYPE_CHECKING:
     from collections.abc import (
-        Callable,
         Container,
         Iterable,
         Iterator,
@@ -95,8 +94,11 @@ def json_list(value: object) -> list[object] | None:
 def load_questions() -> Questions:
     """Read the Jev questions this script asks, keyed by question id.
 
-    Read as the app's Codable decodes them: other keys are dropped, so both hash
-    the same wording; a missing or malformed question is a ValueError.
+    Checks only the ids this script asks: each must be an object whose type and
+    instructions are strings and whose criteria is an object of strings, else a
+    ValueError. Other keys are dropped, so the hash matches the app's for the
+    same wording. The app decodes the whole file, so a broken question this
+    script does not ask stops the app but not this script.
     """
     stored = json_object(json.loads(QUESTIONS_PATH.read_text(encoding="utf-8")))
     questions: Questions = {}
@@ -540,7 +542,7 @@ def cache_lines(
 ) -> dict[str, CacheLine]:
     """Read a cache file by id: the last line list reuses, else the last line."""
     lines: dict[str, CacheLine] = {}
-    for entry_id, line, _ in records(path, cache_line, strict=True):
+    for entry_id, line, _ in cache_records(path, strict=True):
         # Why: the app reuses the last line it can, so a later line it cannot
         # use must not hide an earlier one it can.
         if (reused(lines.get(entry_id), digest, include_context=include_context) is None
@@ -619,15 +621,14 @@ def cache_path(device: str, day: date) -> Path:
     return cache_directory() / device / f"{day}.jsonl"
 
 
-def records[T](
-    path: Path, parse: Callable[[JsonObject], T], *,
-    strict: bool = False, unread: bool = False,
-) -> Iterator[tuple[str, T, bytes]]:
-    """Yield (id, parse(object), bytes) for each JSON object line that has an id.
+def records(
+    path: Path, *, strict: bool = False, unread: bool = False,
+) -> Iterator[tuple[str, JsonObject, bytes]]:
+    """Yield (id, object, bytes) for each JSON object line that has an id.
 
-    strict reads a cache line as the app's JSONDecoder does (see ask_jev).
-    unread also yields each other line as ("", parse({}), bytes), for a rewrite
-    to keep.
+    A repeated key keeps its first value, as JSONDecoder does. strict also reads
+    numbers and nesting as JSONDecoder does (see ask_jev). unread also yields
+    each other line as ("", {}, bytes), for a rewrite to keep.
     """
     try:
         stream = path.open("rb")
@@ -638,7 +639,7 @@ def records[T](
             try:
                 body = line.decode(json.detect_encoding(line), "surrogatepass")
                 if not strict:
-                    parsed = json.loads(body)
+                    parsed = json.loads(body, object_pairs_hook=first_key)
                 elif nested_too_deep(body):
                     parsed = None
                 else:
@@ -651,9 +652,17 @@ def records[T](
             row = json_object(parsed)
             entry_id = row.get("id") if row is not None else None
             if row is not None and isinstance(entry_id, str) and entry_id:
-                yield entry_id, parse(row), line
+                yield entry_id, row, line
             elif unread:
-                yield "", parse({}), line
+                yield "", {}, line
+
+
+def cache_records(
+    path: Path, *, strict: bool = False, unread: bool = False,
+) -> Iterator[Record]:
+    """Yield records(path) with each object read as a cache line."""
+    for entry_id, row, line in records(path, strict=strict, unread=unread):
+        yield entry_id, cache_line(row), line
 
 
 def write_atomic(path: Path, content: str | bytes) -> None:
@@ -733,7 +742,7 @@ def prune_other_days(
         paths = sources.get(path.parent.name, [])
         if paths and cached_day == day:
             continue
-        stored = list(records(path, cache_line, unread=True))
+        stored = list(cache_records(path, unread=True))
         if not any(row.get("journal_hash") == journal_hash for _, row, _ in stored):
             continue
         ids = {
@@ -798,12 +807,14 @@ def classify_day(
                         }
                 destinations = decide(answers, thresholds)
             output.append((entry, device, destinations, answers))
-        written = list(records(path, cache_line, unread=True))
-        # Why: the app reads this file too; a re-asked id replaces only the lines
-        # asked the same way, so a --no-context run keeps the app's line.
+        written = list(cache_records(path, unread=True))
+        # Why: the app reads this file too; a re-asked id keeps only its lines
+        # asked the other way, so a --no-context run keeps the app's line, and
+        # drops the lines nobody can reuse (no context, or one not a bool).
         kept = [(entry_id, row, line) for entry_id, row, line in prune_cache(
                     written, {entry.id for entry in entries}, journal_hash)
-                if entry_id not in asked or row.get("context") != include_context]
+                if entry_id not in asked
+                or row.get("context") == (not include_context)]
         kept += [(entry_id, cache_line(row), (json.dumps(row) + "\n").encode("utf-8"))
                  for entry_id, row in asked.items()]
         if kept != written:
@@ -1126,8 +1137,8 @@ def read_labels(directory: Path) -> list[Label]:
     """Return the latest label of each utterance."""
     latest: dict[str, tuple[str, Label]] = {}
     for path in sorted(directory.glob("*.jsonl")):
-        for entry_id, row, _ in records(path, label_line):
-            if row is None:
+        for entry_id, line, _ in records(path):
+            if (row := label_line(line)) is None:
                 continue
             if entry_id not in latest or row["timestamp"] >= latest[entry_id][0]:
                 latest[entry_id] = row["timestamp"], {
