@@ -33,6 +33,11 @@ func journalDelivery(_ id: UUID) -> String {
     return "missing"
 }
 
+func rowCount(_ id: UUID) -> Int {
+    let text = (try? String(contentsOfFile: journalPath, encoding: .utf8)) ?? ""
+    return text.split(separator: "\n").filter { $0.lowercased().contains(id.uuidString.lowercased()) }.count
+}
+
 func sentKeys() -> String { (try? String(contentsOfFile: sentPath, encoding: .utf8)) ?? "" }
 
 var failures = 0
@@ -106,6 +111,73 @@ let stickyStale = UUID()
 let (stickyStaleDelivery, staleRan) = await attemptSticky(stickyStale, "古い口述", generation: history.generation + 1, answer: .sticky)
 expect(stickyStaleDelivery == nil && !staleRan && journalDelivery(stickyStale) == "missing", "stale sticky is not attempted",
        "attempted=\(staleRan) journal=\(journalDelivery(stickyStale))")
+
+// The table every path uses (JournalDelivery.reached): the target when it delivered, else Superwhisper's auto-paste, else
+// history. Each row is driven through deliverThenJournal so the journal and triage show it, not just the value.
+for (target, delivered, pasted, want) in [(JournalDelivery.sticky, true, false, "sticky"), (.pane, true, false, "pane"),
+                                          (.paste, true, false, "paste"), (.action, true, true, "action"),
+                                          (.sticky, false, false, "history"), (.paste, false, false, "history"),
+                                          (.action, false, false, "history"), (.action, false, true, "paste")] {
+    let id = UUID()
+    let (_, _) = await attemptSticky(id, "表の行 \(target) \(delivered) \(pasted)",
+                                     answer: .reached(target, delivered: delivered, superwhisperPasted: pasted))
+    expect(journalDelivery(id) == want && triaged.contains(id) == (want == "history"), "reached(\(target), delivered: \(delivered), superwhisperPasted: \(pasted))",
+           "journal=\(journalDelivery(id)) want=\(want) triage=\(triaged.contains(id))")
+}
+
+// History cleared while the attempt ran: the attempt cannot be taken back, so the row is still journaled (and a row that
+// delivered nothing still reaches triage), but the cleared list stays empty.
+for (answer, want) in [(JournalDelivery.sticky, "sticky"), (.history, "history")] {
+    let id = UUID()
+    let recorded = await deliverThenJournal(id: id, text: "消去中の口述 \(want)", origin: wake, expectedGeneration: history.generation,
+                                            policy: .disabled, history: history) { history.clear(); return answer }
+    let listed = history.snapshot().contains { $0.id == id }
+    expect(recorded == answer && journalDelivery(id) == want && rowCount(id) == 1 && !listed && triaged.contains(id) == (want == "history"),
+           "clear during delivery keeps the \(want) row", "journal=\(journalDelivery(id)) rows=\(rowCount(id)) listed=\(listed) triage=\(triaged.contains(id))")
+}
+
+// Wake actions (deliverActionThenJournal + the real Platform runners): the row follows how the action ended, not its launch,
+// and the handoff does not wait for the exit. These run against DictationHistory.shared, the only history it writes.
+let triagedLock = NSLock()
+var sharedTriaged: Set<UUID> = []
+DictationHistory.shared.journal = history.journal
+DictationHistory.shared.onTriageEntry = { entry, _, _, _ in triagedLock.lock(); sharedTriaged.insert(entry.id); triagedLock.unlock() }
+func sharedListed(_ id: UUID) -> Bool { triagedLock.lock(); defer { triagedLock.unlock() }; return sharedTriaged.contains(id) }
+func settled(_ id: UUID) async -> String {
+    for _ in 0 ..< 100 where journalDelivery(id) == "missing" { try? await Task.sleep(nanoseconds: 50_000_000) }
+    try? await Task.sleep(nanoseconds: 100_000_000)  // add records the row before it calls triage
+    return journalDelivery(id)
+}
+func runAction(_ id: UUID, pasted: Bool = false, clearAfterLaunch: Bool = false,
+               _ start: @escaping (@escaping @Sendable (Bool) -> Void) -> Void) async -> String {
+    await deliverActionThenJournal(id: id, text: "アクションの口述", origin: wake, expectedGeneration: DictationHistory.shared.generation,
+                                   policy: .disabled, superwhisperPasted: pasted) { start($0) }
+    let atReturn = journalDelivery(id)
+    if clearAfterLaunch { DictationHistory.shared.clear() }
+    return atReturn
+}
+let exitURL = { () -> Process in
+    let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh"); p.arguments = ["-c", "sleep 0.3; exit 1"]; return p
+}
+for (name, pasted, clear, want, start) in [
+    ("command exit 42", false, false, "history", { (e: @escaping @Sendable (Bool) -> Void) in
+        _ = Platform.runCommand("cat >/dev/null; sleep 0.3; exit 42", stdin: "x", quiet: true, onExit: e) }),
+    ("command exit 0", false, false, "action", { e in _ = Platform.runCommand("cat >/dev/null; sleep 0.3", stdin: "x", quiet: true, onExit: e) }),
+    ("open exit 1", false, false, "history", { e in _ = Platform.runURLProcess(exitURL(), wait: false, quiet: true, onExit: e) }),
+    ("command not found", false, false, "history", { e in _ = Platform.runCommand("x", environment: ["PATH": ""], quiet: true, onExit: e) }),
+    ("command exit 42 after an auto-paste", true, false, "paste", { e in
+        _ = Platform.runCommand("cat >/dev/null; sleep 0.3; exit 42", stdin: "x", quiet: true, onExit: e) }),
+    ("command exit 42, history cleared before the exit", false, true, "history", { e in
+        _ = Platform.runCommand("cat >/dev/null; sleep 0.3; exit 42", stdin: "x", quiet: true, onExit: e) }),
+] as [(String, Bool, Bool, String, (@escaping @Sendable (Bool) -> Void) -> Void)] {
+    let id = UUID()
+    let atReturn = await runAction(id, pasted: pasted, clearAfterLaunch: clear, start)
+    let row = await settled(id)
+    // sh can exit 127 before deliverActionThenJournal returns, so only the slow commands prove the handoff did not wait.
+    let waited = name == "command not found" || atReturn == "missing"
+    expect(waited && row == want && rowCount(id) == 1 && sharedListed(id) == (want == "history"), "action \(name) is journaled as \(want)",
+           "at-return=\(atReturn) journal=\(row) rows=\(rowCount(id)) triage=\(sharedListed(id))")
+}
 
 if failures > 0 {
     print("FAIL DeliveredNotListed: \(failures) check(s) failed")

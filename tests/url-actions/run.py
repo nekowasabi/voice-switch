@@ -58,8 +58,11 @@ def check_wiring(repo):
     assert mode_override in handoff and enter_mode in handoff
     assert handoff.index(mode_override) < handoff.index(enter_mode)
     # Wake actions and triage routes share executeWakeAction; handoff runs it without waiting, before pane routing.
-    # The handoff journals what the action did (PR R1): success is action, failure is history so triage still sees it.
-    run_action = "await executeWakeAction(action, text: result, app: target?.bundleIdentifier) ? .action : .history"
+    # The handoff journals how the action ended (PR R1): deliverActionThenJournal writes the row when onExit answers, not at
+    # launch, and a failure is paste when Superwhisper's own auto-paste ran (only a mode checked not to paste rules it out).
+    run_action = "_ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier, onExit: exited)"
+    assert "await deliverActionThenJournal(" in handoff and "superwhisperPasted: pasted) { exited in" in handoff
+    assert "let pasted = !(modeRequested && superwhisperAutoPasteDisabled(wantedMode, modeJsons: readSuperwhisperModeJsons()))" in handoff
     route_call = route_marker(handoff)
     assert run_action in handoff and route_call in handoff
     action_pos = handoff.index(run_action)
@@ -74,6 +77,12 @@ def check_wiring(repo):
     assert "case .command(let command)" in execute, "command action must have its own delivery"
     assert "Platform.runCommand(command, stdin: text" in execute, "command action must get the dictation on stdin"
     assert '"VOICE_SWITCH_APP": app' in execute, "command action must name the dictation target app"
+    assert execute.count("onExit: onExit)") == 2, "open and command must hand their exit to onExit"
+    assert "onExit?(true)" in execute and "onExit?(false)" in execute, "a POST must answer onExit"
+    # The other two journal mappings (PR R1): a sticky paste that pasted nothing and a local paste that failed are history.
+    assert "var journalDelivery: JournalDelivery { .reached(paneID == nil ? .sticky : .pane, delivered: state.deliveries > 0) }" in mac
+    local = extract_braced_body(mac, r"private func transcribeToHistory[^\{]*\{")
+    assert "return .reached(.paste, delivered: await MainActor.run { pasteDictation(text, target: target) })" in local
 
 repo = SourceTree(root)
 check_wiring(repo)
@@ -103,7 +112,13 @@ mutations = [
     ("MacApp.swift", "Platform.runCommand(command, stdin: text"),
     ("MacApp.swift", '"VOICE_SWITCH_APP": app'),
     ("MacApp.swift", "process.arguments = action.openArguments(input: text)"),
-    ("MacApp.swift", "app: target?.bundleIdentifier) ? .action : .history"),
+    ("MacApp.swift", "onExit: exited)"),
+    ("MacApp.swift", "superwhisperPasted: pasted) { exited in"),
+    ("MacApp.swift", "modeRequested && superwhisperAutoPasteDisabled(wantedMode"),
+    ("MacApp.swift", "onExit: onExit)"),
+    ("MacApp.swift", "onExit?(false)"),
+    ("MacApp.swift", "delivered: state.deliveries > 0"),
+    ("MacApp.swift", "return .reached(.paste, delivered:"),
     ("MacApp.swift", "if isHead && start == nil"),
     ("MacApp.swift", route_marker(mac_source)),
 ]
