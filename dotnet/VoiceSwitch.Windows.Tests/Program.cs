@@ -37,6 +37,8 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("a body head that completes after Finish reset the session logs no text", () => Check(StopWindowTests.StaleBodyHeadStaysPrivate())),
     ("handoff root decision keeps the short-path resolver's answer as given", () => Check(HandoffRootTests.DecisionKeepsTheShortName())),
     ("a real 8.3 short name of an intake-unsafe folder reaches Superwhisper unexpanded", HandoffRootTests.RealShortNameReachesSuperwhisper),
+    ("a handoff root with .. or mixed separators is normalized alike by the decision and the submit", () => Check(HandoffRootTests.DecisionAndSubmitNormalizeAlike())),
+    ("after an upgrade off the shared folder, its crash-left temporary mode is restored once", () => Check(HandoffRootTests.RecoversTheSharedRootAfterAnUpgrade())),
     ("normalizes punctuation and spaces", () => Check(Normalizes())),
     ("reading normalization folds katakana and width", () => Check(ReadingNormalizationFoldsKatakanaAndWidth())),
     ("decides wake and stop commands", () => Check(DecidesCommands())),
