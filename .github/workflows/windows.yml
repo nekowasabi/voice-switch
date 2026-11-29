@@ -67,3 +67,23 @@ jobs:
       # Without swiftc the Swift harnesses are skipped and the C# and source-contract checks still run.
       - name: Parity
         run: python tests/parity/run_parity.py
+
+      # Measure only: strict C# diagnostics go to a log, with no baseline yet, so this step never fails the job.
+      # Last, because --no-incremental rebuilds the outputs the --no-build steps above ran.
+      - name: Measure C# diagnostics (-warnaserror, AnalysisLevel latest-all)
+        if: always()
+        continue-on-error: true
+        run: |
+          mkdir -p lint-logs
+          for p in VoiceSwitch.Windows.Core VoiceSwitch.Windows VoiceSwitch.Windows.Tests VoiceSwitch.SharedChecks VoiceSwitch.WakeReplay; do
+            rid=""; [ "$p" = VoiceSwitch.Windows ] && rid="-r win-x64"
+            dotnet build "dotnet/$p/$p.csproj" -c Release $rid --no-incremental -warnaserror -p:AnalysisLevel=latest-all \
+              "-flp:logfile=lint-logs/$p.log;verbosity=normal" || echo "$p: dotnet build exit $?"
+          done
+
+      - name: Upload C# diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: csharp-diagnostics
+          path: lint-logs/

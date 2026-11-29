@@ -48,3 +48,30 @@ jobs:
           # Unmeasured: tighten to the first green run's total plus a margin.
           CHECK_BUDGET_SECONDS: "600"
         run: sh tests/check.sh
+
+      # Pinned tools for tests/lint/ratchet.sh. GitHub sets CI=true, so a missing tool or another version fails.
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.4"
+
+      - name: Install shellcheck 0.11.0
+        run: |
+          curl -fsSL https://github.com/koalaman/shellcheck/releases/download/v0.11.0/shellcheck-v0.11.0.darwin.aarch64.tar.xz | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v0.11.0" >> "$GITHUB_PATH"
+
+      # Fails on a diagnostic missing from tests/lint/*-baseline.txt and on a baseline line that no longer occurs.
+      - name: Lint ratchet (Swift, Python, shell)
+        run: sh tests/lint/ratchet.sh
+
+      # Why: the baseline must come from the runner's pinned tool versions, not a developer's newer Swift.
+      # On failure this regenerates it here for review; commit it only after reading the diff.
+      - name: Regenerate the lint baseline for review
+        if: failure()
+        run: sh tests/lint/ratchet.sh --update
+
+      - name: Upload the regenerated baseline
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-baseline
+          path: tests/lint/*-baseline.txt

@@ -31,6 +31,7 @@ judge "working-tree" <<EOF
 $(git diff --name-status HEAD)
 EOF
 # Why: these patterns silence a tool or drop a failing exit code (audit items 2 and 3 were a "| tail").
+# The lint baselines quote existing source lines as data; a suppression added to code shows in the code's own diff.
 pat='swiftlint:disable|#pragma warning disable|\[SuppressMessage|# *type: *ignore|# *noqa|\|\| *true|\| *tail|nonisolated\(unsafe\)|@unchecked Sendable|try!'
 added=$(git diff -U0 "$base" -- . ':(exclude)Vendor/' ':(exclude)tests/diff_rules.sh' ':(exclude)tests/lint/*-baseline.txt' | grep -E '^\+[^+]' | grep -E "$pat" || true)
 if [ -n "$added" ]; then

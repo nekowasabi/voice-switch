@@ -1,0 +1,1011 @@
+# ruff 0.14.9
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `allowed`:def choice(value, allowed, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `argv`:def main(argv=None):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `condition`:def require(condition, message):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `corpus_root`:def evaluate(manifest, observations, corpus_root, runs_root):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `manifest`:def evaluate(manifest, observations, corpus_root, runs_root):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `message`:def require(condition, message):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `minimum`:def integer(value, minimum, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `names`:def fields(value, names, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `observations`:def evaluate(manifest, observations, corpus_root, runs_root):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `pairs`:def unique_object(pairs):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `path`:def load_json(path):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `root`:def verified_file(value, root, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `runs_root`:def evaluate(manifest, observations, corpus_root, runs_root):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def choice(value, allowed, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def digest(value, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def fields(value, names, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def identifier(value, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def integer(value, minimum, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def normalized(value):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def reject_constant(value):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def text(value, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def timestamp(value, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `value`:def verified_file(value, root, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `where`:def choice(value, allowed, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `where`:def digest(value, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `where`:def fields(value, names, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `where`:def identifier(value, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `where`:def integer(value, minimum, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `where`:def text(value, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `where`:def timestamp(value, where):
+scripts/cough_acceptance.py:ANN001:Missing type annotation for function argument `where`:def verified_file(value, root, where):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `choice`:def choice(value, allowed, where):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `digest`:def digest(value, where):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `evaluate`:def evaluate(manifest, observations, corpus_root, runs_root):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `fields`:def fields(value, names, where):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `identifier`:def identifier(value, where):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `integer`:def integer(value, minimum, where):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `load_json`:def load_json(path):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `main`:def main(argv=None):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `normalized`:def normalized(value):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `require`:def require(condition, message):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `text`:def text(value, where):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `timestamp`:def timestamp(value, where):
+scripts/cough_acceptance.py:ANN201:Missing return type annotation for public function `verified_file`:def verified_file(value, root, where):
+scripts/cough_acceptance.py:ANN202:Missing return type annotation for private function `reject_constant`:def reject_constant(value):
+scripts/cough_acceptance.py:ANN202:Missing return type annotation for private function `unique_object`:def unique_object(pairs):
+scripts/cough_acceptance.py:ARG001:Unused function argument: `value`:def reject_constant(value):
+scripts/cough_acceptance.py:C901:`evaluate` is too complex (16 > 10):def evaluate(manifest, observations, corpus_root, runs_root):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def choice(value, allowed, where):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def digest(value, where):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def evaluate(manifest, observations, corpus_root, runs_root):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def fields(value, names, where):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def identifier(value, where):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def integer(value, minimum, where):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def load_json(path):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def main(argv=None):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def normalized(value):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def require(condition, message):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def text(value, where):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def timestamp(value, where):
+scripts/cough_acceptance.py:D103:Missing docstring in public function:def verified_file(value, root, where):
+scripts/cough_acceptance.py:E501:Line too long (100 > 88):f"{where}: short speech needs references; non-speech needs an empty reference list")
+scripts/cough_acceptance.py:E501:Line too long (101 > 88):require(type(manifest["cases"]) is list and manifest["cases"], "cases: expected a nonempty list")
+scripts/cough_acceptance.py:E501:Line too long (101 > 88):require(type(observation["transcript"]) is str and type(observation["retained"]) is bool,
+scripts/cough_acceptance.py:E501:Line too long (102 > 88):"cough_started_case_ids": [key for key in cough if observed[key]["automatic_starts"]],
+scripts/cough_acceptance.py:E501:Line too long (102 > 88):fields(manifest, "schema_version corpus_source label_source labeler labeled_at cases", "manifest")
+scripts/cough_acceptance.py:E501:Line too long (104 > 88):and audio.getnframes() > 0, f"{where}: expected nonempty mono 16 kHz PCM16 WAV")
+scripts/cough_acceptance.py:E501:Line too long (106 > 88):"runs: each variant needs the same revision and candidate controls on both platforms")
+scripts/cough_acceptance.py:E501:Line too long (106 > 88):if counts["cough"] + counts["throat_clear"] < 20 or not counts["cough"] or not counts["throat_clear"]:
+scripts/cough_acceptance.py:E501:Line too long (106 > 88):require(type(run["interjection_filter_enabled"]) is bool, f"{where}: filter flag must be boolean")
+scripts/cough_acceptance.py:E501:Line too long (107 > 88):"short_speech_start_misses": sum(observed[key]["automatic_starts"] == 0 for key in speech),
+scripts/cough_acceptance.py:E501:Line too long (109 > 88):require((case["label"] == "short_speech" and expected and all(normalized(item) for item in expected))
+scripts/cough_acceptance.py:E501:Line too long (110 > 88):"scope": "Supplied-observation evaluation. Human labels and native provenance still need review."}
+scripts/cough_acceptance.py:E501:Line too long (110 > 88):require(not baseline["interjection_filter_enabled"], "runs: baseline interjection filter must be off")
+scripts/cough_acceptance.py:E501:Line too long (113 > 88):"short_speech_retention_misses": len(speech) - sum(observed[key]["retained"] for key in correct),
+scripts/cough_acceptance.py:E501:Line too long (121 > 88):require(declared_bytes <= path.stat().st_size, f"{where}: WAV declares more data than the file contains")
+scripts/cough_acceptance.py:E501:Line too long (125 > 88):"fixed_settings_sha256 automatic_min_speech_ms interjection_filter_enabled evidence observations", where)
+scripts/cough_acceptance.py:E501:Line too long (89 > 88):choice(manifest["label_source"], ("human", "synthetic", "unlabeled"), "label_source")
+scripts/cough_acceptance.py:E501:Line too long (89 > 88):correct = {key for key in speech if observed[key]["automatic_starts"] > 0 and
+scripts/cough_acceptance.py:E501:Line too long (89 > 88):gates = {"zero_cough_automatic_starts": candidate["cough_automatic_starts"] == 0}
+scripts/cough_acceptance.py:E501:Line too long (89 > 88):print(json.dumps({"verdict": "invalid", "error": str(error)}, ensure_ascii=True))
+scripts/cough_acceptance.py:E501:Line too long (89 > 88):{normalized(item) for item in cases[key]["expected_transcripts"]}}
+scripts/cough_acceptance.py:E501:Line too long (91 > 88):and audio.getframerate() == 16000 and audio.getcomptype() == "NONE"
+scripts/cough_acceptance.py:E501:Line too long (91 > 88):cough = [key for key, case in cases.items() if case["label"] != "short_speech"]
+scripts/cough_acceptance.py:E501:Line too long (91 > 88):for name in ("revision", "automatic_min_speech_ms", "interjection_filter_enabled"):
+scripts/cough_acceptance.py:E501:Line too long (91 > 88):require(not observation["retained"] or bool(observation["transcript"].strip()),
+scripts/cough_acceptance.py:E501:Line too long (91 > 88):require(type(run["observations"]) is list, f"{where}: observations must be a list")
+scripts/cough_acceptance.py:E501:Line too long (91 > 88):require(type(value) is str and bool(value.strip()), f"{where}: expected nonempty text")
+scripts/cough_acceptance.py:E501:Line too long (91 > 88):require(type(value) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", value),
+scripts/cough_acceptance.py:E501:Line too long (92 > 88):if not char.isspace() and not unicodedata.category(char).startswith("P"))
+scripts/cough_acceptance.py:E501:Line too long (92 > 88):raise ValueError(f"{where}: expected an ISO 8601 timestamp with timezone") from None
+scripts/cough_acceptance.py:E501:Line too long (92 > 88):return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object,
+scripts/cough_acceptance.py:E501:Line too long (92 > 88):speech = [key for key, case in cases.items() if case["label"] == "short_speech"]
+scripts/cough_acceptance.py:E501:Line too long (93 > 88):fields(run, "id platform variant source revision recorded_at setup_id recognizer_id "
+scripts/cough_acceptance.py:E501:Line too long (93 > 88):if manifest["corpus_source"] != "human_recording" or manifest["label_source"] != "human":
+scripts/cough_acceptance.py:E501:Line too long (93 > 88):return {"verdict": "pass" if accepted else "not_accepted", "evidence_blockers": blockers,
+scripts/cough_acceptance.py:E501:Line too long (94 > 88):require(observation["case_id"] in cases and observation["case_id"] not in indexed,
+scripts/cough_acceptance.py:E501:Line too long (95 > 88):require(type(value) is int and value >= minimum, f"{where}: expected integer >= {minimum}")
+scripts/cough_acceptance.py:E501:Line too long (96 > 88):counts = {label: sum(case["label"] == label for case in cases.values()) for label in LABELS}
+scripts/cough_acceptance.py:E501:Line too long (96 > 88):require(type(observations["schema_version"]) is int and observations["schema_version"] == 1,
+scripts/cough_acceptance.py:E501:Line too long (96 > 88):require(type(run["revision"]) is str and re.fullmatch(r"[0-9a-f]{40}", run["revision"]),
+scripts/cough_acceptance.py:E501:Line too long (98 > 88):"cough_automatic_starts": sum(observed[key]["automatic_starts"] for key in cough),
+scripts/cough_acceptance.py:E501:Line too long (99 > 88):"runs: baseline and candidate need the same setup, recognizer, and fixed settings")
+scripts/cough_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("JSON contains a non-finite number")
+scripts/cough_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("cannot read input JSON") from None
+scripts/cough_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("invalid JSON syntax") from None
+scripts/cough_acceptance.py:EM102:Exception must not use an f-string literal, assign to variable first:raise ValueError(f"{where}: cannot read PCM WAV") from None
+scripts/cough_acceptance.py:EM102:Exception must not use an f-string literal, assign to variable first:raise ValueError(f"{where}: cannot read local evidence file") from None
+scripts/cough_acceptance.py:EM102:Exception must not use an f-string literal, assign to variable first:raise ValueError(f"{where}: expected an ISO 8601 timestamp with timezone") from None
+scripts/cough_acceptance.py:EXE001:Shebang is present but file is not executable:#!/usr/bin/env python3
+scripts/cough_acceptance.py:FURB162:Unnecessary timezone replacement with zero offset:parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+scripts/cough_acceptance.py:PLR0912:Too many branches (15 > 12):def evaluate(manifest, observations, corpus_root, runs_root):
+scripts/cough_acceptance.py:PLR0915:Too many statements (90 > 50):def evaluate(manifest, observations, corpus_root, runs_root):
+scripts/cough_acceptance.py:PLR2004:Magic value used in comparison, consider replacing `16000` with a constant variable:and audio.getframerate() == 16000 and audio.getcomptype() == "NONE"
+scripts/cough_acceptance.py:PLR2004:Magic value used in comparison, consider replacing `20` with a constant variable:if counts["cough"] + counts["throat_clear"] < 20 or not counts["cough"] or not counts["throat_clear"]:
+scripts/cough_acceptance.py:PLR2004:Magic value used in comparison, consider replacing `20` with a constant variable:if counts["short_speech"] < 20:
+scripts/cough_acceptance.py:PLR2004:Magic value used in comparison, consider replacing `2` with a constant variable:require(audio.getnchannels() == 1 and audio.getsampwidth() == 2
+scripts/cough_acceptance.py:T201:`print` found:print(json.dumps(result, indent=2, ensure_ascii=True, allow_nan=False))
+scripts/cough_acceptance.py:T201:`print` found:print(json.dumps({"verdict": "invalid", "error": str(error)}, ensure_ascii=True))
+scripts/cough_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("JSON contains a non-finite number")
+scripts/cough_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("cannot read input JSON") from None
+scripts/cough_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("invalid JSON syntax") from None
+scripts/cough_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError(f"{where}: cannot read PCM WAV") from None
+scripts/cough_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError(f"{where}: cannot read local evidence file") from None
+scripts/cough_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError(f"{where}: expected an ISO 8601 timestamp with timezone") from None
+scripts/cough_acceptance.py:TRY300:Consider moving this statement to an `else` block:return parsed
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `answers`:def decide(answers, thresholds, *, legacy_label=False):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `answers`:def gate(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `answers`:def outcome(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `answers`:def result_row(entry, device, destinations, answers):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `answers`:def valid_answers(answers, *, legacy_label=False):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `argv`:def main(argv=None):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `candidate`:def key(candidate):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `content`:def write_atomic(path, content):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `day`:def cache_path(device, day):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `day`:def classify_day(journal, day, thresholds, *, use_jev, include_context):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `day`:def context_history(paths, day, entries):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `day`:def journal_rows(path, day):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `day`:def listing(rows, day, skipped):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `day`:def prune_other_days(sources, journal_hash, day):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `day`:def review(rows, day, skipped, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `destinations`:def add_label(journal, directory, entry_id, destinations, thresholds, *, use_jev):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `destinations`:def gate(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `destinations`:def outcome(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `destinations`:def result_row(entry, device, destinations, answers):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `destinations`:def valid_destinations(destinations):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `device`:def cache_path(device, day):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `device`:def result_row(entry, device, destinations, answers):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `device`:def sources_by_device(journal, device):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `directory`:def add_label(journal, directory, entry_id, destinations, thresholds, *, use_jev):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `directory`:def read_labels(directory):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `entries`:def context_history(paths, day, entries):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `entries`:def write_cache(path, entries):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `entry_id`:def add_label(journal, directory, entry_id, destinations, thresholds, *, use_jev):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `entry_id`:def find_utterance(journal, entry_id, local_device):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `entry`:def prior_entries(entry, history, instants):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `entry`:def request_state(entry, previous, *, include_context=True):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `entry`:def result_row(entry, device, destinations, answers):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `history`:def prior_entries(entry, history, instants):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `ids`:def prune_cache(stored, ids, journal_hash):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `include_context`:def classify_day(journal, day, thresholds, *, use_jev, include_context):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `include_context`:def request_state(entry, previous, *, include_context=True):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `instants`:def prior_entries(entry, history, instants):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `journal_hash`:def prune_cache(stored, ids, journal_hash):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `journal_hash`:def prune_other_days(sources, journal_hash, day):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `journal`:def add_label(journal, directory, entry_id, destinations, thresholds, *, use_jev):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `journal`:def classify_day(journal, day, thresholds, *, use_jev, include_context):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `journal`:def find_utterance(journal, entry_id, local_device):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `journal`:def sources_by_device(journal, device):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `key`:def ask_jev(key, state, questions):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `labels`:def score(labels, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `labels`:def split_labels(labels):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `labels`:def tune(labels, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `legacy_label`:def decide(answers, thresholds, *, legacy_label=False):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `legacy_label`:def valid_answers(answers, *, legacy_label=False):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `lines`:def gate(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `lines`:def outcome(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `local_device`:def find_utterance(journal, entry_id, local_device):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `metadata`:def display_name(metadata):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `origin`:def gate(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `origin`:def outcome(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `parser`:def classification_options(parser):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `parser`:def common_options(parser):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `path`:def journal_days(path):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `path`:def journal_rows(path, day):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `path`:def journal_sources(path):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `path`:def read_thresholds(path):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `path`:def records(path):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `path`:def write_atomic(path, content):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `path`:def write_cache(path, entries):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `paths`:def context_history(paths, day, entries):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `previous`:def request_state(entry, previous, *, include_context=True):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `questions`:def ask_jev(key, state, questions):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `questions`:def question_hash(questions):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `result`:def eval_text(result):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `result`:def list_text(result):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `row`:def describe_row(row):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `rows`:def listing(rows, day, skipped):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `rows`:def review(rows, day, skipped, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `skipped`:def listing(rows, day, skipped):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `skipped`:def review(rows, day, skipped, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `sources`:def prune_other_days(sources, journal_hash, day):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `state`:def ask_jev(key, state, questions):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `stored`:def prune_cache(stored, ids, journal_hash):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `text`:def gate(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `text`:def local_category(text):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `text`:def outcome(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `thresholds`:def add_label(journal, directory, entry_id, destinations, thresholds, *, use_jev):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `thresholds`:def classify_day(journal, day, thresholds, *, use_jev, include_context):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `thresholds`:def decide(answers, thresholds, *, legacy_label=False):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `thresholds`:def find_thresholds(training, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `thresholds`:def review(rows, day, skipped, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `thresholds`:def score(labels, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `thresholds`:def tune(labels, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `training`:def find_thresholds(training, thresholds):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `use_jev`:def add_label(journal, directory, entry_id, destinations, thresholds, *, use_jev):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `use_jev`:def classify_day(journal, day, thresholds, *, use_jev, include_context):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `value`:def markdown(value):
+scripts/journal_triage.py:ANN001:Missing type annotation for function argument `value`:def probability(value):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `add_label`:def add_label(journal, directory, entry_id, destinations, thresholds, *, use_jev):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `ask_jev`:def ask_jev(key, state, questions):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `cache_directory`:def cache_directory():
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `cache_path`:def cache_path(device, day):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `classification_options`:def classification_options(parser):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `classify_day`:def classify_day(journal, day, thresholds, *, use_jev, include_context):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `common_options`:def common_options(parser):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `configured_device`:def configured_device():
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `configured_journal`:def configured_journal():
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `configured_root`:def configured_root():
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `context_history`:def context_history(paths, day, entries):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `decide`:def decide(answers, thresholds, *, legacy_label=False):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `default_journal_dir`:def default_journal_dir():
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `describe_row`:def describe_row(row):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `display_name`:def display_name(metadata):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `eval_text`:def eval_text(result):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `find_thresholds`:def find_thresholds(training, thresholds):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `find_utterance`:def find_utterance(journal, entry_id, local_device):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `gate`:def gate(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `instant`:def instant(self):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `journal_days`:def journal_days(path):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `journal_rows`:def journal_rows(path, day):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `journal_sources`:def journal_sources(path):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `list_text`:def list_text(result):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `listing`:def listing(rows, day, skipped):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `load_questions`:def load_questions():
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `local_category`:def local_category(text):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `main`:def main(argv=None):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `markdown`:def markdown(value):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `outcome`:def outcome(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `prior_entries`:def prior_entries(entry, history, instants):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `probability`:def probability(value):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `prune_cache`:def prune_cache(stored, ids, journal_hash):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `prune_other_days`:def prune_other_days(sources, journal_hash, day):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `question_hash`:def question_hash(questions):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `read_labels`:def read_labels(directory):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `read_thresholds`:def read_thresholds(path):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `records`:def records(path):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `request_state`:def request_state(entry, previous, *, include_context=True):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `result_row`:def result_row(entry, device, destinations, answers):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `review`:def review(rows, day, skipped, thresholds):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `score`:def score(labels, thresholds):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `sources_by_device`:def sources_by_device(journal, device):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `split_labels`:def split_labels(labels):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `tune`:def tune(labels, thresholds):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `valid_answers`:def valid_answers(answers, *, legacy_label=False):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `valid_destinations`:def valid_destinations(destinations):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `write_atomic`:def write_atomic(path, content):
+scripts/journal_triage.py:ANN201:Missing return type annotation for public function `write_cache`:def write_cache(path, entries):
+scripts/journal_triage.py:ANN202:Missing return type annotation for private function `key`:def key(candidate):
+scripts/journal_triage.py:B905:`zip()` without an explicit `strict=` parameter:boundaries = sorted(set(points) | {(a + b) / 2 for a, b in zip(points, points[1:])})
+scripts/journal_triage.py:D101:Missing docstring in public class:class Utterance:
+scripts/journal_triage.py:D102:Missing docstring in public method:def instant(self):
+scripts/journal_triage.py:D103:Missing docstring in public function:def add_label(journal, directory, entry_id, destinations, thresholds, *, use_jev):
+scripts/journal_triage.py:D103:Missing docstring in public function:def ask_jev(key, state, questions):
+scripts/journal_triage.py:D103:Missing docstring in public function:def cache_directory():
+scripts/journal_triage.py:D103:Missing docstring in public function:def cache_path(device, day):
+scripts/journal_triage.py:D103:Missing docstring in public function:def classification_options(parser):
+scripts/journal_triage.py:D103:Missing docstring in public function:def classify_day(journal, day, thresholds, *, use_jev, include_context):
+scripts/journal_triage.py:D103:Missing docstring in public function:def common_options(parser):
+scripts/journal_triage.py:D103:Missing docstring in public function:def configured_device():
+scripts/journal_triage.py:D103:Missing docstring in public function:def configured_journal():
+scripts/journal_triage.py:D103:Missing docstring in public function:def configured_root():
+scripts/journal_triage.py:D103:Missing docstring in public function:def context_history(paths, day, entries):
+scripts/journal_triage.py:D103:Missing docstring in public function:def default_journal_dir():
+scripts/journal_triage.py:D103:Missing docstring in public function:def describe_row(row):
+scripts/journal_triage.py:D103:Missing docstring in public function:def display_name(metadata):
+scripts/journal_triage.py:D103:Missing docstring in public function:def eval_text(result):
+scripts/journal_triage.py:D103:Missing docstring in public function:def find_thresholds(training, thresholds):
+scripts/journal_triage.py:D103:Missing docstring in public function:def find_utterance(journal, entry_id, local_device):
+scripts/journal_triage.py:D103:Missing docstring in public function:def journal_days(path):
+scripts/journal_triage.py:D103:Missing docstring in public function:def journal_rows(path, day):
+scripts/journal_triage.py:D103:Missing docstring in public function:def list_text(result):
+scripts/journal_triage.py:D103:Missing docstring in public function:def listing(rows, day, skipped):
+scripts/journal_triage.py:D103:Missing docstring in public function:def load_questions():
+scripts/journal_triage.py:D103:Missing docstring in public function:def local_category(text):
+scripts/journal_triage.py:D103:Missing docstring in public function:def main(argv=None):
+scripts/journal_triage.py:D103:Missing docstring in public function:def markdown(value):
+scripts/journal_triage.py:D103:Missing docstring in public function:def prior_entries(entry, history, instants):
+scripts/journal_triage.py:D103:Missing docstring in public function:def probability(value):
+scripts/journal_triage.py:D103:Missing docstring in public function:def prune_cache(stored, ids, journal_hash):
+scripts/journal_triage.py:D103:Missing docstring in public function:def prune_other_days(sources, journal_hash, day):
+scripts/journal_triage.py:D103:Missing docstring in public function:def question_hash(questions):
+scripts/journal_triage.py:D103:Missing docstring in public function:def read_labels(directory):
+scripts/journal_triage.py:D103:Missing docstring in public function:def read_thresholds(path):
+scripts/journal_triage.py:D103:Missing docstring in public function:def records(path):
+scripts/journal_triage.py:D103:Missing docstring in public function:def request_state(entry, previous, *, include_context=True):
+scripts/journal_triage.py:D103:Missing docstring in public function:def result_row(entry, device, destinations, answers):
+scripts/journal_triage.py:D103:Missing docstring in public function:def review(rows, day, skipped, thresholds):
+scripts/journal_triage.py:D103:Missing docstring in public function:def score(labels, thresholds):
+scripts/journal_triage.py:D103:Missing docstring in public function:def sources_by_device(journal, device):
+scripts/journal_triage.py:D103:Missing docstring in public function:def split_labels(labels):
+scripts/journal_triage.py:D103:Missing docstring in public function:def tune(labels, thresholds):
+scripts/journal_triage.py:D103:Missing docstring in public function:def valid_answers(answers, *, legacy_label=False):
+scripts/journal_triage.py:D103:Missing docstring in public function:def valid_destinations(destinations):
+scripts/journal_triage.py:D103:Missing docstring in public function:def write_atomic(path, content):
+scripts/journal_triage.py:D103:Missing docstring in public function:def write_cache(path, entries):
+scripts/journal_triage.py:D205:1 blank line required between summary line and description:"""What the app lets leave the journal: "session" for talk to the work session on screen or another voice
+scripts/journal_triage.py:D205:1 blank line required between summary line and description:"""Where the app sends a row: "drop" (journal only), "memo", "review", or "route:<kind>" (TriageService.classify).
+scripts/journal_triage.py:D209:Multi-line docstring closing quotes should be on a separate line:"""What the app lets leave the journal: "session" for talk to the work session on screen or another voice
+scripts/journal_triage.py:D209:Multi-line docstring closing quotes should be on a separate line:"""Where the app sends a row: "drop" (journal only), "memo", "review", or "route:<kind>" (TriageService.classify).
+scripts/journal_triage.py:D401:First line of docstring should be in imperative mood: "A .jsonl file, or a folder and each folder one level below it, labeled by that folder's name.":"""A .jsonl file, or a folder and each folder one level below it, labeled by that folder's name."""
+scripts/journal_triage.py:D401:First line of docstring should be in imperative mood: "What the app lets leave the journal: "session" for talk to the work session on screen or another voice":"""What the app lets leave the journal: "session" for talk to the work session on screen or another voice
+scripts/journal_triage.py:DTZ011:`datetime.date.today()` used:review_parser.add_argument("day", type=date.fromisoformat, nargs="?", default=date.today(), metavar="YYYY-MM-DD")
+scripts/journal_triage.py:E501:Line too long (100 > 88):if (saved.get("question_hash") == digest and saved.get("context") == include_context
+scripts/journal_triage.py:E501:Line too long (100 > 88):key = (os.environ.get("TYPESAFE_API_KEY") or os.environ.get("JEV_API_KEY")) if use_jev else None
+scripts/journal_triage.py:E501:Line too long (100 > 88):scored = [row for row in labels if valid_answers(row.get("answers"), legacy_label=True)]
+scripts/journal_triage.py:E501:Line too long (101 > 88):*(f"unjudged:{stage}" for stage in ("intent", "content", "kind", "error", "no-jev"))}
+scripts/journal_triage.py:E501:Line too long (101 > 88):if (day is None or timestamp.date() == day) and row.get("delivery") in (None, "history"):
+scripts/journal_triage.py:E501:Line too long (101 > 88):list_parser = commands.add_parser("list", parents=[shared], help="list a day of journal entries")
+scripts/journal_triage.py:E501:Line too long (101 > 88):question = {"unjudged:intent": "wants_action", "unjudged:content": "is_filler"}.get(destinations)
+scripts/journal_triage.py:E501:Line too long (101 > 88):result = add_label(journal, directory / "labels", args.id, args.destinations, thresholds,
+scripts/journal_triage.py:E501:Line too long (102 > 88):# Why: a bad key or a dead network otherwise shows only as unjudged:error rows with no reason.
+scripts/journal_triage.py:E501:Line too long (102 > 88):and answers[f"kind_{kind}"] >= thresholds.get(f"kind_{kind}", DEFAULT_BAND)["yes"]]
+scripts/journal_triage.py:E501:Line too long (102 > 88):body = json.dumps({"state": state, "model": "jev-latest", "questions": questions}).encode("utf-8")
+scripts/journal_triage.py:E501:Line too long (102 > 88):kept[entry.id] = {"id": entry.id, "answers": answers, "question_hash": digest,
+scripts/journal_triage.py:E501:Line too long (102 > 88):review_parser = commands.add_parser("review", parents=[shared], help="rank candidates for review")
+scripts/journal_triage.py:E501:Line too long (103 > 88):"""A .jsonl file, or a folder and each folder one level below it, labeled by that folder's name."""
+scripts/journal_triage.py:E501:Line too long (103 > 88):and (len(destinations) == 1 or all(value.startswith("action:") for value in destinations)))
+scripts/journal_triage.py:E501:Line too long (103 > 88):history.extend(entry for source in paths for entry in journal_rows(source, yesterday) if entry)
+scripts/journal_triage.py:E501:Line too long (103 > 88):if answers and (answers.get("needs_local", 0) >= lines["session"] or OTHER_ASSISTANT.search(text)):
+scripts/journal_triage.py:E501:Line too long (103 > 88):return "memo" if keep >= (lines["keep_automatic"] if origin == "自動" else lines["keep"]) else None
+scripts/journal_triage.py:E501:Line too long (104 > 88):*(label["answers"][qid] for label in training if qid in label["answers"])})
+scripts/journal_triage.py:E501:Line too long (104 > 88):questions = LEGACY_QUESTION_IDS if legacy_label and "kind_delegate" not in answers else QUESTION_IDS
+scripts/journal_triage.py:E501:Line too long (105 > 88):history, instants = context_history(paths, day, entries) if key and include_context else ([], [])
+scripts/journal_triage.py:E501:Line too long (106 > 88):"observed": decide(answers, thresholds) if answers is not None else local_category(entry.text),
+scripts/journal_triage.py:E501:Line too long (106 > 88):GATE_IDS = ("needs_local", "keep_note") # asked with the table, not part of it (TriageClassifier.gateIDs)
+scripts/journal_triage.py:E501:Line too long (106 > 88):except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, RecursionError) as error:
+scripts/journal_triage.py:E501:Line too long (106 > 88):if adjusted["weight"] < baseline["weight"] and adjusted["filler_misses"] <= baseline["filler_misses"]:
+scripts/journal_triage.py:E501:Line too long (106 > 88):not row["destinations"][0].startswith("unjudged:"), row["distance"] is None, row["distance"] or 0,
+scripts/journal_triage.py:E501:Line too long (107 > 88):f'{destinations} · {markdown(row["app"])} · {markdown(row["task"])} — {markdown(row["text"])}')
+scripts/journal_triage.py:E501:Line too long (107 > 88):lines = [f'{describe_row(row)} · ID {markdown(row["id"])}' for row in result["candidates"]]
+scripts/journal_triage.py:E501:Line too long (107 > 88):return {"id": entry.id, "device": device, "timestamp": entry.timestamp.isoformat(), "text": entry.text,
+scripts/journal_triage.py:E501:Line too long (108 > 88):"answers": answers, "question_hash": saved.get("question_hash") if answers is not None else None,
+scripts/journal_triage.py:E501:Line too long (108 > 88):if kinds[0] in ("look_up", "delegate") and (answers or {}).get("needs_local", 0) >= lines["review"]:
+scripts/journal_triage.py:E501:Line too long (108 > 88):{"text": prior.text, "seconds_before": int(entry.instant - prior.instant)} for prior in previous
+scripts/journal_triage.py:E501:Line too long (109 > 88):"""What the app lets leave the journal: "session" for talk to the work session on screen or another voice
+scripts/journal_triage.py:E501:Line too long (109 > 88):tune_parser = commands.add_parser("tune", parents=[shared], help="propose thresholds using saved labels")
+scripts/journal_triage.py:E501:Line too long (111 > 88):label_parser.add_argument("--no-jev", action="store_true", help="record a label for a local-marker result")
+scripts/journal_triage.py:E501:Line too long (111 > 88):print(f"jev request failed: {getattr(error, 'code', '') or type(error).__name__}", file=sys.stderr)
+scripts/journal_triage.py:E501:Line too long (111 > 88):state = {"utterance": {"text": entry.text, "started": entry.origin if entry.origin in STARTED else "不明"}}
+scripts/journal_triage.py:E501:Line too long (112 > 88):answers.update({qid: raw[qid]["noul"] for qid in GATE_IDS if qid in raw}) # the gates are optional here
+scripts/journal_triage.py:E501:Line too long (112 > 88):return journal if journal.suffix.lower() == ".jsonl" or journal == default_journal_dir() else journal.parent
+scripts/journal_triage.py:E501:Line too long (112 > 88):return weight, sum(abs(candidate[q][b] - thresholds[q][b]) for q in QUESTION_IDS for b in ("no", "yes"))
+scripts/journal_triage.py:E501:Line too long (113 > 88):# Why: an answer given without context must not stand in for one asked with it (and the reverse).
+scripts/journal_triage.py:E501:Line too long (113 > 88):children = sorted(child for child in path.iterdir() if not child.name.startswith(".") and child.is_dir())
+scripts/journal_triage.py:E501:Line too long (115 > 88):config = json.loads((Path.home() / ".config" / "voice-switch" / "config.json").read_text(encoding="utf-8"))
+scripts/journal_triage.py:E501:Line too long (115 > 88):if not isinstance(stamp, str) or "T" not in stamp or not isinstance(text, str) or not text.strip():
+scripts/journal_triage.py:E501:Line too long (115 > 88):journal = (getattr(args, "root", None) or getattr(args, "journal_dir", None) or configured_root()).expanduser()
+scripts/journal_triage.py:E501:Line too long (116 > 88):# Among candidates of equal weight, the one nearest the current thresholds wins: the labels pick how far an edge
+scripts/journal_triage.py:E501:Line too long (116 > 88):matches = [f"action:{kind}" for kind, marker in LOCAL_MARKERS.items() if re.search(marker, text, re.IGNORECASE)]
+scripts/journal_triage.py:E501:Line too long (116 > 88):result = {"day": str(day), "actions": [], "thoughts": [], "unjudged": [], "filler_count": 0, "skipped": skipped}
+scripts/journal_triage.py:E501:Line too long (117 > 88):# moves, and a tie must not push it to the smallest value tried (a wants_action yes edge of 0.025 once came out).
+scripts/journal_triage.py:E501:Line too long (117 > 88):return "memo" if keep >= lines["keep_automatic"] else "session" # a note said to the session is still a note
+scripts/journal_triage.py:E501:Line too long (117 > 88):review_parser.add_argument("day", type=date.fromisoformat, nargs="?", default=date.today(), metavar="YYYY-MM-DD")
+scripts/journal_triage.py:E501:Line too long (118 > 88):"""Where the app sends a row: "drop" (journal only), "memo", "review", or "route:<kind>" (TriageService.classify).
+scripts/journal_triage.py:E501:Line too long (119 > 88):label_parser = commands.add_parser("label", parents=[shared], help="record the expected destinations for an entry")
+scripts/journal_triage.py:E501:Line too long (122 > 88):"computer_change": r"\bagent\s*[:：]|エージェント\s*[:：]|(?:エージェント|Claude|Codex|Grok|クロード)(?:に頼|に依頼)",
+scripts/journal_triage.py:E501:Line too long (123 > 88):group = {"action": "actions", "thought": "thoughts", "unjudged": "unjudged"}[destinations[0].partition(":")[0]]
+scripts/journal_triage.py:E501:Line too long (124 > 88):OTHER_ASSISTANT = re.compile(r"^\s*(?:アレクサ|alexa|ok[、,]?\s*(?:グーグル|google)|hey\s*siri|ヘイ\s*シリ)", re.IGNORECASE)
+scripts/journal_triage.py:E501:Line too long (125 > 88):# The app's lines (TriageClassifier.sessionTalk / maybeSessionTalk / worthKeeping). triage_gate_eval.py --sweep tries others.
+scripts/journal_triage.py:E501:Line too long (125 > 88):Not here: the app's extra check for a heavy route or an automatic bot request, which can still move a route to review."""
+scripts/journal_triage.py:E501:Line too long (89 > 88):"write_text": r"\bdraft\s*[:：]|(?:下書き|ドラフト)(?:\s*[:：]|を(?:書いて|作って))",
+scripts/journal_triage.py:E501:Line too long (89 > 88):if answers.get("needs_local", 0) >= lines["session"] or OTHER_ASSISTANT.search(text):
+scripts/journal_triage.py:E501:Line too long (89 > 88):local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+scripts/journal_triage.py:E501:Line too long (89 > 88):text_output = title + "\n" + json.dumps(result["proposal"], indent=2)
+scripts/journal_triage.py:E501:Line too long (90 > 88):display_name(row.get("focusApp")), display_name(row.get("taskchute")),
+scripts/journal_triage.py:E501:Line too long (91 > 88):("time", entry.timestamp.strftime("%H:%M"))) if v}
+scripts/journal_triage.py:E501:Line too long (91 > 88):if not valid_destinations(row.get("target")) or not isinstance(timestamp, str):
+scripts/journal_triage.py:E501:Line too long (91 > 88):if row["id"] == entry_id and row.get("question_hash") == digest), {})
+scripts/journal_triage.py:E501:Line too long (91 > 88):print(text_output if getattr(args, "format", "json") == "text" else json.dumps(result))
+scripts/journal_triage.py:E501:Line too long (91 > 88):state = request_state(entry, previous, include_context=include_context)
+scripts/journal_triage.py:E501:Line too long (92 > 88):QUESTIONS_PATH = Path(__file__).resolve().parents[1] / "Resources" / "triage_questions.json"
+scripts/journal_triage.py:E501:Line too long (92 > 88):for title, group in (("依頼", "actions"), ("考え", "thoughts"), ("未判定", "unjudged")):
+scripts/journal_triage.py:E501:Line too long (92 > 88):if day > date.min and any(e.timestamp.hour == e.timestamp.minute == 0 for e in entries):
+scripts/journal_triage.py:E501:Line too long (92 > 88):return hashlib.sha256(json.dumps(questions, sort_keys=True).encode("utf-8")).hexdigest()
+scripts/journal_triage.py:E501:Line too long (93 > 88):commands.add_parser("eval", parents=[shared], help="score the answers saved with labels")
+scripts/journal_triage.py:E501:Line too long (94 > 88):"self_task": r"\b(?:task|todo)\s*[:：]|(?:タスク|やること)\s*[:：]|タスクに(?:追加|登録)",
+scripts/journal_triage.py:E501:Line too long (94 > 88):state["context"] = {k: v for k, v in (("app", entry.focus_app), ("task", entry.task_name),
+scripts/journal_triage.py:E501:Line too long (95 > 88):and all(isinstance(value, str) and value in DESTINATIONS for value in destinations)
+scripts/journal_triage.py:E501:Line too long (95 > 88):result = {"training_count": len(training), "holdout_count": len(holdout), "proposal": None}
+scripts/journal_triage.py:E501:Line too long (95 > 88):title = "しきい値を保存しました。" if result["applied"] else "しきい値の案"
+scripts/journal_triage.py:E501:Line too long (95 > 88):tune_parser.add_argument("--apply", action="store_true", help="write an accepted proposal")
+scripts/journal_triage.py:E501:Line too long (96 > 88):LEGACY_QUESTION_IDS = ("wants_action", "is_filler", *(f"kind_{kind}" for kind in LOCAL_MARKERS))
+scripts/journal_triage.py:E501:Line too long (96 > 88):boundaries = sorted(set(points) | {(a + b) / 2 for a, b in zip(points, points[1:])})
+scripts/journal_triage.py:E501:Line too long (96 > 88):rows, skipped = classify_day(journal, args.day, thresholds, use_jev=not args.no_jev,
+scripts/journal_triage.py:E501:Line too long (97 > 88):lines.append(f'フィラー {result["filler_count"]} 件 / 読めなかった行 {result["skipped"]} 件')
+scripts/journal_triage.py:E501:Line too long (97 > 88):parser.error("could not read or write triage data, or the requested entry was not found")
+scripts/journal_triage.py:E501:Line too long (97 > 88):previous = prior_entries(entry, history, instants) if include_context else []
+scripts/journal_triage.py:E501:Line too long (97 > 88):write_atomic(threshold_path, json.dumps(result["proposal"], indent=2) + "\n")
+scripts/journal_triage.py:E501:Line too long (99 > 88):f'誤りの重さ {result["weight"]} / フィラーへの取りこぼし {result["filler_misses"]} 件')
+scripts/journal_triage.py:E501:Line too long (99 > 88):ids = {entry.id for source in paths for entry in journal_rows(source, cached_day) if entry}
+scripts/journal_triage.py:E501:Line too long (99 > 88):parser.add_argument("--no-context", action="store_true", help="send only the utterance to Jev")
+scripts/journal_triage.py:E501:Line too long (99 > 88):return (f'- {datetime.fromisoformat(row["timestamp"]):%H:%M:%S} · {markdown(row["device"])} · '
+scripts/journal_triage.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("entry not found")
+scripts/journal_triage.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("invalid thresholds")
+scripts/journal_triage.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("invalid thresholds")
+scripts/journal_triage.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("invalid thresholds")
+scripts/journal_triage.py:EXE001:Shebang is present but file is not executable:#!/usr/bin/env python3
+scripts/journal_triage.py:FURB162:Unnecessary timezone replacement with zero offset:timestamp = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+scripts/journal_triage.py:I001:Import block is un-sorted or un-formatted:from __future__ import annotations
+scripts/journal_triage.py:PLR0911:Too many return statements (7 > 6):def outcome(text, destinations, answers, origin=None, lines=GATE_LINES):
+scripts/journal_triage.py:PLR0913:Too many arguments in function definition (6 > 5):def add_label(journal, directory, entry_id, destinations, thresholds, *, use_jev):
+scripts/journal_triage.py:PLR0915:Too many statements (64 > 50):def main(argv=None):
+scripts/journal_triage.py:PLR2004:Magic value used in comparison, consider replacing `30` with a constant variable:if len(labels) < 30 or not training or not holdout:
+scripts/journal_triage.py:PLR2004:Magic value used in comparison, consider replacing `7` with a constant variable:(training if bucket < 7 else holdout).append(label)
+scripts/journal_triage.py:RUF001:String contains ambiguous `：` (FULLWIDTH COLON). Did you mean `:` (COLON)?:"computer_change": r"\bagent\s*[:：]|エージェント\s*[:：]|(?:エージェント|Claude|Codex|Grok|クロード)(?:に頼|に依頼)",
+scripts/journal_triage.py:RUF001:String contains ambiguous `：` (FULLWIDTH COLON). Did you mean `:` (COLON)?:"computer_change": r"\bagent\s*[:：]|エージェント\s*[:：]|(?:エージェント|Claude|Codex|Grok|クロード)(?:に頼|に依頼)",
+scripts/journal_triage.py:RUF001:String contains ambiguous `：` (FULLWIDTH COLON). Did you mean `:` (COLON)?:"look_up": r"\bresearch\s*[:：]|(?:調査|リサーチ)\s*[:：]|調べて",
+scripts/journal_triage.py:RUF001:String contains ambiguous `：` (FULLWIDTH COLON). Did you mean `:` (COLON)?:"look_up": r"\bresearch\s*[:：]|(?:調査|リサーチ)\s*[:：]|調べて",
+scripts/journal_triage.py:RUF001:String contains ambiguous `：` (FULLWIDTH COLON). Did you mean `:` (COLON)?:"self_task": r"\b(?:task|todo)\s*[:：]|(?:タスク|やること)\s*[:：]|タスクに(?:追加|登録)",
+scripts/journal_triage.py:RUF001:String contains ambiguous `：` (FULLWIDTH COLON). Did you mean `:` (COLON)?:"self_task": r"\b(?:task|todo)\s*[:：]|(?:タスク|やること)\s*[:：]|タスクに(?:追加|登録)",
+scripts/journal_triage.py:RUF001:String contains ambiguous `：` (FULLWIDTH COLON). Did you mean `:` (COLON)?:"write_text": r"\bdraft\s*[:：]|(?:下書き|ドラフト)(?:\s*[:：]|を(?:書いて|作って))",
+scripts/journal_triage.py:RUF001:String contains ambiguous `：` (FULLWIDTH COLON). Did you mean `:` (COLON)?:"write_text": r"\bdraft\s*[:：]|(?:下書き|ドラフト)(?:\s*[:：]|を(?:書いて|作って))",
+scripts/journal_triage.py:RUF007:Prefer `itertools.pairwise()` over `zip()` when iterating over successive pairs:boundaries = sorted(set(points) | {(a + b) / 2 for a, b in zip(points, points[1:])})
+scripts/journal_triage.py:S310:Audit URL open for permitted schemes. Allowing use of `file:` or custom schemes is often unexpected.:with urllib.request.urlopen(request, timeout=10) as response:
+scripts/journal_triage.py:T201:`print` found:print(f"jev request failed: {getattr(error, 'code', '') or type(error).__name__}", file=sys.stderr)
+scripts/journal_triage.py:T201:`print` found:print(text_output if getattr(args, "format", "json") == "text" else json.dumps(result))
+scripts/journal_triage.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("entry not found")
+scripts/journal_triage.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("invalid thresholds")
+scripts/journal_triage.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("invalid thresholds")
+scripts/journal_triage.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("invalid thresholds")
+scripts/journal_triage.py:TRY004:Prefer `TypeError` exception for invalid type:raise ValueError
+scripts/journal_triage.py:TRY301:Abstract `raise` to an inner function:raise ValueError
+scripts/journal_triage.py:TRY301:Abstract `raise` to an inner function:raise ValueError
+scripts/journal_triage.py:UP017:Use `datetime.UTC` alias:"device": device, "timestamp": datetime.now(timezone.utc).isoformat()}
+scripts/journal_triage.py:UP017:Use `datetime.UTC` alias:stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
+scripts/memo-import:ANN001:Missing type annotation for function argument `inbox`:def pending(inbox, memo_text):
+scripts/memo-import:ANN001:Missing type annotation for function argument `inbox`:def run(inbox, tries=5):
+scripts/memo-import:ANN001:Missing type annotation for function argument `memo_text`:def pending(inbox, memo_text):
+scripts/memo-import:ANN001:Missing type annotation for function argument `row`:def entry(row):
+scripts/memo-import:ANN001:Missing type annotation for function argument `tries`:def run(inbox, tries=5):
+scripts/memo-import:ANN201:Missing return type annotation for public function `entry`:def entry(row):
+scripts/memo-import:ANN201:Missing return type annotation for public function `pending`:def pending(inbox, memo_text):
+scripts/memo-import:ANN201:Missing return type annotation for public function `run`:def run(inbox, tries=5):
+scripts/memo-import:D103:Missing docstring in public function:def entry(row):
+scripts/memo-import:D103:Missing docstring in public function:def pending(inbox, memo_text):
+scripts/memo-import:D103:Missing docstring in public function:def run(inbox, tries=5):
+scripts/memo-import:DTZ011:`datetime.date.today()` used:today = datetime.date.today().isoformat()
+scripts/memo-import:E501:Line too long (110 > 88):if isinstance(row, dict) and all(isinstance(row.get(k), str) for k in ("id", "at", "title", "text")) \
+scripts/memo-import:E501:Line too long (112 > 88):"""Copy inbox lines that changelogmemo does not have yet into changelogmemo (newest first, under the date line).
+scripts/memo-import:E501:Line too long (113 > 88):beside the inbox. The inbox stays append only, and an entry is known by its " - id: <id>" line, so the import is
+scripts/memo-import:E501:Line too long (113 > 88):if (now.st_mtime_ns, now.st_size, now.st_ino) != (before.st_mtime_ns, before.st_size, before.st_ino):
+scripts/memo-import:E501:Line too long (113 > 88):memo-inbox-add runs this after each add, so a dictated memo shows up in changelogmemo at once. changelogmemo sits
+scripts/memo-import:E501:Line too long (114 > 88):idempotent: if another writer (an editor, the changelog skill) replaces changelogmemo and drops an entry, the next
+scripts/memo-import:E501:Line too long (124 > 88):return f"* {row['title']} {row['at'][:10]} [note]: [voice-switch]:\n - 内容: {lines[0]}{body}\n - id: {row['id']}\n\n"
+scripts/memo-import:E501:Line too long (125 > 88):Usage: memo-import [inbox] (inbox: argument, else VOICE_SWITCH_MEMO_INBOX, else ~/repos/changelog/voice-switch-inbox.jsonl)
+scripts/memo-import:E501:Line too long (137 > 88):arg = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("VOICE_SWITCH_MEMO_INBOX") or "~/repos/changelog/voice-switch-inbox.jsonl"
+scripts/memo-import:E501:Line too long (96 > 88):print(f"memo-import: changelogmemo kept changing, try again later: {memo}", file=sys.stderr)
+scripts/memo-import:FURB167:Use of regular expression alias `re.M`:known = set(re.findall(r"^ - id: (\S+)$", memo_text, re.M))
+scripts/memo-import:FURB188:Prefer `str.removeprefix()` over conditionally replacing with slice.:rest = rest[1:] if rest.startswith("\n") else rest
+scripts/memo-import:PTH101:`os.chmod()` should be replaced by `Path.chmod()`:os.chmod(tmp, before.st_mode & 0o777)
+scripts/memo-import:PTH105:`os.replace()` should be replaced by `Path.replace()`:os.replace(tmp, memo)
+scripts/memo-import:PTH108:`os.unlink()` should be replaced by `Path.unlink()`:os.unlink(tmp)
+scripts/memo-import:PTH110:`os.path.exists()` should be replaced by `Path.exists()`:if os.path.exists(tmp):
+scripts/memo-import:T201:`print` found:print(f"memo-import: changelogmemo kept changing, try again later: {memo}", file=sys.stderr)
+scripts/memo-inbox-add:ANN201:Missing return type annotation for public function `main`:def main():
+scripts/memo-inbox-add:D103:Missing docstring in public function:def main():
+scripts/memo-inbox-add:E501:Line too long (101 > 88):os.write(fd, line) # one O_APPEND write, so parallel adds never interleave inside a line
+scripts/memo-inbox-add:E501:Line too long (106 > 88):subprocess.run([sys.executable, str(Path(__file__).with_name("memo-import")), str(path)], check=False)
+scripts/memo-inbox-add:E501:Line too long (110 > 88):This script is the only writer of the inbox. After the add it runs memo-import, which copies the new line into
+scripts/memo-inbox-add:E501:Line too long (111 > 88):line = b"\n" + line # a crash cut the last line: leave it alone and start ours on a fresh line
+scripts/memo-inbox-add:E501:Line too long (115 > 88):changelogmemo beside the inbox; if that fails the memo is still safe in the inbox and the next import brings it in.
+scripts/memo-inbox-add:E501:Line too long (119 > 88):path = Path(os.environ.get("VOICE_SWITCH_MEMO_INBOX") or "~/repos/changelog/voice-switch-inbox.jsonl").expanduser()
+scripts/memo-inbox-add:E501:Line too long (121 > 88):line = json.dumps({"id": str(uuid.uuid4()), "at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+scripts/memo-inbox-add:E501:Line too long (125 > 88):"kind": sys.argv[1], "title": TITLES[sys.argv[1]], "text": text}, ensure_ascii=False).encode() + b"\n"
+scripts/memo-inbox-add:E501:Line too long (140 > 88):Usage: memo-inbox-add task|draft|thought < dictation.txt (inbox: VOICE_SWITCH_MEMO_INBOX, else ~/repos/changelog/voice-switch-inbox.jsonl)
+scripts/memo-inbox-add:I001:Import block is un-sorted or un-formatted:import datetime
+scripts/memo-inbox-add:PLR2004:Magic value used in comparison, consider replacing `2` with a constant variable:if len(sys.argv) != 2 or sys.argv[1] not in TITLES:
+scripts/memo-inbox-add:S603:`subprocess` call: check for execution of untrusted input:subprocess.run([sys.executable, str(Path(__file__).with_name("memo-import")), str(path)], check=False)
+scripts/overnight_metrics.py:C901:`parse_metrics` is too complex (33 > 10):def parse_metrics(path: Path, tail: Optional[int] = None) -> dict[str, Any]:
+scripts/overnight_metrics.py:C901:`self_test` is too complex (35 > 10):def self_test() -> int:
+scripts/overnight_metrics.py:COM812:Trailing comma missing:"no pane matched;"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:"tmux: hits=0 jev=off -> skip (no pane matched)\n"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:"tmux: hits=0 jev=off -> skip (no pane matched)\n"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:"tmux: hits=0 jev=suggest@0.90 -> skip (no pane matched; jev suggests %2)\n"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:"tmux: hits=0 jev=suggest@0.90 -> skip (no pane matched; jev suggests %2)\n"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:"w", suffix=".log", delete=False, encoding="utf-8"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:)
+scripts/overnight_metrics.py:COM812:Trailing comma missing:f"H3b jev-suggest 0-panes no-match: {m_jev0['skip_with_panes_but_no_match']}"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:f"H3b send-clears-scan cmd hist: {m_send_clear['skip_pane_cmd_hist']}"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:f"H3b stale cmd hist doubled?: {m_stale['skip_pane_cmd_hist']}"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:f"{m_jev['skip_with_panes_but_no_match']}"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:f"{m_send_clear['skip_with_panes_but_no_match']}"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:f"{m_stale['skip_with_panes_but_no_match']} (want 1)"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:r"dictation not delivered: no target window"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:r"dictation not delivered: send failed"
+scripts/overnight_metrics.py:COM812:Trailing comma missing:r'tmux: scan panes=(\d+) cand=\[([^\]]*)\] key="([^"]*)"'
+scripts/overnight_metrics.py:COM812:Trailing comma missing:sorted(panes_scanned_hist.items(), key=lambda kv: int(kv[0]))
+scripts/overnight_metrics.py:D103:Missing docstring in public function:def iter_lines(path: Path, tail: Optional[int]) -> Iterable[str]:
+scripts/overnight_metrics.py:D103:Missing docstring in public function:def main(argv: Optional[list[str]] = None) -> int:
+scripts/overnight_metrics.py:D103:Missing docstring in public function:def parse_metrics(path: Path, tail: Optional[int] = None) -> dict[str, Any]:
+scripts/overnight_metrics.py:D103:Missing docstring in public function:def percentile(sorted_vals: list[int], p: float) -> Optional[int]:
+scripts/overnight_metrics.py:D103:Missing docstring in public function:def self_test() -> int:
+scripts/overnight_metrics.py:D103:Missing docstring in public function:def wake_fields(line: str) -> tuple[str, str] | None:
+scripts/overnight_metrics.py:E501:Line too long (100 > 88):if m["endSilenceMs_mode"] == m["endSilenceMs_last"] and m["endSilenceMs_hist"].get("1200") == 1:
+scripts/overnight_metrics.py:E501:Line too long (114 > 88):context = "unknown" if not math.isfinite(seconds) or seconds < 0 else "after_input" if seconds < 3 else "idle"
+scripts/overnight_metrics.py:E501:Line too long (132 > 88):"missing_fields": wake_missing_fields, "miss_labels": miss_labels, "miss_contexts": dict(miss_contexts)},
+scripts/overnight_metrics.py:E501:Line too long (132 > 88):matches = re.findall(r"\brule=(strict|relaxed_d2|followup|auto_b)\s+inputIdleSeconds=(-?[0-9]+(?:\.[0-9]+)?)(?=\s|$)", unquoted)
+scripts/overnight_metrics.py:E501:Line too long (89 > 88):f"H3b jev-suggest 0-panes no-match: {m_jev0['skip_with_panes_but_no_match']}"
+scripts/overnight_metrics.py:E501:Line too long (91 > 88):failures.append(f"H3b jev-suggest skip_with_0_panes: {m_jev['skip_with_0_panes']}")
+scripts/overnight_metrics.py:E501:Line too long (93 > 88):+ "dictation timing warn: endSilenceMs unusually high (24000); example is 2400\n"
+scripts/overnight_metrics.py:E501:Line too long (93 > 88):failures.append(f"skip_with_panes_but_no_match: {m['skip_with_panes_but_no_match']}")
+scripts/overnight_metrics.py:E501:Line too long (95 > 88):"endSilenceMs_hist": dict(sorted(end_silence_hist.items(), key=lambda kv: int(kv[0]))),
+scripts/overnight_metrics.py:E501:Line too long (96 > 88):+ "dictation timing warn: startTimeoutMs unusually high (30000); example is 3000\n",
+scripts/overnight_metrics.py:E501:Line too long (98 > 88):# panes=3 skip contributes zsh/node/claude). send's bash/node must NOT appear alone from send.
+scripts/overnight_metrics.py:E501:Line too long (99 > 88):"startTimeoutMs_hist": dict(sorted(start_timeout_hist.items(), key=lambda kv: int(kv[0]))),
+scripts/overnight_metrics.py:PLR0912:Too many branches (33 > 12):def self_test() -> int:
+scripts/overnight_metrics.py:PLR0912:Too many branches (42 > 12):def parse_metrics(path: Path, tail: Optional[int] = None) -> dict[str, Any]:
+scripts/overnight_metrics.py:PLR0915:Too many statements (152 > 50):def parse_metrics(path: Path, tail: Optional[int] = None) -> dict[str, Any]:
+scripts/overnight_metrics.py:PLR0915:Too many statements (88 > 50):def self_test() -> int:
+scripts/overnight_metrics.py:PLR2004:Magic value used in comparison, consider replacing `1e-9` with a constant variable:if abs((m["empty_text_rate"] or 0) - 0.6) > 1e-9:
+scripts/overnight_metrics.py:PLR2004:Magic value used in comparison, consider replacing `1e-9` with a constant variable:if abs((m["empty_text_rate_scored"] or 0) - 0.5) > 1e-9:
+scripts/overnight_metrics.py:PLR2004:Magic value used in comparison, consider replacing `1e-9` with a constant variable:if abs((m["leadingWake_rate"] or 0) - 0.4) > 1e-9:
+scripts/overnight_metrics.py:PLR2004:Magic value used in comparison, consider replacing `1e-9` with a constant variable:if abs((m["tmux_send_rate"] or 0) - (1 / 3)) > 1e-9:
+scripts/overnight_metrics.py:PLR2004:Magic value used in comparison, consider replacing `24000` with a constant variable:if m["endSilenceMs_mode"] == 24000:
+scripts/overnight_metrics.py:PLR2004:Magic value used in comparison, consider replacing `2` with a constant variable:if len(fields) >= 2 and fields[1]:
+scripts/overnight_metrics.py:PLR2004:Magic value used in comparison, consider replacing `2` with a constant variable:if m["jev"].get("off") != 2:
+scripts/overnight_metrics.py:PLR2004:Magic value used in comparison, consider replacing `2` with a constant variable:if m["tmux_disposition"].get("skip (no pane matched)") != 2:
+scripts/overnight_metrics.py:PLR2004:Magic value used in comparison, consider replacing `3` with a constant variable:context = "unknown" if not math.isfinite(seconds) or seconds < 0 else "after_input" if seconds < 3 else "idle"
+scripts/overnight_metrics.py:PLR5501:Use `elif` instead of `else` then `if`, to reduce indentation:else:
+scripts/overnight_metrics.py:RUF046:Value being cast to `int` is already an integer:k = int(round((p / 100.0) * (len(sorted_vals) - 1)))
+scripts/overnight_metrics.py:SIM102:Use a single `if` statement instead of nested `if` statements:if m["endSilenceMs_mode"] == m["endSilenceMs_last"] and m["endSilenceMs_hist"].get("1200") == 1:
+scripts/overnight_metrics.py:T201:`print` found:print(
+scripts/overnight_metrics.py:T201:`print` found:print("SELF-TEST FAIL:", file=sys.stderr)
+scripts/overnight_metrics.py:T201:`print` found:print("SELF-TEST OK")
+scripts/overnight_metrics.py:T201:`print` found:print(f" {f}", file=sys.stderr)
+scripts/overnight_metrics.py:T201:`print` found:print(f"FAIL: missing fixture {FIXTURE}", file=sys.stderr)
+scripts/overnight_metrics.py:T201:`print` found:print(f"error: log not found: {path}", file=sys.stderr)
+scripts/overnight_metrics.py:T201:`print` found:print(json.dumps(m, ensure_ascii=False, indent=2), file=sys.stderr)
+scripts/overnight_metrics.py:T201:`print` found:print(json.dumps(metrics, ensure_ascii=False, indent=2))
+scripts/overnight_metrics.py:T201:`print` found:print(json.dumps({k: m[k] for k in checks}, ensure_ascii=False, indent=2))
+scripts/overnight_metrics.py:UP035:Import from `collections.abc` instead: `Iterable`:from typing import Any, Iterable, Optional
+scripts/overnight_metrics.py:UP045:Use `X | None` for type annotations:def iter_lines(path: Path, tail: Optional[int]) -> Iterable[str]:
+scripts/overnight_metrics.py:UP045:Use `X | None` for type annotations:def main(argv: Optional[list[str]] = None) -> int:
+scripts/overnight_metrics.py:UP045:Use `X | None` for type annotations:def mode_of(hist: Counter[str]) -> Optional[int]:
+scripts/overnight_metrics.py:UP045:Use `X | None` for type annotations:def parse_metrics(path: Path, tail: Optional[int] = None) -> dict[str, Any]:
+scripts/overnight_metrics.py:UP045:Use `X | None` for type annotations:def percentile(sorted_vals: list[int], p: float) -> Optional[int]:
+scripts/overnight_metrics.py:UP045:Use `X | None` for type annotations:end_silence_last: Optional[int] = None
+scripts/overnight_metrics.py:UP045:Use `X | None` for type annotations:last_scan_panes: Optional[int] = None
+scripts/overnight_metrics.py:UP045:Use `X | None` for type annotations:start_timeout_last: Optional[int] = None
+scripts/pane_jev_probe.py:ANN001:Missing type annotation for function argument `key`:def ask(key, utterance, panes):
+scripts/pane_jev_probe.py:ANN001:Missing type annotation for function argument `panes`:def ask(key, utterance, panes):
+scripts/pane_jev_probe.py:ANN001:Missing type annotation for function argument `panes`:def question(panes):
+scripts/pane_jev_probe.py:ANN001:Missing type annotation for function argument `utterance`:def ask(key, utterance, panes):
+scripts/pane_jev_probe.py:ANN201:Missing return type annotation for public function `ask`:def ask(key, utterance, panes):
+scripts/pane_jev_probe.py:ANN201:Missing return type annotation for public function `main`:def main():
+scripts/pane_jev_probe.py:ANN201:Missing return type annotation for public function `question`:def question(panes):
+scripts/pane_jev_probe.py:D103:Missing docstring in public function:def ask(key, utterance, panes):
+scripts/pane_jev_probe.py:D103:Missing docstring in public function:def main():
+scripts/pane_jev_probe.py:D103:Missing docstring in public function:def question(panes):
+scripts/pane_jev_probe.py:E501:Line too long (100 > 88):criteria["none"] = "The dictation does not name or clearly address any one of the listed panes."
+scripts/pane_jev_probe.py:E501:Line too long (102 > 88):"Which listed tmux pane does the speaker address by name (window, title, command, or agent)?",
+scripts/pane_jev_probe.py:E501:Line too long (109 > 88):p["id"]: {"window": p["window"], "title": p["title"], "command": p["command"], "agents": p["agents"]}
+scripts/pane_jev_probe.py:E501:Line too long (112 > 88):headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+scripts/pane_jev_probe.py:E501:Line too long (112 > 88):print(f"{'OK ' if got == want else 'NG '} want={want} got={got} conf={a['confidence']:.2f} {utterance}")
+scripts/pane_jev_probe.py:E501:Line too long (118 > 88):"instructions": "`dictation` is speech-to-text output, so pane names may be misheard or written in katakana. "
+scripts/pane_jev_probe.py:E501:Line too long (93 > 88):{"id": "%2", "window": "dotfiles", "title": "", "command": "node", "agents": ["claude"]},
+scripts/pane_jev_probe.py:E501:Line too long (95 > 88):{"id": "%0", "window": "voice-switch", "title": "editor", "command": "nvim", "agents": []},
+scripts/pane_jev_probe.py:E501:Line too long (96 > 88):Same question shape as `jevRequestBody` in PaneRoute.swift and `PaneRoute.JevRequestBody` in C#.
+scripts/pane_jev_probe.py:E501:Line too long (97 > 88):{"id": "%1", "window": "voice-switch", "title": "", "command": "node", "agents": ["claude"]},
+scripts/pane_jev_probe.py:E501:Line too long (98 > 88):req = urllib.request.Request("https://api.typesafe.ai/v1/systemone", data=body, method="POST",
+scripts/pane_jev_probe.py:EXE001:Shebang is present but file is not executable:#!/usr/bin/env python3
+scripts/pane_jev_probe.py:S310:Audit URL open for permitted schemes. Allowing use of `file:` or custom schemes is often unexpected.:with urllib.request.urlopen(req, timeout=10) as r:
+scripts/pane_jev_probe.py:T201:`print` found:print(f"{'OK ' if got == want else 'NG '} want={want} got={got} conf={a['confidence']:.2f} {utterance}")
+scripts/pane_jev_probe.py:T201:`print` found:print(f"{right}/{len(CASES)}")
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `agents`:def choose(utterance, panes, agents):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `agents`:def hits(utterance, panes, agents):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `agents`:def score(panes, agents, cases):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `agents`:def send_marker(panes, agents, utterance, pane_id, prefix):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `args`:def tmux(args, start=False):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `cases`:def score(panes, agents, cases):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `dictation`:def extract_send_body(dictation):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `dictation`:def send_body_candidates(dictation, labels):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `labels`:def send_body_candidates(dictation, labels):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `msg`:def fail(msg):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `pane_id`:def send_marker(panes, agents, utterance, pane_id, prefix):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `panes`:def choose(utterance, panes, agents):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `panes`:def hits(utterance, panes, agents):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `panes`:def score(panes, agents, cases):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `panes`:def send_marker(panes, agents, utterance, pane_id, prefix):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `prefix`:def send_marker(panes, agents, utterance, pane_id, prefix):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `raw`:def add(raw):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `raw`:def canonical_agent(raw):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `socket_path`:def discover_agents(socket_path):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `start`:def tmux(args, start=False):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `text`:def catalog(text):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `utterance`:def choose(utterance, panes, agents):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `utterance`:def hits(utterance, panes, agents):
+scripts/pane_route_proof.py:ANN001:Missing type annotation for function argument `utterance`:def send_marker(panes, agents, utterance, pane_id, prefix):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `canonical_agent`:def canonical_agent(raw):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `catalog`:def catalog(text):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `check_body_jev_and_resolve_present`:def check_body_jev_and_resolve_present():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `check_candidates_fixture`:def check_candidates_fixture():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `check_extract_fixture`:def check_extract_fixture():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `check_normalizer`:def check_normalizer():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `check_resolve_body_fixture`:def check_resolve_body_fixture():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `check_swift`:def check_swift():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `check_windows_no_body_no_paste`:def check_windows_no_body_no_paste():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `choose`:def choose(utterance, panes, agents):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `discover_agents`:def discover_agents(socket_path):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `extract_send_body`:def extract_send_body(dictation):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `fail`:def fail(msg):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `hits`:def hits(utterance, panes, agents):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `list_panes`:def list_panes():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `main`:def main():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `score`:def score(panes, agents, cases):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `send_body_candidates`:def send_body_candidates(dictation, labels):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `send_marker`:def send_marker(panes, agents, utterance, pane_id, prefix):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `stop_server`:def stop_server():
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `tmux`:def tmux(args, start=False):
+scripts/pane_route_proof.py:ANN201:Missing return type annotation for public function `wait_node_pane`:def wait_node_pane():
+scripts/pane_route_proof.py:ANN202:Missing return type annotation for private function `add`:def add(raw):
+scripts/pane_route_proof.py:C901:`check_swift` is too complex (22 > 10):def check_swift():
+scripts/pane_route_proof.py:C901:`check_windows_no_body_no_paste` is too complex (14 > 10):def check_windows_no_body_no_paste():
+scripts/pane_route_proof.py:C901:`discover_agents` is too complex (21 > 10):def discover_agents(socket_path):
+scripts/pane_route_proof.py:C901:`main` is too complex (30 > 10):def main():
+scripts/pane_route_proof.py:C901:`send_body_candidates` is too complex (17 > 10):def send_body_candidates(dictation, labels):
+scripts/pane_route_proof.py:C901:`send_marker` is too complex (12 > 10):def send_marker(panes, agents, utterance, pane_id, prefix):
+scripts/pane_route_proof.py:COM812:Trailing comma missing:"setInterval(() => {}, 1000);\n"
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def canonical_agent(raw):
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def catalog(text):
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def check_body_jev_and_resolve_present():
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def check_candidates_fixture():
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def check_extract_fixture():
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def check_normalizer():
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def check_resolve_body_fixture():
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def check_swift():
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def choose(utterance, panes, agents):
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def discover_agents(socket_path):
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def fail(msg):
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def hits(utterance, panes, agents):
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def list_panes():
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def main():
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def score(panes, agents, cases):
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def send_marker(panes, agents, utterance, pane_id, prefix):
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def stop_server():
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def tmux(args, start=False):
+scripts/pane_route_proof.py:D103:Missing docstring in public function:def wait_node_pane():
+scripts/pane_route_proof.py:D205:1 blank line required between summary line and description:"""Pane hit + null body must not become a paste of the full dictation (critique fix).
+scripts/pane_route_proof.py:D209:Multi-line docstring closing quotes should be on a separate line:"""Pane hit + null body must not become a paste of the full dictation (critique fix).
+scripts/pane_route_proof.py:E501:Line too long (100 > 88):if "readonly record struct RouteResult(RouteDisposition Disposition, string? Body" not in modes:
+scripts/pane_route_proof.py:E501:Line too long (102 > 88):comm = (entry / "comm").read_bytes().split(b"\0", 1)[0].decode("utf-8", "replace").strip()
+scripts/pane_route_proof.py:E501:Line too long (106 > 88):# tmux 3.5a says "no server running"; 3.6a says "server exited unexpectedly" while the socket lingers.
+scripts/pane_route_proof.py:E501:Line too long (108 > 88):return fail(f"resolve jev {row['name']!r} cands[{idx}]={cands[idx]!r} want {row['body']!r}")
+scripts/pane_route_proof.py:E501:Line too long (110 > 88):Pane+body with send-keys failure must paste the body send-keys tried (RouteResult.Body), not the full text
+scripts/pane_route_proof.py:E501:Line too long (110 > 88):return fail("Disposition must return SendFailed carrying the send body when pane set and send failed")
+scripts/pane_route_proof.py:E501:Line too long (112 > 88):if "route is RouteDisposition.Sent or RouteDisposition.SkippedNoBody ? DictationDelivery.Pane" not in modes:
+scripts/pane_route_proof.py:E501:Line too long (117 > 88):others = [pane_id for pane_id, names in agents.items() if "claude" in names and pane_id != node[0]["id"]]
+scripts/pane_route_proof.py:E501:Line too long (118 > 88):# Structural only for parse/resolve on the Python side: ensure rows exist and quoted short-circuit still extracts.
+scripts/pane_route_proof.py:E501:Line too long (140 > 88):for needle in ("ParseJevBodyPick", "JevBodyRequestBody", "ResolveSendBody", "BeginBodyResolve", "CompleteBodyResolve", "LabelsForHits"):
+scripts/pane_route_proof.py:E501:Line too long (89 > 88):"""Pane hit + null body must not become a paste of the full dictation (critique fix).
+scripts/pane_route_proof.py:E501:Line too long (89 > 88):Only the quoted send body is typed (first non-empty 「…」, else 『…』); no body, no send.
+scripts/pane_route_proof.py:E501:Line too long (89 > 88):return fail("RouteAsync must return RouteResult (disposition + SendFailed body)")
+scripts/pane_route_proof.py:E501:Line too long (89 > 88):swift_fmt = '"#{pane_id}\\t#{window_name}\\t#{pane_title}\\t#{pane_current_command}"'
+scripts/pane_route_proof.py:E501:Line too long (91 > 88):extra = tmux(["new-window", "-d", "-n", "claude", "bash", "--noprofile", "--norc"])
+scripts/pane_route_proof.py:E501:Line too long (91 > 88):return fail("handoff must paste RouteResult.Body on SendFailed, not the full text")
+scripts/pane_route_proof.py:E501:Line too long (93 > 88):if "route.Disposition == RouteDisposition.SendFailed ? route.Body : text" not in handoff:
+scripts/pane_route_proof.py:E501:Line too long (93 > 88):return fail("MacApp must paste route.body on SendFailed, not re-run extractSendBody")
+scripts/pane_route_proof.py:E501:Line too long (93 > 88):return fail(f"candidates {row['name']!r} got {got!r} want {row['candidates']!r}")
+scripts/pane_route_proof.py:E501:Line too long (94 > 88):# Agent-name discovery walks /proc/*/environ, so the live tmux part cannot run on Mac.
+scripts/pane_route_proof.py:E501:Line too long (94 > 88):got = [(pane["id"], pane["window"], pane["title"], pane["command"]) for pane in panes]
+scripts/pane_route_proof.py:E501:Line too long (94 > 88):return fail("swift routeDictation must pass the send-keys body into routeDisposition")
+scripts/pane_route_proof.py:E501:Line too long (95 > 88):for needle in ("AskJevBodyAsync", "BeginBodyResolve", "CompleteBodyResolve", "bodySource"):
+scripts/pane_route_proof.py:E501:Line too long (97 > 88):["new-session", "-d", "-s", "vsproof", "-n", "dev", "bash", "--noprofile", "--norc"],
+scripts/pane_route_proof.py:E501:Line too long (99 > 88):return fail(f"resolve quoted {row['name']!r} extract {got!r} want {row['body']!r}")
+scripts/pane_route_proof.py:EM102:Exception must not use an f-string literal, assign to variable first:raise ValueError(f"not four fields: {line!r}")
+scripts/pane_route_proof.py:EXE001:Shebang is present but file is not executable:#!/usr/bin/env python3
+scripts/pane_route_proof.py:FBT002:Boolean default positional argument in function definition:def tmux(args, start=False):
+scripts/pane_route_proof.py:PLC0206:Extracting value from dictionary without calling `.items()`:for pane in found:
+scripts/pane_route_proof.py:PLR0911:Too many return statements (14 > 6):def check_windows_no_body_no_paste():
+scripts/pane_route_proof.py:PLR0911:Too many return statements (20 > 6):def check_swift():
+scripts/pane_route_proof.py:PLR0911:Too many return statements (29 > 6):def main():
+scripts/pane_route_proof.py:PLR0911:Too many return statements (9 > 6):def send_marker(panes, agents, utterance, pane_id, prefix):
+scripts/pane_route_proof.py:PLR0912:Too many branches (13 > 12):def check_windows_no_body_no_paste():
+scripts/pane_route_proof.py:PLR0912:Too many branches (14 > 12):def send_body_candidates(dictation, labels):
+scripts/pane_route_proof.py:PLR0912:Too many branches (20 > 12):def discover_agents(socket_path):
+scripts/pane_route_proof.py:PLR0912:Too many branches (21 > 12):def check_swift():
+scripts/pane_route_proof.py:PLR0912:Too many branches (30 > 12):def main():
+scripts/pane_route_proof.py:PLR0915:Too many statements (78 > 50):def main():
+scripts/pane_route_proof.py:PLR1730:Replace `if` statement with `best_end = max(best_end, end)`:if end > best_end:
+scripts/pane_route_proof.py:PLR2004:Magic value used in comparison, consider replacing `4` with a constant variable:if len(fields) != 4:
+scripts/pane_route_proof.py:PLW1510:`subprocess.run` without explicit `check` argument:return subprocess.run(cmd, capture_output=True, text=True)
+scripts/pane_route_proof.py:PLW1510:`subprocess.run` without explicit `check` argument:sent = subprocess.run(
+scripts/pane_route_proof.py:PTH107:`os.remove()` should be replaced by `Path.unlink()`:os.remove(SOCK)
+scripts/pane_route_proof.py:PTH110:`os.path.exists()` should be replaced by `Path.exists()`:if os.path.exists(SOCK):
+scripts/pane_route_proof.py:PTH110:`os.path.exists()` should be replaced by `Path.exists()`:if os.path.exists(SOCK):
+scripts/pane_route_proof.py:PTH110:`os.path.exists()` should be replaced by `Path.exists()`:if os.path.exists(SOCK):
+scripts/pane_route_proof.py:PTH110:`os.path.exists()` should be replaced by `Path.exists()`:if os.path.exists(SOCK):
+scripts/pane_route_proof.py:RUF005:Consider iterable unpacking instead of concatenation:cases = BASE_CASES + [(CLAUDE_UTTERANCE, "exact", node_id)]
+scripts/pane_route_proof.py:S108:Probable insecure usage of temporary file or directory: "/tmp/voice-switch-pane-route-":SOCK = f"/tmp/voice-switch-pane-route-{os.getpid()}.sock"
+scripts/pane_route_proof.py:S603:`subprocess` call: check for execution of untrusted input:return subprocess.run(cmd, capture_output=True, text=True)
+scripts/pane_route_proof.py:S603:`subprocess` call: check for execution of untrusted input:sent = subprocess.run(
+scripts/pane_route_proof.py:S607:Starting a process with a partial executable path:["tmux", "-S", SOCK, "send-keys", "-t", pane_id, "-l", "--", body],
+scripts/pane_route_proof.py:T201:`print` found:print(
+scripts/pane_route_proof.py:T201:`print` found:print("FAIL socket missing before cleanup", file=sys.stderr)
+scripts/pane_route_proof.py:T201:`print` found:print("FAIL socket remains", file=sys.stderr)
+scripts/pane_route_proof.py:T201:`print` found:print("NORM_16 grok")
+scripts/pane_route_proof.py:T201:`print` found:print("NO_SERVER")
+scripts/pane_route_proof.py:T201:`print` found:print("SKIP live tmux proof: no /proc (Linux only)")
+scripts/pane_route_proof.py:T201:`print` found:print("SOCKET_GONE")
+scripts/pane_route_proof.py:T201:`print` found:print("SOCKET_LEFT_BY_TMUX")
+scripts/pane_route_proof.py:T201:`print` found:print(f"AGENT_ONLY {node_id} claude")
+scripts/pane_route_proof.py:T201:`print` found:print(f"CANDIDATES {len(rows)}/{len(rows)}")
+scripts/pane_route_proof.py:T201:`print` found:print(f"EXTRACT {len(rows)}/{len(rows)}")
+scripts/pane_route_proof.py:T201:`print` found:print(f"FAIL server still up {listed.stderr.strip()}", file=sys.stderr)
+scripts/pane_route_proof.py:T201:`print` found:print(f"FAIL {bad}", file=sys.stderr)
+scripts/pane_route_proof.py:T201:`print` found:print(f"FAIL {msg}", file=sys.stderr)
+scripts/pane_route_proof.py:T201:`print` found:print(f"KILL_SERVER {killed.returncode}")
+scripts/pane_route_proof.py:T201:`print` found:print(f"MARKER_ONLY {pane_id} {marker}")
+scripts/pane_route_proof.py:T201:`print` found:print(f"PASS {len(cases)}/{len(cases)}")
+scripts/pane_route_proof.py:T201:`print` found:print(f"RESOLVE_BODY {len(rows)}/{len(rows)}")
+scripts/pane_route_proof.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError(f"not four fields: {line!r}")
+scripts/superwhisper_mode_proof.py:B904:Within an `except` clause, raise exceptions with `raise ... from err` or `raise ... from None` to distinguish them from errors in exception handling:raise SystemExit(1)
+scripts/superwhisper_mode_proof.py:D103:Missing docstring in public function:def active_mode(preferences_json: str | None) -> str | None:
+scripts/superwhisper_mode_proof.py:D103:Missing docstring in public function:def check(cond: bool, msg: str) -> None:
+scripts/superwhisper_mode_proof.py:D103:Missing docstring in public function:def decide(mode_requested: bool, route: str) -> str:
+scripts/superwhisper_mode_proof.py:D103:Missing docstring in public function:def field(json_text: str, name: str) -> str | None:
+scripts/superwhisper_mode_proof.py:D103:Missing docstring in public function:def main() -> int:
+scripts/superwhisper_mode_proof.py:D103:Missing docstring in public function:def resolve_key(wanted: str, mode_jsons: list[str]) -> str | None:
+scripts/superwhisper_mode_proof.py:E501:Line too long (101 > 88):modes_swift = (ROOT / "Sources/voice-switch/SuperwhisperModes.swift").read_text(encoding="utf-8")
+scripts/superwhisper_mode_proof.py:E501:Line too long (94 > 88):"""Box-side proof of SuperwhisperModes ResolveKey / ActiveMode / Decide (Mac+Win contract)."""
+scripts/superwhisper_mode_proof.py:E501:Line too long (98 > 88):win = (ROOT / "dotnet/VoiceSwitch.Windows/SuperwhisperHandoff.cs").read_text(encoding="utf-8")
+scripts/superwhisper_mode_proof.py:FBT001:Boolean-typed positional argument in function definition:def check(cond: bool, msg: str) -> None:
+scripts/superwhisper_mode_proof.py:FBT001:Boolean-typed positional argument in function definition:def decide(mode_requested: bool, route: str) -> str:
+scripts/superwhisper_mode_proof.py:FBT003:Boolean positional value in function call:check(decide(False, "notRouted") == "superwhisper", "legacy")
+scripts/superwhisper_mode_proof.py:FBT003:Boolean positional value in function call:check(decide(False, "sendFailed") == "superwhisper", "sendFailed legacy no paste")
+scripts/superwhisper_mode_proof.py:FBT003:Boolean positional value in function call:check(decide(False, "sent") == "pane", "sent legacy")
+scripts/superwhisper_mode_proof.py:FBT003:Boolean positional value in function call:check(decide(False, "skippedNoBody") == "pane", "no body never paste unset")
+scripts/superwhisper_mode_proof.py:FBT003:Boolean positional value in function call:check(decide(True, "notRouted") == "paste", "notRouted+mode")
+scripts/superwhisper_mode_proof.py:FBT003:Boolean positional value in function call:check(decide(True, "sendFailed") == "paste", "sendFailed+mode")
+scripts/superwhisper_mode_proof.py:FBT003:Boolean positional value in function call:check(decide(True, "sent") == "pane", "sent+mode")
+scripts/superwhisper_mode_proof.py:FBT003:Boolean positional value in function call:check(decide(True, "skippedNoBody") == "pane", "no body never paste")
+scripts/superwhisper_mode_proof.py:T201:`print` found:print("superwhisper_mode_proof: ok")
+scripts/superwhisper_mode_proof.py:T201:`print` found:print(f"superwhisper_mode_proof: FAIL {exc}", file=sys.stderr)
+scripts/triage_gate_eval.py:ANN001:Missing type annotation for function argument `day`:def listed(root, day, journal_dir):
+scripts/triage_gate_eval.py:ANN001:Missing type annotation for function argument `journal_dir`:def listed(root, day, journal_dir):
+scripts/triage_gate_eval.py:ANN001:Missing type annotation for function argument `root`:def listed(root, day, journal_dir):
+scripts/triage_gate_eval.py:ANN201:Missing return type annotation for public function `listed`:def listed(root, day, journal_dir):
+scripts/triage_gate_eval.py:ANN201:Missing return type annotation for public function `main`:def main():
+scripts/triage_gate_eval.py:C901:`main` is too complex (12 > 10):def main():
+scripts/triage_gate_eval.py:D103:Missing docstring in public function:def listed(root, day, journal_dir):
+scripts/triage_gate_eval.py:D103:Missing docstring in public function:def main():
+scripts/triage_gate_eval.py:E501:Line too long (100 > 88):row["text"], row["destinations"], row["answers"], row.get("origin"), lines))
+scripts/triage_gate_eval.py:E501:Line too long (103 > 88):"schemaVersion": 1}, ensure_ascii=False) for i, l in enumerate(loose)]
+scripts/triage_gate_eval.py:E501:Line too long (103 > 88):tried.append((right, -sum(abs(lines[k] - jt.GATE_LINES[k]) for k in lines), lines))
+scripts/triage_gate_eval.py:E501:Line too long (106 > 88):result["sweep"] = {"current": jt.GATE_LINES, "best": [{"right": r, **l} for r, _, l in tried[:5]]}
+scripts/triage_gate_eval.py:E501:Line too long (108 > 88):"list", day, str(journal_dir)], capture_output=True, text=True, check=True).stdout
+scripts/triage_gate_eval.py:E501:Line too long (113 > 88):--sweep also scores other lines for the two gate questions (needs_local, keep_note) and prints the best few, so a
+scripts/triage_gate_eval.py:E501:Line too long (113 > 88):lines = {**jt.GATE_LINES, "session": session, "keep": keep, "keep_automatic": keep_automatic}
+scripts/triage_gate_eval.py:E501:Line too long (115 > 88):"""Score where the app would send labeled utterances, with the current questions (Jev answers come from the cache).
+scripts/triage_gate_eval.py:E501:Line too long (115 > 88):lines = [json.dumps({"id": l["id"], "timestamp": f"2026-01-01T10:{i // 60:02d}:{i % 60:02d}.000+09:00",
+scripts/triage_gate_eval.py:E501:Line too long (115 > 88):out = subprocess.run([sys.executable, str(HERE / "journal_triage.py"), "--format", "json", "--root", str(root),
+scripts/triage_gate_eval.py:E501:Line too long (117 > 88):"text": l["text"], "origin": "ウェイク", "endReason": "stop", "recordingSeconds": 5,
+scripts/triage_gate_eval.py:E501:Line too long (118 > 88):Rows with "text" only (for example superwhisper recordings) are put in a scratch journal and asked like a journal row.
+scripts/triage_gate_eval.py:E501:Line too long (118 > 88):The app's own labels (.triage/labels/<device>-app.jsonl, written when the user presses 送る, 送らない or picks a kind)
+scripts/triage_gate_eval.py:E501:Line too long (122 > 88):Labels (JSONL): {"id", "expect": "drop" | "memo" | "route:<kind>", and either "device" + "day" (a journal row) or "text"}.
+scripts/triage_gate_eval.py:E501:Line too long (122 > 88):result = {"labels": len(labels), "right": counts["right"], "wrong": {k: v for k, v in counts.items() if k != "right"},
+scripts/triage_gate_eval.py:E501:Line too long (122 > 88):right = sum(1 for label in labels if (row := rows.get(label["id"])) and label["expect"] == jt.outcome(
+scripts/triage_gate_eval.py:E501:Line too long (142 > 88):got = jt.outcome(row["text"], row["destinations"], row["answers"], row.get("origin")) if row else "drop" # filler rows are not listed
+scripts/triage_gate_eval.py:E501:Line too long (95 > 88):return {row["id"]: row for key in ("actions", "thoughts", "unjudged") for row in data[key]}
+scripts/triage_gate_eval.py:E501:Line too long (96 > 88):(journal / "2026-01-01.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+scripts/triage_gate_eval.py:E741:Ambiguous variable name: `l`:"schemaVersion": 1}, ensure_ascii=False) for i, l in enumerate(loose)]
+scripts/triage_gate_eval.py:E741:Ambiguous variable name: `l`:for device, day in sorted({(l["device"], l["day"]) for l in labels if "day" in l}):
+scripts/triage_gate_eval.py:E741:Ambiguous variable name: `l`:loose = [l for l in labels if "day" not in l]
+scripts/triage_gate_eval.py:E741:Ambiguous variable name: `l`:result["sweep"] = {"current": jt.GATE_LINES, "best": [{"right": r, **l} for r, _, l in tried[:5]]}
+scripts/triage_gate_eval.py:S603:`subprocess` call: check for execution of untrusted input:out = subprocess.run([sys.executable, str(HERE / "journal_triage.py"), "--format", "json", "--root", str(root),
+scripts/triage_gate_eval.py:T201:`print` found:print(json.dumps(result, ensure_ascii=False))
+scripts/triage_probe.py:ANN001:Missing type annotation for function argument `argv`:def main(argv=None):
+scripts/triage_probe.py:ANN001:Missing type annotation for function argument `body`:def ask(key, body):
+scripts/triage_probe.py:ANN001:Missing type annotation for function argument `key`:def ask(key, body):
+scripts/triage_probe.py:ANN201:Missing return type annotation for public function `ask`:def ask(key, body):
+scripts/triage_probe.py:ANN201:Missing return type annotation for public function `main`:def main(argv=None):
+scripts/triage_probe.py:BLE001:Do not catch blind exception: `Exception`:except Exception as error: # a failed call is an error, never an answer
+scripts/triage_probe.py:D103:Missing docstring in public function:def ask(key, body):
+scripts/triage_probe.py:D103:Missing docstring in public function:def main(argv=None):
+scripts/triage_probe.py:E501:Line too long (101 > 88):"""Send the classifier questions to Jev for a few utterances, to see which band each answer lands in.
+scripts/triage_probe.py:E501:Line too long (102 > 88):# Invented sentences with the answer a person would give. They check the bands, not the user's speech.
+scripts/triage_probe.py:E501:Line too long (103 > 88):key = None if args.dry_run else os.environ.get("TYPESAFE_API_KEY") or os.environ.get("JEV_API_KEY")
+scripts/triage_probe.py:E501:Line too long (104 > 88):cases += [(f"{device} {e.timestamp:%m-%d %H:%M:%S}", state, None) for e, device, state in daily]
+scripts/triage_probe.py:E501:Line too long (116 > 88):headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+scripts/triage_probe.py:E501:Line too long (118 > 88):Each request and response is saved under --out so any case can be rerun. Live requests use a key from the environment.
+scripts/triage_probe.py:E501:Line too long (118 > 88):Reads the listed journal rows for the given days plus invented control sentences. --dry-run prints what would be sent.
+scripts/triage_probe.py:E501:Line too long (121 > 88):(args.out / f"{n:02d}-request.json").write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
+scripts/triage_probe.py:E501:Line too long (124 > 88):parser.add_argument("--root", type=Path, default=None, help="default: the parent of config.json's dictation.journalDir")
+scripts/triage_probe.py:E501:Line too long (125 > 88):(args.out / f"{n:02d}-response.json").write_text(json.dumps(answers, ensure_ascii=False, indent=2), encoding="utf-8")
+scripts/triage_probe.py:E501:Line too long (127 > 88):band = "はい" if value is not None and value >= 0.7 else "いいえ" if value is not None and value <= 0.3 else "迷い"
+scripts/triage_probe.py:E501:Line too long (130 > 88):request = urllib.request.Request("https://api.typesafe.ai/v1/systemone", data=json.dumps(body).encode("utf-8"), method="POST",
+scripts/triage_probe.py:E501:Line too long (134 > 88):cases += [(f"control {i + 1}", {"utterance": {"text": text, "started": "自動"}}, want) for i, (text, want) in enumerate(CONTROLS)]
+scripts/triage_probe.py:E501:Line too long (89 > 88):parser.add_argument("days", nargs="+", type=date.fromisoformat, metavar="YYYY-MM-DD")
+scripts/triage_probe.py:E501:Line too long (94 > 88):entries = [e for source in sources for e in triage.journal_rows(source, day) if e]
+scripts/triage_probe.py:E501:Line too long (98 > 88):for device, sources in triage.sources_by_device(root, triage.configured_device()).items():
+scripts/triage_probe.py:EXE001:Shebang is present but file is not executable:#!/usr/bin/env python3
+scripts/triage_probe.py:PLR2004:Magic value used in comparison, consider replacing `0.3` with a constant variable:band = "はい" if value is not None and value >= 0.7 else "いいえ" if value is not None and value <= 0.3 else "迷い"
+scripts/triage_probe.py:PLR2004:Magic value used in comparison, consider replacing `0.7` with a constant variable:band = "はい" if value is not None and value >= 0.7 else "いいえ" if value is not None and value <= 0.3 else "迷い"
+scripts/triage_probe.py:RUF100:Unused `noqa` directive (unused: `E402`):import journal_triage as triage # noqa: E402
+scripts/triage_probe.py:S310:Audit URL open for permitted schemes. Allowing use of `file:` or custom schemes is often unexpected.:with urllib.request.urlopen(request, timeout=20) as response:
+scripts/triage_probe.py:T201:`print` found:print(f" ERROR {type(error).__name__}: {error}")
+scripts/triage_probe.py:T201:`print` found:print(f" {qid:22s} {value!s:>6} {band}")
+scripts/triage_probe.py:T201:`print` found:print(f"## {n:02d} {name}" + (f" (want {want})" if want else ""))
+scripts/triage_probe.py:T201:`print` found:print(f"\nrequests and responses: {args.out.resolve()}")
+scripts/triage_probe.py:T201:`print` found:print(json.dumps(st, ensure_ascii=False))
+scripts/wake_acceptance.py:C901:`evaluate` is too complex (16 > 10):def evaluate(manifest: dict) -> dict:
+scripts/wake_acceptance.py:D103:Missing docstring in public function:def evaluate(manifest: dict) -> dict:
+scripts/wake_acceptance.py:D103:Missing docstring in public function:def main() -> int:
+scripts/wake_acceptance.py:E501:Line too long (100 > 88):raise ValueError("every attempt must have one boolean wake decision per candidate rule")
+scripts/wake_acceptance.py:E501:Line too long (101 > 88):"relative_miss_reduction": 1 - candidate_miss / strict_miss if strict_miss else None,
+scripts/wake_acceptance.py:E501:Line too long (104 > 88):if set(decisions) != set(rules) or any(type(value) is not bool for value in decisions.values()):
+scripts/wake_acceptance.py:E501:Line too long (105 > 88):reasons.append("strict baseline has no misses; relative reduction cannot be established")
+scripts/wake_acceptance.py:E501:Line too long (106 > 88):reasons.append("candidate does not meet the frozen false-wake or MISS reduction gate")
+scripts/wake_acceptance.py:E501:Line too long (110 > 88):raise ValueError("negativeExposureHours requires finite nonnegative hours for each known context")
+scripts/wake_acceptance.py:E501:Line too long (113 > 88):return {"verdict": verdict, "unknown_context_attempts": unknown, "safety_incidents": safety, "results": rows,
+scripts/wake_acceptance.py:E501:Line too long (119 > 88):reasons.append("need 10 negative hours and 50 intended attempts per context, with no unknown contexts")
+scripts/wake_acceptance.py:E501:Line too long (128 > 88):accepted = candidate_rate <= 0.5 and candidate_rate <= strict_rate + 0.1 and candidate_miss <= strict_miss * 0.7
+scripts/wake_acceptance.py:E501:Line too long (142 > 88):if context not in CONTEXTS or isinstance(hours, bool) or not isinstance(hours, (int, float)) or not math.isfinite(hours) or hours < 0:
+scripts/wake_acceptance.py:E501:Line too long (158 > 88):verdict = "fail" if any(row["verdict"] == "fail" for row in rows) else "inconclusive" if any(row["verdict"] == "inconclusive" for row in rows) else "pass"
+scripts/wake_acceptance.py:E501:Line too long (184 > 88):"note": "Paired manifest evaluation only. Native checks and label quality require separate review. Failed candidates remain disabled; this tool never edits configuration."}
+scripts/wake_acceptance.py:E501:Line too long (89 > 88):"rule": rule, "context": context, "verdict": verdict, "reasons": reasons,
+scripts/wake_acceptance.py:E501:Line too long (90 > 88):"strict_miss_percent": strict_miss * 100 / intended if intended else None,
+scripts/wake_acceptance.py:E501:Line too long (91 > 88):"strict_fw_per_hour": strict_rate, "candidate_fw_per_hour": candidate_rate,
+scripts/wake_acceptance.py:E501:Line too long (93 > 88):"strict_false_wakes": strict_false, "candidate_false_wakes": candidate_false,
+scripts/wake_acceptance.py:E501:Line too long (93 > 88):strict_miss = sum(item["intent"] and not item["strictWake"] for item in selected)
+scripts/wake_acceptance.py:E501:Line too long (94 > 88):strict_false = sum(not item["intent"] and item["strictWake"] for item in selected)
+scripts/wake_acceptance.py:E501:Line too long (96 > 88):"candidate_miss_percent": candidate_miss * 100 / intended if intended else None,
+scripts/wake_acceptance.py:E501:Line too long (97 > 88):candidate_miss = sum(item["intent"] and not item["wakes"][rule] for item in selected)
+scripts/wake_acceptance.py:E501:Line too long (98 > 88):candidate_false = sum(not item["intent"] and item["wakes"][rule] for item in selected)
+scripts/wake_acceptance.py:E501:Line too long (98 > 88):if type(attempt.get("intent")) is not bool or type(attempt.get("strictWake")) is not bool:
+scripts/wake_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("attempt context must be after_input, idle, or unknown")
+scripts/wake_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("each attempt needs a unique nonempty id")
+scripts/wake_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("every attempt must have one boolean wake decision per candidate rule")
+scripts/wake_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("intent and strictWake require explicit boolean labels")
+scripts/wake_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("negativeExposureHours requires finite nonnegative hours for each known context")
+scripts/wake_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("rules must contain distinct candidate rules")
+scripts/wake_acceptance.py:EM101:Exception must not use a string literal, assign to variable first:raise ValueError("safetyIncidents must be an explicit nonnegative integer")
+scripts/wake_acceptance.py:EXE001:Shebang is present but file is not executable:#!/usr/bin/env python3
+scripts/wake_acceptance.py:PLR0912:Too many branches (16 > 12):def evaluate(manifest: dict) -> dict:
+scripts/wake_acceptance.py:PLR0915:Too many statements (51 > 50):def evaluate(manifest: dict) -> dict:
+scripts/wake_acceptance.py:PLR2004:Magic value used in comparison, consider replacing `0.5` with a constant variable:accepted = candidate_rate <= 0.5 and candidate_rate <= strict_rate + 0.1 and candidate_miss <= strict_miss * 0.7
+scripts/wake_acceptance.py:PLR2004:Magic value used in comparison, consider replacing `10` with a constant variable:elif hours < 10 or intended < 50 or unknown:
+scripts/wake_acceptance.py:PLR2004:Magic value used in comparison, consider replacing `50` with a constant variable:elif hours < 10 or intended < 50 or unknown:
+scripts/wake_acceptance.py:T201:`print` found:print(text, end="")
+scripts/wake_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("attempt context must be after_input, idle, or unknown")
+scripts/wake_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("each attempt needs a unique nonempty id")
+scripts/wake_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("every attempt must have one boolean wake decision per candidate rule")
+scripts/wake_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("intent and strictWake require explicit boolean labels")
+scripts/wake_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("negativeExposureHours requires finite nonnegative hours for each known context")
+scripts/wake_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("rules must contain distinct candidate rules")
+scripts/wake_acceptance.py:TRY003:Avoid specifying long messages outside the exception class:raise ValueError("safetyIncidents must be an explicit nonnegative integer")
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `audio_dir`:def build_set(audio_dir):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `binary`:def run_check(binary, config, paths):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `case`:def grade(case, verdicts, target):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `cases`:def regrade(vdir, cases, target):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `config`:def run_check(binary, config, paths):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `floor`:def segments(samples, floor=0.005):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `lone_end`:def wake_end(samples, lone_end):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `noisy`:def add_lead_and_noise(samples, noisy, seed):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `path`:def read_wav(path):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `path`:def say(text, rate, pitch, path):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `path`:def write_wav(path, samples):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `paths`:def run_check(binary, config, paths):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `pitch`:def say(text, rate, pitch, path):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `rate`:def say(text, rate, pitch, path):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `samples`:def add_lead_and_noise(samples, noisy, seed):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `samples`:def segments(samples, floor=0.005):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `samples`:def wake_end(samples, lone_end):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `samples`:def write_wav(path, samples):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `seed`:def add_lead_and_noise(samples, noisy, seed):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `target`:def grade(case, verdicts, target):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `target`:def regrade(vdir, cases, target):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `text`:def say(text, rate, pitch, path):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `vdir`:def regrade(vdir, cases, target):
+scripts/wake_latency_eval.py:ANN001:Missing type annotation for function argument `verdicts`:def grade(case, verdicts, target):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `add_lead_and_noise`:def add_lead_and_noise(samples, noisy, seed):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `build_set`:def build_set(audio_dir):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `grade`:def grade(case, verdicts, target):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `main`:def main():
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `read_wav`:def read_wav(path):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `regrade`:def regrade(vdir, cases, target):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `run_check`:def run_check(binary, config, paths):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `say`:def say(text, rate, pitch, path):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `segments`:def segments(samples, floor=0.005):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `wake_end`:def wake_end(samples, lone_end):
+scripts/wake_latency_eval.py:ANN201:Missing return type annotation for public function `write_wav`:def write_wav(path, samples):
+scripts/wake_latency_eval.py:D103:Missing docstring in public function:def add_lead_and_noise(samples, noisy, seed):
+scripts/wake_latency_eval.py:D103:Missing docstring in public function:def build_set(audio_dir):
+scripts/wake_latency_eval.py:D103:Missing docstring in public function:def grade(case, verdicts, target):
+scripts/wake_latency_eval.py:D103:Missing docstring in public function:def main():
+scripts/wake_latency_eval.py:D103:Missing docstring in public function:def read_wav(path):
+scripts/wake_latency_eval.py:D103:Missing docstring in public function:def run_check(binary, config, paths):
+scripts/wake_latency_eval.py:D103:Missing docstring in public function:def say(text, rate, pitch, path):
+scripts/wake_latency_eval.py:D103:Missing docstring in public function:def segments(samples, floor=0.005):
+scripts/wake_latency_eval.py:D103:Missing docstring in public function:def write_wav(path, samples):
+scripts/wake_latency_eval.py:E501:Line too long (100 > 88):ap.add_argument("--audio-dir", default=os.path.join(here, "..", ".build", "wake-eval", "audio"))
+scripts/wake_latency_eval.py:E501:Line too long (102 > 88):# detected: a late wake still records the speech; a missed one loses it, so they are tracked apart
+scripts/wake_latency_eval.py:E501:Line too long (102 > 88):ap.add_argument("--binary", default=os.path.join(here, "..", ".build", "release", "voice-switch"))
+scripts/wake_latency_eval.py:E501:Line too long (103 > 88):SENT = ["明日の会議の議事録をまとめてください", "このメールに返信して", "テストを全部実行してください",
+scripts/wake_latency_eval.py:E501:Line too long (103 > 88):cases.append({"id": cid, "path": path, "kind": "nonwake", "text": text, "split": split,
+scripts/wake_latency_eval.py:E501:Line too long (104 > 88):ap.add_argument("--regrade", action="store_true", help="re-grade stored verdicts in place and exit")
+scripts/wake_latency_eval.py:E501:Line too long (105 > 88):scripts/wake_latency_eval.py --config cfg.json --variant-dir .claude/hillclimb/wake/baseline [--reps 3]
+scripts/wake_latency_eval.py:E501:Line too long (106 > 88):# continuation sentences: s0-s2 go with train prosodies, s3-s5 with test prosodies (see _state.json split)
+scripts/wake_latency_eval.py:E501:Line too long (106 > 88):Builds a synthetic Japanese speech set with `say` (Kyoko is the only voice `say -o` renders for ja_JP; the
+scripts/wake_latency_eval.py:E501:Line too long (107 > 88):decision = audio position the verdict fired at + measured STT ms (both printed by --check) and
+scripts/wake_latency_eval.py:E501:Line too long (110 > 88):"""End of the wake word inside a continuation: the segment end followed by a gap, nearest the lone end."""
+scripts/wake_latency_eval.py:E501:Line too long (110 > 88):nonwake : pass iff no wake-ish verdict at all (a dictate verdict opens a dictation, so it is a false wake).
+scripts/wake_latency_eval.py:E501:Line too long (111 > 88):wake_end = end of the wake word in *that file* (last 30 ms frame with RMS > 0.005 before the first
+scripts/wake_latency_eval.py:E501:Line too long (112 > 88):cases.append({"id": cid, "path": path, "kind": "wake-" + kind, "text": text, "split": split,
+scripts/wake_latency_eval.py:E501:Line too long (114 > 88):print(f"resolved: {len(cases)} cases x {a.reps} reps, config={a.config}, target<={a.target_ms}ms", flush=True)
+scripts/wake_latency_eval.py:E501:Line too long (115 > 88):"grade": g, "model": "apple-speech-ja_JP", "usage": {"input_tokens": 0, "output_tokens": 0},
+scripts/wake_latency_eval.py:E501:Line too long (115 > 88):subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", tmp, path + ".raw.wav"], check=True)
+scripts/wake_latency_eval.py:E501:Line too long (117 > 88):"prosody": pid, "noisy": noisy, "wake_end_ms": end + LEAD_MS, "wake_end_src": src})
+scripts/wake_latency_eval.py:E501:Line too long (117 > 88):("p4", None, "[[pbas 30]]"), ("p5", None, "[[pbas 70]]"), ("p6", 200, "[[pbas 40]]"), ("p7", 260, "[[pbas 60]]"),
+scripts/wake_latency_eval.py:E501:Line too long (120 > 88):verdicts, err, code = run_check(os.path.abspath(a.binary), os.path.abspath(a.config), [c["path"] for c in todo])
+scripts/wake_latency_eval.py:E501:Line too long (121 > 88):json.dump(trace, open(os.path.join(vdir, "traces", f"{c['id']}_rep{rep}.json"), "w"), ensure_ascii=False)
+scripts/wake_latency_eval.py:E501:Line too long (123 > 88):"meta": {"verdicts": v, "wake_end_ms": c.get("wake_end_ms"), "wake_end_src": c.get("wake_end_src")}}
+scripts/wake_latency_eval.py:E501:Line too long (124 > 88):("n4", "音声ファイルを送ってください"), ("n5", "おんせんたまごを食べたい"), ("n6", "会議の資料を作ってください"),
+scripts/wake_latency_eval.py:E501:Line too long (126 > 88):print(f"runner error rep {rep}: exit {code}, {len(verdicts)}/{len(todo)} verdicts\n{err[-500:]}", file=sys.stderr)
+scripts/wake_latency_eval.py:E501:Line too long (128 > 88):NONWAKE = [("n0", "音声認識の精度を上げたい"), ("n1", "今日はいい天気ですね"), ("n2", "温泉に入りたい"), ("n3", "入力ストップ"),
+scripts/wake_latency_eval.py:E501:Line too long (173 > 88):trace = [{"role": "user", "content": f"{c['text']} ({c['kind']}, {c['prosody']}, {'noisy' if c['noisy'] else 'clean'}, wake_end={c.get('wake_end_ms')}ms)"},
+scripts/wake_latency_eval.py:E501:Line too long (91 > 88):write_wav(path, add_lead_and_noise(s, noisy, zlib.crc32(cid.encode())))
+scripts/wake_latency_eval.py:E501:Line too long (93 > 88):"tags": [c["kind"], c["prosody"], "noisy" if c["noisy"] else "clean"],
+scripts/wake_latency_eval.py:E501:Line too long (93 > 88):for ci, (kind, sep) in enumerate([("comma", "、"), ("pause", " [[slnc 800]] ")]):
+scripts/wake_latency_eval.py:E501:Line too long (93 > 88):wake-* : pass iff a wake-ish verdict exists and (decision - wake_end) <= target ms, where
+scripts/wake_latency_eval.py:E501:Line too long (93 > 88):{"role": "assistant", "content": json.dumps(v, ensure_ascii=False)}]
+scripts/wake_latency_eval.py:E501:Line too long (94 > 88):out = [max(-32768, min(32767, int(v + rnd.gauss(0, NOISE_RMS * 32768)))) for v in out]
+scripts/wake_latency_eval.py:E501:Line too long (94 > 88):out = subprocess.run([binary, "--check", *paths], env=env, capture_output=True, text=True)
+scripts/wake_latency_eval.py:E501:Line too long (95 > 88):json.dump({"description": os.path.basename(a.config), "target": "code"}, open(sp, "w"))
+scripts/wake_latency_eval.py:E501:Line too long (98 > 88):cmd = ["say", "-v", "Kyoko", "-o", tmp] + (["-r", str(rate)] if rate else []) + [pitch + text]
+scripts/wake_latency_eval.py:E501:Line too long (99 > 88):other ja voices fall back to it byte-for-byte, so variety comes from rate and [[pbas]] pitch), runs
+scripts/wake_latency_eval.py:E702:Multiple statements on one line (semicolon):r = json.loads(line); done.add((r["prompt_id"], r["rep"]))
+scripts/wake_latency_eval.py:E702:Multiple statements on one line (semicolon):segs.append((st * 30, k * 30)); st = None
+scripts/wake_latency_eval.py:E702:Multiple statements on one line (semicolon):w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE)
+scripts/wake_latency_eval.py:E702:Multiple statements on one line (semicolon):w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE)
+scripts/wake_latency_eval.py:E741:Ambiguous variable name: `l`:rows = [json.loads(l) for l in open(path)]
+scripts/wake_latency_eval.py:E741:Ambiguous variable name: `l`:rows = [json.loads(l) for l in open(res_path)]
+scripts/wake_latency_eval.py:PLR2004:Magic value used in comparison, consider replacing `200` with a constant variable:return (best, "gap") if abs(best - lone_end) <= 200 else (lone_end, "lone")
+scripts/wake_latency_eval.py:PLW1510:`subprocess.run` without explicit `check` argument:out = subprocess.run([binary, "--check", *paths], env=env, capture_output=True, text=True)
+scripts/wake_latency_eval.py:PTH100:`os.path.abspath()` should be replaced by `Path.resolve()`:cases = build_set(os.path.abspath(a.audio_dir))
+scripts/wake_latency_eval.py:PTH100:`os.path.abspath()` should be replaced by `Path.resolve()`:here = os.path.dirname(os.path.abspath(__file__))
+scripts/wake_latency_eval.py:PTH100:`os.path.abspath()` should be replaced by `Path.resolve()`:vdir = os.path.abspath(a.variant_dir)
+scripts/wake_latency_eval.py:PTH100:`os.path.abspath()` should be replaced by `Path.resolve()`:verdicts, err, code = run_check(os.path.abspath(a.binary), os.path.abspath(a.config), [c["path"] for c in todo])
+scripts/wake_latency_eval.py:PTH100:`os.path.abspath()` should be replaced by `Path.resolve()`:verdicts, err, code = run_check(os.path.abspath(a.binary), os.path.abspath(a.config), [c["path"] for c in todo])
+scripts/wake_latency_eval.py:PTH103:`os.makedirs()` should be replaced by `Path.mkdir(parents=True)`:os.makedirs(audio_dir, exist_ok=True)
+scripts/wake_latency_eval.py:PTH103:`os.makedirs()` should be replaced by `Path.mkdir(parents=True)`:os.makedirs(os.path.join(vdir, "traces"), exist_ok=True)
+scripts/wake_latency_eval.py:PTH107:`os.remove()` should be replaced by `Path.unlink()`:os.remove(path + ".raw.wav")
+scripts/wake_latency_eval.py:PTH107:`os.remove()` should be replaced by `Path.unlink()`:os.remove(tmp)
+scripts/wake_latency_eval.py:PTH110:`os.path.exists()` should be replaced by `Path.exists()`:if not os.path.exists(sp):
+scripts/wake_latency_eval.py:PTH110:`os.path.exists()` should be replaced by `Path.exists()`:if os.path.exists(manifest_path):
+scripts/wake_latency_eval.py:PTH110:`os.path.exists()` should be replaced by `Path.exists()`:if os.path.exists(res_path):
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:ap.add_argument("--audio-dir", default=os.path.join(here, "..", ".build", "wake-eval", "audio"))
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:ap.add_argument("--binary", default=os.path.join(here, "..", ".build", "release", "voice-switch"))
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:json.dump(trace, open(os.path.join(vdir, "traces", f"{c['id']}_rep{rep}.json"), "w"), ensure_ascii=False)
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:lone = say(word, rate, pitch, os.path.join(audio_dir, "tmp"))
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:manifest_path = os.path.join(audio_dir, "manifest.json")
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:os.makedirs(os.path.join(vdir, "traces"), exist_ok=True)
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:path = os.path.join(audio_dir, cid + ".wav")
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:path = os.path.join(audio_dir, cid + ".wav")
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:path = os.path.join(vdir, "results.jsonl")
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:res_path = os.path.join(vdir, "results.jsonl")
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:s = say(text, rate, pitch, os.path.join(audio_dir, "tmp"))
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:s = say(text, rate, pitch, os.path.join(audio_dir, "tmp"))
+scripts/wake_latency_eval.py:PTH118:`os.path.join()` should be replaced by `Path` with `/` operator:sp = os.path.join(vdir, "summary.json")
+scripts/wake_latency_eval.py:PTH119:`os.path.basename()` should be replaced by `Path.name`:json.dump({"description": os.path.basename(a.config), "target": "code"}, open(sp, "w"))
+scripts/wake_latency_eval.py:PTH120:`os.path.dirname()` should be replaced by `Path.parent`:here = os.path.dirname(os.path.abspath(__file__))
+scripts/wake_latency_eval.py:PTH123:`open()` should be replaced by `Path.open()`:for line in open(res_path):
+scripts/wake_latency_eval.py:PTH123:`open()` should be replaced by `Path.open()`:json.dump(cases, open(manifest_path, "w"), ensure_ascii=False, indent=1)
+scripts/wake_latency_eval.py:PTH123:`open()` should be replaced by `Path.open()`:json.dump(trace, open(os.path.join(vdir, "traces", f"{c['id']}_rep{rep}.json"), "w"), ensure_ascii=False)
+scripts/wake_latency_eval.py:PTH123:`open()` should be replaced by `Path.open()`:json.dump({"description": os.path.basename(a.config), "target": "code"}, open(sp, "w"))
+scripts/wake_latency_eval.py:PTH123:`open()` should be replaced by `Path.open()`:return json.load(open(manifest_path))
+scripts/wake_latency_eval.py:PTH123:`open()` should be replaced by `Path.open()`:rows = [json.loads(l) for l in open(path)]
+scripts/wake_latency_eval.py:PTH123:`open()` should be replaced by `Path.open()`:rows = [json.loads(l) for l in open(res_path)]
+scripts/wake_latency_eval.py:PTH123:`open()` should be replaced by `Path.open()`:with open(path, "w") as out:
+scripts/wake_latency_eval.py:PTH123:`open()` should be replaced by `Path.open()`:with open(res_path, "a") as out:
+scripts/wake_latency_eval.py:RUF005:Consider `[*on, False]` instead of concatenation:for k, s in enumerate(on + [False]):
+scripts/wake_latency_eval.py:S311:Standard pseudo-random generators are not suitable for cryptographic purposes:rnd = random.Random(seed)
+scripts/wake_latency_eval.py:S603:`subprocess` call: check for execution of untrusted input:out = subprocess.run([binary, "--check", *paths], env=env, capture_output=True, text=True)
+scripts/wake_latency_eval.py:S603:`subprocess` call: check for execution of untrusted input:subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", tmp, path + ".raw.wav"], check=True)
+scripts/wake_latency_eval.py:S603:`subprocess` call: check for execution of untrusted input:subprocess.run(cmd, check=True)
+scripts/wake_latency_eval.py:S607:Starting a process with a partial executable path:subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", tmp, path + ".raw.wav"], check=True)
+scripts/wake_latency_eval.py:SIM115:Use a context manager for opening files:for line in open(res_path):
+scripts/wake_latency_eval.py:SIM115:Use a context manager for opening files:json.dump(cases, open(manifest_path, "w"), ensure_ascii=False, indent=1)
+scripts/wake_latency_eval.py:SIM115:Use a context manager for opening files:json.dump(trace, open(os.path.join(vdir, "traces", f"{c['id']}_rep{rep}.json"), "w"), ensure_ascii=False)
+scripts/wake_latency_eval.py:SIM115:Use a context manager for opening files:json.dump({"description": os.path.basename(a.config), "target": "code"}, open(sp, "w"))
+scripts/wake_latency_eval.py:SIM115:Use a context manager for opening files:rows = [json.loads(l) for l in open(path)]
+scripts/wake_latency_eval.py:SIM115:Use a context manager for opening files:rows = [json.loads(l) for l in open(res_path)]
+scripts/wake_latency_eval.py:T201:`print` found:print(" ".join(f"{k} {sum(v)}/{len(v)}" for k, v in sorted(by.items())))
+scripts/wake_latency_eval.py:T201:`print` found:print(f"all {sum(r['grade']['pass'] for r in rows)}/{len(rows)} -> {res_path}")
+scripts/wake_latency_eval.py:T201:`print` found:print(f"regraded {len(rows)} rows in {path}")
+scripts/wake_latency_eval.py:T201:`print` found:print(f"resolved: {len(cases)} cases x {a.reps} reps, config={a.config}, target<={a.target_ms}ms", flush=True)
+scripts/wake_latency_eval.py:T201:`print` found:print(f"runner error rep {rep}: exit {code}, {len(verdicts)}/{len(todo)} verdicts\n{err[-500:]}", file=sys.stderr)
+scripts/wake_latency_eval.py:UP031:Use format specifiers instead of percent format:return list(struct.unpack("<%dh" % n, w.readframes(n)))
+scripts/wake_latency_eval.py:UP031:Use format specifiers instead of percent format:w.writeframes(struct.pack("<%dh" % len(samples), *samples))
