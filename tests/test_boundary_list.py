@@ -32,8 +32,6 @@ DOC = "\n".join([
     "",
     "## 既知の問題",
     "",
-    "各項目の頭に状態を書く。",
-    "",
     f"- 済み（#{OWN}）: 直った。",
     "- 未解決（残り）: まだ。",
     "",
@@ -88,8 +86,12 @@ FILES = {
 }
 
 
-def run(*mutations, own=OWN, ci="true"):
-    """Exit code and stderr of the CLI on the made-up tree after each (file, old, new) replacement."""
+def run(*mutations, own=OWN, ci="true", subjects=()):
+    """Exit code and stderr of the CLI on the made-up tree after each (file, old, new) replacement.
+
+    When the history matters (subjects, or own is not the doc's #OWN), the tree is a git repository with one commit,
+    then an empty commit per subject.
+    """
     files = dict(FILES)
     for name, old, new in mutations:
         assert files[name].count(old) == 1, (name, old)
@@ -98,6 +100,12 @@ def run(*mutations, own=OWN, ci="true"):
         for name, text in files.items():
             (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
             (Path(tmp) / name).write_text(text, encoding="utf-8")
+        if subjects or own != OWN:  # only these reach the git history; the rest skip the slower init
+            git = ["git", "-C", tmp, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "add", "-A"], check=True)
+            for subject in ("init", *subjects):
+                subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", subject], check=True)
         env = {k: v for k, v in os.environ.items() if k != "BOUNDARY_LIST_PR"}
         env["BOUNDARY_LIST_PR"] = own
         env["CI"] = ci
@@ -130,6 +138,16 @@ class NotRun(unittest.TestCase):
         self.assertNotRun("tests/alpha.sh", (CHECK, "step \"alpha\" sh", "false && step \"alpha\" sh"))
         self.assertNotRun("tests/gamma.sh", (CI, "          sh tests/gamma.sh", "          false && sh tests/gamma.sh"))
 
+    def test_options_that_do_not_run_the_script(self):
+        self.assertNotRun("tests/alpha.sh", (CHECK, "step \"alpha\" sh tests/alpha.sh", "step \"alpha\" sh -n tests/alpha.sh"))
+        self.assertNotRun("tests/gamma.sh", (CI, "          sh tests/gamma.sh", "          python3 -I -m py_compile tests/gamma.sh"))
+
+    def test_ci_line_after_exit_or_before_true(self):
+        self.assertNotRun("tests/gamma.sh", (CI, "          echo start", "          exit 0"))
+        self.assertNotRun("tests/gamma.sh", (CI, "          echo start", "          return"))
+        for tail in (" " + "|" + "| true", "; true"):
+            self.assertNotRun("tests/gamma.sh", (CI, "          sh tests/gamma.sh", "          sh tests/gamma.sh" + tail))
+
     def test_removed_step(self):
         self.assertNotRun("tests/alpha.sh", (CHECK, "step \"alpha\" sh tests/alpha.sh\n", ""))
 
@@ -148,11 +166,27 @@ class NotRun(unittest.TestCase):
     def test_workflow_not_on_pull_requests(self):
         self.assertNotRun("tests/gamma.sh", (CI, "  pull_request:", "  workflow_dispatch:"))
 
+    def test_trigger_commented_out_or_unread(self):
+        self.assertNotRun("tests/gamma.sh", (CI, "  pull_request:", "  push:\n  # pull_request:"))
+        self.assertNotRun("tests/gamma.sh", (CI, "on:\n  pull_request:", "on: {pull_request: {}}"))  # a form not read fails closed
+
+    def test_trigger_inline_forms(self):
+        for form in ("on: [push, pull_request]", "on: pull_request", "on:\n  push:\n    branches: [main]\n  pull_request:\n  workflow_dispatch:"):
+            code, out = run((CI, "on:\n  pull_request:", form))
+            self.assertEqual(code, 0, (form, out))
+
     def test_build_only(self):
         self.assertNotRun("dotnet/VoiceSwitch.Windows.Tests/FooTests.cs", (CI, "run: dotnet run --project", "run: dotnet build"))
 
     def test_runner_registration_removed(self):
         self.assertNotRun("dotnet/VoiceSwitch.Windows.Tests/FooTests.cs", (RUNNER, "() => FooTests.Run()", "() => 0"))
+
+    def test_runner_names_the_test_without_calling_it(self):
+        self.assertNotRun("dotnet/VoiceSwitch.Windows.Tests/FooTests.cs", (RUNNER, "() => FooTests.Run()", "() => nameof(FooTests.Run).Length"))
+
+    def test_runner_method_group(self):
+        code, out = run((RUNNER, "() => FooTests.Run()", "FooTests.Run"))
+        self.assertEqual(code, 0, out)
 
     def test_discover_step_removed(self):
         code, out = run((CHECK, "step \"python tests\" python3 -m unittest discover -s tests -p 'test_*.py'\n", ""))
@@ -193,6 +227,12 @@ class Shape(unittest.TestCase):
 
     def test_empty_cell(self):
         self.assertFails("(f) empty cell", (DOC_FILE, row(7), row(7).replace("| 例 |", "|  |")))
+
+    def test_table_github_does_not_show(self):
+        header = "| # | 境界 | 型にする入口 | 守る検査 | 手で走らせる検査 |\n"
+        self.assertFails("(f) the table is inside an HTML comment", (DOC_FILE, header, "<!--\n" + header), (DOC_FILE, row(8) + "\n", row(8) + "\n-->\n"))
+        self.assertFails("(f) the separator row has 1 columns, the header has 5", (DOC_FILE, "|---|---|---|---|---|\n", "|---|\n"))
+        self.assertFails("(f) a column name repeats", (DOC_FILE, "| 境界 |", "| 守る検査 |"))
 
     def test_missing_separator(self):
         self.assertFails("(f) no separator row", (DOC_FILE, "|---|---|---|---|---|\n", ""))
@@ -237,6 +277,16 @@ class Issues(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn(f"UNVERIFIED boundaries.md:", out)
         self.assertIn(f"#{OWN} is not a merged PR", out)
+
+    def test_squash_merge_counts_as_merged(self):
+        code, out = run(own="4243", subjects=(f"docs: 境界の一覧を照合する (#{OWN})",))
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("UNVERIFIED", out)
+
+    def test_plain_line_before_the_first_bullet(self):
+        code, out = run((DOC_FILE, f"- 済み（#{OWN}）", f"前置き。\n\n- 済み（#{OWN}）"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("(d) not a top-level - bullet with a status: 前置き", out)
 
     def test_status_missing(self):
         code, out = run((DOC_FILE, "- 未解決（残り）:", "- まだ:"))

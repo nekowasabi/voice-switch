@@ -2,16 +2,22 @@
 
 usage: python3 tests/boundary_list.py [--root DIR]   (default: this repository; the doc is DOC under DIR)
 
+Scope: this guards against careless drift (a check unregistered, renamed or made build-only, a list row lost), not
+a hostile edit. It promises that each listed check is invoked as written, not that the check guards its boundary.
+
 What runs is read once into Runs, by narrow rules and without following text that only names a path:
   - tests/check.sh: a line that starts with step or model (column 0); the label, then the command. The command
-    runs a path when it is sh/bash/python3 SCRIPT (the first non-option argument) or the unittest discover below.
+    runs a path when it is sh/bash/python3 SCRIPT (SCRIPT first: sh -n SCRIPT or python3 -m ... do not run it)
+    or the unittest discover below. A command does not run after false or exit, nor before a true joined by
+    || or ; (the true hides its exit code).
     model lines run with CHECK_FULL=1 only (pre-push sets it, CI does not).
-  - .github/workflows/*.yml of workflows triggered by pull_request: the non-comment lines of run: values, of steps
-    and jobs without if: or continue-on-error:. sh/bash/python SCRIPT and dotnet run --project P run a path;
-    dotnet build does not.
+  - .github/workflows/*.yml whose on: lists pull_request (see triggers for the forms read; others fail closed):
+    the non-comment lines of run: values, of steps and jobs without if: or continue-on-error:, up to a line that
+    runs exit or return. sh/bash/python SCRIPT and dotnet run --project P run a path; dotnet build does not.
   - tests/test_*.py run through the check.sh step python3 -m unittest discover -s tests -p 'test_*.py', which must exist.
   - a .cs under the Windows test project runs when CI dotnet-runs that project and the file is its Program.cs or
-    declares a class the runner list in Program.cs (var tests = ... };) calls.
+    declares a class the runner list in Program.cs (var tests = ... };) calls as Class.Method(...) or passes as
+    ("name", Class.Method); nameof(Class.Method) does not count.
   - a .claude/skills/verify-* folder runs when a script inside it runs.
 Then the doc fails when
   (a) a backticked path does not exist,
@@ -19,12 +25,13 @@ Then the doc fails when
       （CHECK_FULL） while every change runs it,
   (c) an entry names no file or function (C#: Type.Method with Method inside Type's body), or a row names none,
   (d) a top-level bullet under "## 既知の問題" lacks 済み（#PR） or 未解決（what is left）, a 済み PR is neither a
-      "Merge pull request #N" in git history nor BOUNDARY_LIST_PR (CI sets it to the PR's own number; outside CI an
-      unmerged number prints UNVERIFIED instead of failing), or a
-      bullet-like line is not a top-level "- " bullet,
+      "Merge pull request #N" in git history, a first-parent subject ending in (#N) (a squash merge), nor
+      BOUNDARY_LIST_PR (CI sets it to the PR's own number; outside CI an unmerged number prints UNVERIFIED instead
+      of failing), or a non-blank line of that section is not a top-level "- " bullet,
   (e) a manual check is run by check.sh or CI,
   (f) the table has another shape: ids 1..8 once each in order, the header's column count, no empty cell, the
-      separator row, no table line after the rows end,
+      separator row with the header's column count, no column name twice, not inside an HTML comment, no table
+      line after the rows end,
   (g) a check or entry cell holds text outside its backticked items (items are joined with 、).
 """
 
@@ -47,7 +54,6 @@ COLUMNS = ("型にする入口", "守る検査", "手で走らせる検査")
 IDS = [str(n) for n in range(1, 9)]
 ISSUES = "## 既知の問題"
 STATUS = re.compile(r"- (?:済み（(#\d+(?:・#\d+)*)）|未解決（[^）]+）)")
-BULLET = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 SEPARATOR = re.compile(r"\|(?:\s*:?-+:?\s*\|)+")
 ITEM = re.compile(r"\x60([^\x60]+)\x60")
 GUARD_ITEM = re.compile(r"\x60([^\x60]+)\x60(（CHECK_FULL）)?")
@@ -66,7 +72,11 @@ class Runs(NamedTuple):
 
 
 def segments(line: str) -> list[list[str]]:
-    """Simple commands of one shell line, in order; nothing after a false, so false && x does not run x."""
+    """Simple commands of one shell line that run and decide its exit code, in order.
+
+    Nothing after false (false && x), nothing after exit or return (which end the list, so a caller can stop
+    the run: value there), and nothing before a true joined by || or ; (the true hides their exit code).
+    """
     lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     lexer.commenters = "#"
@@ -74,16 +84,20 @@ def segments(line: str) -> list[list[str]]:
         tokens = list(lexer)
     except ValueError:
         return []
-    out, current = [], []
+    out, current, joined_by = [], [], ";"
     for token in [*tokens, ";"]:
         if token in OPERATORS:
             while current and (current[0] in KEYWORDS or re.match(r"\w+=", current[0])):
                 current.pop(0)
-            if current and current[0] == "false":
+            if current[:1] == ["false"]:
                 break
-            if current:
+            if current[:1] in (["true"], [":"]) and joined_by in ("||", ";"):
+                out = []
+            elif current:
                 out.append(current)
-            current = []
+            if current[:1] in (["exit"], ["return"]):
+                break
+            current, joined_by = [], token
         else:
             current.append(token)
     return out
@@ -94,9 +108,8 @@ def ran(root: Path, command: list[str]) -> set[str]:
     if command[:2] == ["dotnet", "run"] and "--project" in command[:-1]:
         found = [command[command.index("--project") + 1]]
     elif command and command[0] in ("sh", "bash", "python3", "python"):
-        found = [a for a in command[1:] if not a.startswith("-")][:1]
-        if "-m" in command[1:2]:
-            found = []
+        # An option before SCRIPT can stop it running (sh -n, python3 -m py_compile), so only SCRIPT first counts.
+        found = command[1:2] if command[1:2] and not command[1].startswith("-") else []
     else:
         found = []
     return {p.removeprefix("./") for p in found if (root / p).exists() and ".." not in Path(p).parts}
@@ -118,17 +131,43 @@ def check_sh(root: Path) -> tuple[set[str], set[str], bool]:
     return step, model, discover
 
 
-def run_lines(text: str) -> list[str]:
-    """Non-comment run: lines of the steps that run on every pull request push."""
+def triggers(block: list[str]) -> set[str]:
+    """Events of a workflow's on: block (its line, then the lines up to the next top-level key).
+
+    Handled forms: on: NAME, on: [A, B], and on: followed by one indented NAME: line per event (deeper lines are
+    that event's settings). Any other form yields no events, so its checks count as not run (fail closed).
+    """
+    value = re.sub(r"(^|\s)#.*", "", block[0].split(":", 1)[1]).strip()
+    if value:
+        m = re.fullmatch(r"\[([\w\s,-]*)\]|([\w-]+)", value)
+        names = "" if not m else m[2] or m[1]
+        return {n.strip() for n in names.split(",") if n.strip()}
+    events, indent = set(), None
+    for line in block[1:]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        width = len(line) - len(line.lstrip())
+        indent = width if indent is None else indent
+        if width > indent:
+            continue
+        m = re.fullmatch(r"([\w-]+):(?:\s.*)?", line.strip()) if width == indent else None
+        if not m:
+            return set()
+        events.add(m[1])
+    return events
+
+
+def run_values(text: str) -> list[list[str]]:
+    """Non-comment lines of each run: value of the steps that run on every pull request push."""
     lines = text.splitlines()
     top = [i for i, line in enumerate(lines) if re.match(r"[\w\"']", line)]
     on = next((i for i in top if re.match(r"[\"']?on[\"']?:", lines[i])), None)
     if on is None:
         return []
     end = next((i for i in top if i > on), len(lines))
-    if not any("pull_request" in line for line in lines[on:end]):
+    if "pull_request" not in triggers(lines[on:end]):
         return []
-    out: list[str] = []
+    out: list[list[str]] = []
     job_skips, job, step_skips, step_indent, pending = False, [], False, -1, []
 
     def skips(key: str, value: str) -> bool:
@@ -136,8 +175,8 @@ def run_lines(text: str) -> list[str]:
         return key == "if" or value.strip() != "false"
 
     def end_step():
-        if not step_skips:
-            job.extend(pending)
+        if not step_skips and pending:
+            job.append(pending)
 
     def end_job():
         end_step()
@@ -172,8 +211,8 @@ def run_lines(text: str) -> list[str]:
                 pending.append(key[2])
         i += 1
     end_job()
-    joined = "\n".join(line for line in out if not line.strip().startswith("#"))
-    return joined.replace("\\\n", " ").splitlines()
+    joined = ["\n".join(line for line in value if not line.strip().startswith("#")) for value in out]
+    return [value.replace("\\\n", " ").splitlines() for value in joined]
 
 
 def csharp_code(src: str) -> str:
@@ -247,15 +286,23 @@ def registered(root: Path) -> set[str]:
     code = csharp_code(path.read_text(encoding="utf-8"))
     m = re.search(r"\bvar tests\s*=\s*new\b[^{;]*\{", code)
     body = braced(code, m.end() - 1) if m else ""
-    return set(re.findall(r"\b([A-Z]\w*)\.\w", body))
+    # A test counts when the list calls it (Class.Method(...)) or passes it as the tuple's test, ("name", Class.Method);
+    # nameof(Class.Method) or other mentions do not. Strings are blanked, so the name shows as spaces before the comma.
+    called = re.findall(r"\b([A-Z]\w*)\.\w+\s*(?:<[^<>;]*>)?\s*\(", body)
+    passed = re.findall(r"\(\s*,\s*([A-Z]\w*)\.\w+\s*\)", body)
+    return set(called + passed)
 
 
 def runs(root: Path) -> Runs:
     step, model, discover = check_sh(root)
     for workflow in sorted((root / ".github/workflows").glob("*.yml")):
-        for line in run_lines(workflow.read_text(encoding="utf-8")):
-            for command in segments(line):
-                step |= ran(root, command)
+        for value in run_values(workflow.read_text(encoding="utf-8")):
+            for line in value:
+                commands = segments(line)
+                for command in commands:
+                    step |= ran(root, command)
+                if commands and commands[-1][0] in ("exit", "return"):
+                    break  # the rest of this run: value does not run
     return Runs(frozenset(step), frozenset(model), discover, frozenset(registered(root)))
 
 
@@ -350,18 +397,40 @@ def entry_exists(root: Path, cell: str) -> bool:
     return False
 
 
+def commented(lines: list[str]) -> set[int]:
+    """Indexes of the lines that start inside an HTML comment or open one first (GitHub shows neither as a table)."""
+    out, inside = set(), False
+    for i, line in enumerate(lines):
+        if inside or line.lstrip().startswith("<!--"):
+            out.add(i)
+        pos = 0
+        while (k := line.find(mark := "-->" if inside else "<!--", pos)) >= 0:
+            inside, pos = not inside, k + len(mark)
+    return out
+
+
+def cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
 def table(lines: list[str], errors: list[str], name: str) -> list[dict[str, str]]:
     """Rows of the boundary table keyed by header, with the 1-based line number under '_line'."""
     for i, line in enumerate(lines):
-        header = [c.strip() for c in line.strip().strip("|").split("|")]
+        header = cells(line)
         if not (line.startswith("|") and all(c in header for c in COLUMNS)):
             continue
+        if len(set(header)) != len(header):
+            errors.append(f"{name}:{i + 1}: (f) a column name repeats in the header")
+            return []
         if i + 1 >= len(lines) or not SEPARATOR.fullmatch(lines[i + 1].strip()):
             errors.append(f"{name}:{i + 2}: (f) no separator row under the header")
             return []
+        if len(cells(lines[i + 1])) != len(header):
+            errors.append(f"{name}:{i + 2}: (f) the separator row has {len(cells(lines[i + 1]))} columns, the header has {len(header)}")
+            return []
         rows, j = [], i + 2
         while j < len(lines) and lines[j].startswith("|"):
-            values = [c.strip() for c in lines[j].strip().strip("|").split("|")]
+            values = cells(lines[j])
             if len(values) != len(header):
                 errors.append(f"{name}:{j + 1}: (f) {len(values)} cells, the header has {len(header)}")
             elif "" in values:
@@ -373,6 +442,8 @@ def table(lines: list[str], errors: list[str], name: str) -> list[dict[str, str]
                 break
             if lines[k].lstrip().startswith("|"):
                 errors.append(f"{name}:{k + 1}: (f) table line after the table ended at line {j}")
+        if hidden := sorted(commented(lines) & set(range(i, j))):
+            errors.append(f"{name}:{hidden[0] + 1}: (f) the table is inside an HTML comment, which GitHub does not show")
         ids = [row.get("#", "") for row in rows]
         if ids != IDS:
             errors.append(f"{name}: (f) boundary ids are {ids}, want {IDS}")
@@ -387,15 +458,18 @@ def items(cell: str, pattern: re.Pattern[str]) -> list[re.Match[str]] | None:
     return None if None in found else [m for m in found if m]
 
 
-def merged_prs() -> set[str] | None:
-    """PR numbers merged into this repository's history; history comes from the script's own repository."""
-    log = subprocess.run(["git", "-C", str(REPO), "log", "--merges", "--format=%s"], capture_output=True, text=True, check=False)
-    if log.returncode != 0:
+def merged_prs(root: Path) -> set[str] | None:
+    """PR numbers merged into root's git history: a "Merge pull request #N" merge, or a first-parent commit whose
+    subject ends in (#N), as GitHub writes a squash merge."""
+    git = ["git", "-C", str(root), "log", "--format=%s"]
+    merges = subprocess.run([*git, "--merges"], capture_output=True, text=True, check=False)
+    first = subprocess.run([*git, "--first-parent", "--no-merges"], capture_output=True, text=True, check=False)
+    if merges.returncode or first.returncode:
         return None
-    return set(re.findall(r"^Merge pull request (#\d+) ", log.stdout, re.M))
+    return set(re.findall(r"^Merge pull request (#\d+) ", merges.stdout, re.M)) | set(re.findall(r"\((#\d+)\)$", first.stdout, re.M))
 
 
-def issues(lines: list[str], errors: list[str], name: str) -> int:
+def issues(root: Path, lines: list[str], errors: list[str], name: str) -> int:
     inside, bullets, known = False, 0, None
     own = os.environ.get("BOUNDARY_LIST_PR", "").strip()  # empty on push runs
     for n, line in enumerate(lines, 1):
@@ -405,8 +479,7 @@ def issues(lines: list[str], errors: list[str], name: str) -> int:
         if not inside or not line.strip():
             continue
         if not line.startswith("- "):
-            if bullets or BULLET.match(line):
-                errors.append(f"{name}:{n}: (d) not a top-level - bullet with a status: {line.strip()[:40]}")
+            errors.append(f"{name}:{n}: (d) not a top-level - bullet with a status: {line.strip()[:40]}")
             continue
         bullets += 1
         m = STATUS.match(line)
@@ -416,7 +489,7 @@ def issues(lines: list[str], errors: list[str], name: str) -> int:
         for pr in m[1].split("・") if m[1] else []:
             if pr == f"#{own}":
                 continue
-            known = merged_prs() if known is None else known
+            known = merged_prs(root) if known is None else known
             if known is None:
                 errors.append(f"{name}:{n}: (d) no git history to check {pr}")
             elif pr not in known and os.environ.get("CI") == "true":
@@ -472,7 +545,7 @@ def check(root: Path = REPO) -> int:
         errors.append("tests/check.sh: no step runs python3 " + " ".join(DISCOVER))
     for row in rows:
         errors += check_row(root, row, r, f"{doc.name}:{row['_line']}")
-    bullets = issues(lines, errors, doc.name)
+    bullets = issues(root, lines, errors, doc.name)
     for error in errors:
         print(f"FAIL {error}", file=sys.stderr)
     if errors:

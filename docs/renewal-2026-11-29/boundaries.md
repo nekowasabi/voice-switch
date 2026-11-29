@@ -5,10 +5,10 @@
 列の決まり:
 
 - 型にする入口: `ファイル:関数` の形で書く。関数は Python と Swift では型の名前を点でつないだ名前、C# では `型.メソッド` の名前。
-- 守る検査: `tests/check.sh` の step か model の行、または `.github/workflows/*.yml` の run: の行が、実際に走らせるスクリプトかプロジェクトだけを書く（sh・bash・python の最初の引数、dotnet run --project の値）。見本のデータや、走るファイルが名前を書いているだけのファイルは書かない。フォルダは `.claude/skills/verify-*` だけで、中のスクリプトが走るときに限る。`tests/test_*.py` は check.sh の unittest discover の step で走る。Windows のテストの `.cs` は、そのクラスが `dotnet/VoiceSwitch.Windows.Tests/Program.cs` の実行一覧にあり、CI がそのプロジェクトを dotnet run するときだけ。if: か continue-on-error: の付いた CI の手順は数えない。項目は「、」でつなぐ。
+- 守る検査: `tests/check.sh` の step か model の行、または `.github/workflows/*.yml` の run: の行が、実際に走らせるスクリプトかプロジェクトだけを書く（sh・bash・python の最初の引数で、その前にオプションがあれば数えない。dotnet run --project の値）。見本のデータや、走るファイルが名前を書いているだけのファイルは書かない。フォルダは `.claude/skills/verify-*` だけで、中のスクリプトが走るときに限る。`tests/test_*.py` は check.sh の unittest discover の step で走る。Windows のテストの `.cs` は、そのクラスが `dotnet/VoiceSwitch.Windows.Tests/Program.cs` の実行一覧にあり、CI がそのプロジェクトを dotnet run するときだけ。if: か continue-on-error: の付いた CI の手順は数えない。項目は「、」でつなぐ。
 - （CHECK_FULL）: model の行だけが走らせる検査に付ける。手元で CHECK_FULL=1 のときだけ走る TLA+ のモデル（pre-push が CHECK_FULL=1 で走らせる。CI では走らない）。変更ごとに走る検査には付けない。
 - 手で走らせる検査: 人が実機や手元で走らせる検査。どの自動の検査からも呼ばれない。
-- この表は `tests/boundary_list.py` が検査する。書いたパスと関数があること（C# は型の本体の中にメソッドがあること）、守る検査が書いたとおりに走ること、手で走らせる検査が自動では走らないこと、表の形（# が 1〜8、列の数、空の欄が無い）、既知の問題に状態が付いていることを確かめる。済み（#N）の N は、git の履歴の「Merge pull request #N」か、CI が PR の番号を入れる環境変数 BOUNDARY_LIST_PR に限る（手元で未マージの自分の PR を書いたときは、BOUNDARY_LIST_PR=N を付けて走らせる）。
+- この表は `tests/boundary_list.py` が検査する。書いたパスと関数があること（C# は型の本体の中にメソッドがあること）、守る検査が書いたとおりに走ること、手で走らせる検査が自動では走らないこと、表の形（# が 1〜8、列の数、空の欄が無い）、既知の問題の各項目が状態（済み（#PR 番号）か、未解決（残っていること））で始まる箇条書きであることを確かめる。済み（#N）の N は、git の履歴の「Merge pull request #N」か、最初の親をたどったコミットの件名の末尾の (#N)（GitHub のスカッシュマージ）か、CI が PR の番号を入れる環境変数 BOUNDARY_LIST_PR に限る（手元で未マージの自分の PR を書いたときは、BOUNDARY_LIST_PR=N を付けて走らせる）。この検査が防ぐのは不注意によるずれ（検査の登録漏れ、名前の変更、ビルドだけへの変更、表の行の欠落）で、悪意のある書き換えではない。約束するのは「書いた検査が書いたとおりに呼ばれること」で、その検査がその境界を守っていることまでは確かめない（それは人が読む）。
 
 | # | 境界 | 書き手 | 読み手 | 外への副作用 | 既存データ | 型にする入口 | 守る検査 | 手で走らせる検査 |
 |---|---|---|---|---|---|---|---|---|
@@ -22,8 +22,6 @@
 | 8 | 言語をまたぐ取り決めと検証 | tests/parity、tests/journal/contract.json、tests/parity/fixtures | 全言語の検査 | なし | 見本のファイル | `tests/parity/run_parity.py:load_json` | `tests/parity/run_parity.py`、`tests/test_journal_contract.py`、`tests/journal/JournalTests.csproj`、`tests/core_sources.py`、`tests/coverage_gate.sh`、`tests/boundary_entries.py`、`tests/boundary_list.py` | なし |
 
 ## 既知の問題
-
-各項目の頭に状態を書く。済み（#PR 番号）か、未解決（残っていること）。
 
 - 済み（#99）: 1 と 2。ウェイクの発話は、ペインへの配送を試した後で delivery を書くようになった（PaneRoute.swift の deliverWakeDictation）。ペインや欄に届いた発話は振り分けに渡らない（DeliveredNotListed）。
 - 未解決（sticky と貼り付けの delivery は配送の前に書く）: 1。MacApp.swift:962（sticky、履歴、アクション）と MacApp.swift:2235（手元の文字起こし）は、配送の前に意図した delivery を書く。記録は追記だけで書き直さないので、配送に失敗しても直らない。振り分けに渡るのは delivery が無いか history の行だけ（WakeSafety.swift の eligibleForTriage）なので、sticky の貼り付けに失敗して stickyFallback に回った発話も、sticky か pane と記録されたまま依頼の一覧に載らない。
