@@ -1,6 +1,6 @@
-# 8 つの境界の一覧（2026-11-30、main c2307b9 で照合）
+# 8 つの境界の一覧（2026-11-30、main 24c2bc8 で照合）
 
-境界 = データが形を変えて受け渡される場所。作り替えでは、境界ごとに「外のデータを一度だけ型に変える場所」（型にする入口）を決め、その外では型を信じる。この表は main c2307b9（PR #128 まで。#123 は未マージ）のコードと照らして書き直した。最初の版（99e8bca、工程 1e）の後に入った PR は #97〜#128（#123 を除く）。
+境界 = データが形を変えて受け渡される場所。作り替えでは、境界ごとに「外のデータを一度だけ型に変える場所」（型にする入口）を決め、その外では型を信じる。この表は main 24c2bc8（PR #123 まで）のコードと照らして書き直した。最初の版（99e8bca、工程 1e）の後に入った PR は #97〜#128。
 
 列の決まり:
 
@@ -24,7 +24,8 @@
 ## 既知の問題
 
 - 済み（#99）: 1 と 2。ウェイクの発話は、ペインへの配送を試した後で delivery を書くようになった（PaneRoute.swift の deliverWakeDictation）。ペインや欄に届いた発話は振り分けに渡らない（DeliveredNotListed）。
-- 未解決（sticky と貼り付けの delivery は配送の前に書く。#123 open）: 1。MacApp.swift:962（sticky、履歴、アクション）と MacApp.swift:2235（手元の文字起こし）は、配送の前に意図した delivery を書く。記録は追記だけで書き直さないので、配送に失敗しても直らない。振り分けに渡るのは delivery が無いか history の行だけ（WakeSafety.swift の eligibleForTriage）なので、sticky の貼り付けに失敗して stickyFallback に回った発話も、sticky か pane と記録されたまま依頼の一覧に載らない。#123 は配送を試した後に実際の届け先を書く（PaneRoute.swift の deliverThenJournal）。#123 がマージされても残る限界は 3 つ。(1) アクションは起動した時点で 1 行書くので、起動した後に 0 以外で終わった open や command も action のまま残る（#123 の MacApp.swift の executeWakeAction の呼び出しに付けた shortcut の注記）。(2) POST のアクションは応答を最大 30 秒待ってから行を書く（postAction の timeoutInterval: 30）ので、その間にアプリが終わるとその発話の行は残らない。(3) Superwhisper のモードが自動で貼ると分からないとき（superwhisperAutoPaste が nil）は、失敗したアクションを history と書く。貼られていれば一覧に重複が出るが、失った発話より重複の方が見える。
+- 済み（#123）: 1。追従（sticky）の貼り付けと手元の文字起こしの貼り付けは、配送を試した後に実際の届け先をジャーナルに書く（MacApp.swift:963、2247 の deliverThenJournal）。届け先は JournalDelivery.reached が決める（PaneRoute.swift:677）。届いたときはその届け先（sticky、pane、paste）、届かなかったときは history と書くので、貼り付けに失敗した発話は依頼の一覧に載る（WakeSafety.swift:126 の eligibleForTriage）。配送の途中で履歴を消しても、配送は取り消せないのでジャーナルの行は残り、届かなかった行は振り分けに渡る。消した一覧には戻らない（WakeSafety.swift:149 の attempted）。ウェイクアクション（open、command、POST）は PR 前と同じ順に戻した。実行の前に action とジャーナルに書いて履歴に入れる（MacApp.swift:975-978）ので、アクションの発話は振り分けに渡らない。検査は tests/macos/PaneTriage/run.sh（main.swift:84-148）。
+- 未解決（失敗したウェイクアクションは振り分けに渡らない）: 1。ウェイクアクションは実行の前に action と書くので、起動に失敗した open や command も、後で失敗した POST も action のまま残り、依頼の一覧に載らない。わざと残している。失敗を history にすると、受け手がすでに処理した POST を振り分けが自動で送り直すことがある（MacApp.swift:975 の注記）。
 - 済み（#118）: 1。DeliveredNotListed の回帰テスト tests/macos/PaneTriage/run.sh は tests/check.sh からも CI からも呼ばれていなかった（tests/boundary_list.py の (b) で見つけた）。#118 で check.sh に登録した。
 - 済み（#119）: 2。Swift のキャッシュの行に context を書き、TriageFiles.cached は context が true の行だけを返す（TriageFiles.swift:135、140）。CLI の --no-context が書いた行や context の無い古い行は使わず、Jev に聞き直す。印の無いまま まもなく送る に残った依頼は、再起動で 確認が要るもの に戻す。
 - 済み（#125）: 2。journal_triage.py の load_questions は、聞く質問ごとに type と instructions が文字列で criteria が文字列の値のオブジェクトであることを確かめ、Question（TypedDict）の辞書を返す。形の違う質問は ValueError にする（scripts/journal_triage.py:94）。キャッシュの行は cache_records が cache_line で CacheLine に読み、アプリが使えない答えは持たない（scripts/journal_triage.py:505、660）。records が返すのは JSON のオブジェクトのままで、型にするのはその使い手（cache_records と、ジャーナルの parse_line）。
