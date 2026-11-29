@@ -22,6 +22,28 @@ func record(_ journal: DictationJournal, _ text: String, id: UUID = UUID(), at: 
     journal.record(id: id, at: at, text: text, origin: origin, endReason: "Silence", recordingSeconds: 1, manual: false)
 }
 
+// Contract mode for tests/test_journal_contract.py: write the writer cases of tests/journal/contract.json through the real record into <scratch>/contract, then stop.
+if CommandLine.arguments.count > 3 {
+    let table = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[3]))) as? [String: Any]
+    guard let cases = table?["cases"] as? [[String: Any]] else {
+        print("FAIL contract: no cases in \(CommandLine.arguments[3])")
+        exit(1)
+    }
+    let journal = DictationJournal.open(scratch + "/contract", fallback: scratch + "/contract-fb") { print("LOG \($0)") }
+    // One fixed instant keeps every row in one day file.
+    let at = Date(timeIntervalSince1970: 1_793_000_000)
+    for item in cases where item["line"] == nil {
+        let named = item["delivery"] as? String
+        let delivery = named.flatMap(JournalDelivery.init(rawValue:))
+        guard let text = item["id"] as? String, named == nil || delivery != nil else {
+            print("FAIL contract: bad case \(item)")
+            exit(1)
+        }
+        journal.record(id: UUID(), at: at, text: text, origin: origin, endReason: "Silence", recordingSeconds: 1, manual: false, delivery: delivery)
+    }
+    exit(0)
+}
+
 let tilde = Platform.expandPath("~/Documents/voice-switch/journal")
 let apple = NSString(string: "~/Documents/voice-switch/journal").expandingTildeInPath
 if tilde == apple && tilde.hasSuffix("Documents/voice-switch/journal") { pass("expand-tilde") }
