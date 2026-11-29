@@ -81,10 +81,11 @@ final class Run {
 
     func reasons(_ id: UUID) -> [String]? { service.review.first { $0.id == id.uuidString.lowercased() }?.reasons }
 
-    /// Spins the main run loop until the row leaves said, pending and executing, then a little more for a late send.
-    func settle(_ id: UUID) {
+    /// Spins the main run loop until the row leaves the waiting stages (by default said, pending and executing), then a
+    /// little more for a late send.
+    func settle(_ id: UUID, waiting: [TriageExecution.Stage] = [.said, .pending, .approved, .executing, .ran]) {
         let end = Date().addingTimeInterval(10)
-        while Date() < end, stage(id).map([.said, .pending, .approved, .executing, .ran].contains) ?? true {
+        while Date() < end, stage(id).map(waiting.contains) ?? true {
             RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         }
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
@@ -157,7 +158,7 @@ func runCases() {
         guard let first = run(name, grace: 3600) else { return nil }
         serve(body(nine))
         let id = first.say()
-        first.settle(id)
+        first.settle(id, waiting: [.said])  // its 3600 s grace keeps it pending
         let file = first.home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
         guard first.stage(id) == .pending, let text = try? String(contentsOf: file, encoding: .utf8),
               let line = text.split(separator: "\n").last,
