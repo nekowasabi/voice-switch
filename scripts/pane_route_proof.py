@@ -337,8 +337,9 @@ def choose(utterance, panes, agents):
 
 def check_windows_no_body_no_paste():
     """Pane hit + null body must not become a paste of the full dictation (critique fix).
-    Pane+body with send-keys failure must paste the body send-keys tried (RouteResult.Body), not the full text
-    and not a quote-only ExtractSendBody re-run (that loses a body-Jev body)."""
+    Superwhisper's auto-paste delivers wake dictations (a18e184, 223e91a), so on
+    SendFailed the handoff pastes nothing itself; pasting RouteResult.Body or an
+    ExtractSendBody re-run would paste twice."""
     modes = (ROOT / "dotnet/VoiceSwitch.Windows.Core/SuperwhisperModes.cs").read_text()
     pane = (ROOT / "dotnet/VoiceSwitch.Windows.Core/PaneRoute.cs").read_text()
     router = (ROOT / "dotnet/VoiceSwitch.Windows/TmuxPaneRouter.cs").read_text()
@@ -365,16 +366,16 @@ def check_windows_no_body_no_paste():
         return fail("RouteAsync must pass the send-keys body into Disposition")
     if "Func<string, Task<RouteResult>>" not in handoff:
         return fail("handoff onTranscribed must return RouteResult")
-    if "route.Disposition == RouteDisposition.SendFailed ? route.Body : text" not in handoff:
-        return fail("handoff must paste RouteResult.Body on SendFailed, not the full text")
+    if "route.Body" in handoff:
+        return fail("handoff must not paste; Superwhisper's auto-paste does")
     if "ExtractSendBody" in handoff:
-        return fail("handoff must not re-run ExtractSendBody for the SendFailed paste")
+        return fail("handoff must not re-run ExtractSendBody after a failed send")
     return 0
 
 
 def check_swift():
     src = (ROOT / "Sources/voice-switch/PaneRoute.swift").read_text()
-    needle = 'p.arguments = ["tmux", "send-keys", "-t", id, "-l", "--", body]'
+    needle = 'p.arguments = ["send-keys", "-t", id, "-l", "--", body]'
     if needle not in src:
         return fail("swift send-keys argv missing")
     if "extractSendBody" not in src:
@@ -384,16 +385,17 @@ def check_swift():
     if "sent: sent, body: body)" not in src:
         return fail("swift routeDictation must pass the send-keys body into routeDisposition")
     mac = (ROOT / "Sources/voice-switch/MacApp.swift").read_text()
-    if "payload = route.body" not in mac or "extractSendBody" in mac:
-        return fail("MacApp must paste route.body on SendFailed, not re-run extractSendBody")
+    if "extractSendBody" in mac:
+        return fail("MacApp must not re-run extractSendBody after a failed send")
     if "func sendBodyCandidates" not in src:
         return fail("swift sendBodyCandidates missing")
-    if '["tmux", "send-keys", "-t", id, "-l", "--", text]' in src:
+    if '["send-keys", "-t", id, "-l", "--", text]' in src:
         return fail("swift send-keys still uses the full dictation")
     if "no send body" not in src:
         return fail("swift does not skip when the send body is missing")
-    if 'URL(fileURLWithPath: "/usr/bin/env")' not in src:
-        return fail("swift executable is not /usr/bin/env")
+    # A Finder-launched app has no Homebrew tmux on PATH (464db40).
+    if "URL(fileURLWithPath: tmuxExecutable)" not in src:
+        return fail("swift executable is not the resolved tmuxExecutable")
     swift_fmt = '"#{pane_id}\\t#{window_name}\\t#{pane_title}\\t#{pane_current_command}"'
     if swift_fmt not in src:
         return fail("swift list-panes format missing")
