@@ -74,7 +74,7 @@ A request misread as `thought` or `filler` is classifier accuracy, measured by t
 
 ## Run
 
-Every change (about 70 s, stops at the first failure):
+Every change (about 100 s, stops at the first failure):
 
 ```sh
 sh tests/check.sh
