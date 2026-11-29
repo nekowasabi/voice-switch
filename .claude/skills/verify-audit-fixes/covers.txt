@@ -7,5 +7,6 @@ scripts/journal_triage.py classify_day
 scripts/journal_triage.py ask_jev
 dotnet/VoiceSwitch.Windows/SuperwhisperHandoff.cs Sweep
 dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs ObserveCompletionAsync
+dotnet/VoiceSwitch.Windows/Tray/TrayRuntimeSupervisor.cs RunEnded
 dotnet/VoiceSwitch.Windows.Core/DictationJournal.cs
 Sources/voice-switch/DictationJournal.swift
