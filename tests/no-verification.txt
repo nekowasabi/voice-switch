@@ -51,3 +51,4 @@ scripts/triage_probe.py no verification yet
 scripts/verify_no_wake_word.sh no verification yet
 scripts/wake_latency_eval.py no verification yet
 dotnet/VoiceSwitch.Windows.Tests/JevReadTests.cs part of the Windows test runner
+dotnet/VoiceSwitch.Windows.Tests/JevRouteLogTests.cs part of the Windows test runner
