@@ -1696,9 +1696,18 @@ final class Listener {
     /// realtime paces frames like the mic does, which matters when the consumer awaits mid-stream.
     func feed(_ samples: [Float], realtime: Bool = false) async {
         let captureGeneration = localHistoryState.withLock { $0.generation }
-        for i in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen) {
+        // SIMULATE_CHUNK_MS delivers frames in bursts as a real tap does (4096 samples at 16 kHz = 256 ms), paced to a
+        // deadline so sleep drift does not stretch the audio clock the latency check measures against.
+        let chunk = max(1, (Int(ProcessInfo.processInfo.environment["SIMULATE_CHUNK_MS"] ?? "") ?? 30) / 30)
+        let began = Date()
+        log("simulate: feed start chunkFrames=\(chunk)")
+        for (n, i) in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen).enumerated() {
             cont.yield((Array(samples[i ..< i + frameLen]), captureGeneration))
-            if realtime { try? await Task.sleep(nanoseconds: 30_000_000) }
+            if realtime, (n + 1) % chunk == 0 {
+                let due = began.addingTimeInterval(Double(n + 1) * Double(frameLen) / rate)
+                let wait = due.timeIntervalSinceNow
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+            }
         }
     }
 
