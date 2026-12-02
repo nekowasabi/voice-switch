@@ -1704,12 +1704,13 @@ final class Listener {
         let began = Date()
         log("simulate: feed start chunkFrames=\(chunk)")
         for (n, i) in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen).enumerated() {
-            cont.yield((Array(samples[i ..< i + frameLen]), captureGeneration))
-            if realtime, (n + 1) % chunk == 0 {
-                let due = began.addingTimeInterval(Double(n + 1) * Double(frameLen) / rate)
+            // A tap hands over a burst only once its last sample has been captured, so wait for the chunk's end first.
+            if realtime, n % chunk == 0 {
+                let due = began.addingTimeInterval(Double(n + chunk) * Double(frameLen) / rate)
                 let wait = due.timeIntervalSinceNow
                 if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
             }
+            cont.yield((Array(samples[i ..< i + frameLen]), captureGeneration))
         }
     }
 
