@@ -1916,7 +1916,7 @@ final class Listener {
                 // ponytail: at most every 100 ms while a dictation is open; widen it if the recognizer load shows up.
                 default: (seg.isSkipping || seg.tailSilentFrames >= 1) && !stopCheck.pending
                     && d.samples.count - d.stopCheckedSamples >= Int(rate) / 10
-                    ? (Array(d.samples.suffix(Int(rate) * 2)), nil, "window") : nil
+                    ? (Array(d.samples.suffix(Int(rate) * 3)), nil, "window") : nil
                 }
                 if let stopAudio, let words = config.cfg.stopWords, !words.isEmpty {
                     let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
