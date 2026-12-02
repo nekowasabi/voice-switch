@@ -1790,7 +1790,10 @@ final class Listener {
             session.phraseOutcome = ""
         }
         // Stop-word judgement runs beside the frame loop; `stopJob` says which dictation and generation it belongs to.
-        let stopCheck = LatestRecognition<StopVerdict>()
+        // A tap delivers frames in bursts (4096 samples: 256 ms at 16 kHz), so a verdict that waited for the next frame reached
+        // the HUD up to a burst late. Its end sends a one-sample frame instead, which no tap, feed or halt produces: it carries
+        // no audio and only makes the loop take the verdict now.
+        let stopCheck = LatestRecognition<StopVerdict>(onResult: { [self] in cont.yield(([.nan], localHistoryState.withLock { $0.generation })) })
         let wordCheck = LatestRecognition<(session: UUID, agreed: Bool)>()
         var stopJob: (session: UUID, generation: Int)?
         func submitAndArm(_ d: Dictation, cfg: DictationConfig, reason: String) {
@@ -1808,7 +1811,8 @@ final class Listener {
                 phaseCont.yield((.idle, nil))
             }
             guard frame.generation == currentGeneration else { continue }
-            let f = frame.samples
+            let wake = frame.samples.count == 1
+            let f = wake ? [] : frame.samples
             let generation = frame.generation
             session.advance(sampleCount: f.count)
             // Set where the user ended it on purpose (stop word or superwhisper's shortcut), so the HUD confirms it.
@@ -1825,14 +1829,31 @@ final class Listener {
                 if phase != shown, !(shown == .ended && phase == .idle) {
                     // The stop sound goes with the stop glyph, which .stopping shows as soon as the word is heard. Playing it on the
                     // later cut lagged the HUD by the 0.5 s wait, and a stop that ended another way after .stopping played none.
+                    shown = phase
+                    phaseCont.yield((phase, dictation?.action?.icon ?? dictation?.sticky?.appPath))
                     if phase == .stopping || phase == .ended {
                         if !stopRung { playStopSound() }
                         stopRung = true
                     }
-                    shown = phase
-                    phaseCont.yield((phase, dictation?.action?.icon ?? dictation?.sticky?.appPath))
                 }
             }
+            // The stop word is judged beside the frame loop, on the newest utterance only. Frames keep flowing meanwhile, so the
+            // result is taken on a later frame or on the wake its end sends, before that frame's audio is added, and the cut
+            // also drops the frames that arrived since.
+            if var d = dictation, let verdict = stopCheck.take(), let job = stopJob {
+                stopJob = nil
+                let current = job.session == d.sessionID && job.generation == generation
+                if current { d.stopHeard = verdict == .heard; dictation = d }
+                if case let .cut(cut) = verdict, cut > 0, current {
+                    d.samples.removeLast(session.stopCutCount(cut, sampleCount: d.samples.count))
+                    dictation = nil; session.clearRecentSpeech(); Hotkeys.end(); endedByUser = true
+                    log("dictation finished by stop word \(sidField(d.sessionID))")
+                    if d.heardSpeech, !d.samples.isEmpty { submitAndArm(d, cfg: config.cfg.dictation ?? DictationConfig(), reason: finishReasonToken("stop word")) }
+                    continue
+                }
+                if case .cut = verdict, !current { log("stop check: result discarded job=\(sidField(job.session)) generation=\(job.generation) current=\(sidField(d.sessionID)) generation=\(generation)") }
+            }
+            if wake { continue }
             if f.isEmpty { seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil; session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end(); continue }
             seg.adaptFloor = dictation == nil
             let hal = voiceBeingHeard()
@@ -1880,21 +1901,6 @@ final class Listener {
                     wordCheck.submit { (session, (try? await agreedWordCount(samples, locale: locale)).map { $0 >= NoWakePolicy.minAgreedCharacters } ?? true) }
                 }
                 session.advanceStopCheck(sampleCount: f.count)
-                // The stop word is judged beside the frame loop, on the newest utterance only. Frames keep flowing meanwhile,
-                // so the result is taken on a later frame, and the cut also drops the frames that arrived since.
-                if let verdict = stopCheck.take(), let job = stopJob {
-                    stopJob = nil
-                    let current = job.session == d.sessionID && job.generation == generation
-                    if current { d.stopHeard = verdict == .heard }
-                    if case let .cut(cut) = verdict, cut > 0, current {
-                        d.samples.removeLast(session.stopCutCount(cut, sampleCount: d.samples.count))
-                        dictation = nil; session.clearRecentSpeech(); Hotkeys.end(); endedByUser = true
-                        log("dictation finished by stop word \(sidField(d.sessionID))")
-                        if d.heardSpeech, !d.samples.isEmpty { submitAndArm(d, cfg: dc, reason: finishReasonToken("stop word")) }
-                        continue
-                    }
-                    if case .cut = verdict, !current { log("stop check: result discarded job=\(sidField(job.session)) generation=\(job.generation) current=\(sidField(d.sessionID)) generation=\(generation)") }
-                }
                 let stopAudio: (u: [Float], heard: Transcript?, kind: String)? = switch event {
                 case let .utterance(u)?: (u, heardDuringAutomatic, "utterance")
                 case let .tail(u)?: (u, nil, "tail")
