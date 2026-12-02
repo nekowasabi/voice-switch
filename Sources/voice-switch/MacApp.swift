@@ -1364,6 +1364,8 @@ final class Listener {
     private var engine = AVAudioEngine()
     private let localHistoryState = OSAllocatedUnfairLock(initialState: (busy: false, generation: 0))
     private typealias CaptureFrame = (samples: [Float], generation: Int)
+    /// Generation of a frame that carries no audio and only wakes consume() to take a finished stop check; real ones are never negative.
+    private static let stopWake = -1
     private let cont: AsyncStream<CaptureFrame>.Continuation
     /// The icon rides with .waiting only: the action the wake word chose, so the HUD shows which mode opened.
     private let phaseCont: AsyncStream<(phase: Phase, icon: String?)>.Continuation
@@ -1791,9 +1793,9 @@ final class Listener {
         }
         // Stop-word judgement runs beside the frame loop; `stopJob` says which dictation and generation it belongs to.
         // A tap delivers frames in bursts (4096 samples: 256 ms at 16 kHz), so a verdict that waited for the next frame reached
-        // the HUD up to a burst late. Its end sends a one-sample frame instead, which no tap, feed or halt produces: it carries
-        // no audio and only makes the loop take the verdict now.
-        let stopCheck = LatestRecognition<StopVerdict>(onResult: { [self] in cont.yield(([.nan], localHistoryState.withLock { $0.generation })) })
+        // the HUD up to a burst late. Its end sends an audio-less frame tagged stopWake, which only makes the loop take it now.
+        let wakeCont = cont
+        let stopCheck = LatestRecognition<StopVerdict>(onResult: { wakeCont.yield(([], Self.stopWake)) })
         let wordCheck = LatestRecognition<(session: UUID, agreed: Bool)>()
         var stopJob: (session: UUID, generation: Int)?
         func submitAndArm(_ d: Dictation, cfg: DictationConfig, reason: String) {
@@ -1810,10 +1812,10 @@ final class Listener {
                 activeGeneration = currentGeneration
                 phaseCont.yield((.idle, nil))
             }
-            guard frame.generation == currentGeneration else { continue }
-            let wake = frame.samples.count == 1
-            let f = wake ? [] : frame.samples
-            let generation = frame.generation
+            let wake = frame.generation == Self.stopWake
+            guard frame.generation == currentGeneration || wake else { continue }
+            let f = frame.samples
+            let generation = currentGeneration
             session.advance(sampleCount: f.count)
             // Set where the user ended it on purpose (stop word or superwhisper's shortcut), so the HUD confirms it.
             var endedByUser = false
@@ -1913,7 +1915,7 @@ final class Listener {
                 // ponytail: at most every 100 ms while a dictation is open; widen it if the recognizer load shows up.
                 default: (seg.isSkipping || seg.tailSilentFrames >= 1) && !stopCheck.pending
                     && d.samples.count - d.stopCheckedSamples >= Int(rate) / 10
-                    ? (Array(d.samples.suffix(Int(rate) * 4)), nil, "window") : nil
+                    ? (Array(d.samples.suffix(Int(rate) * 2)), nil, "window") : nil
                 }
                 if let stopAudio, let words = config.cfg.stopWords, !words.isEmpty {
                     let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
