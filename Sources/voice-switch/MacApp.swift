@@ -1600,8 +1600,12 @@ final class Listener {
         let captureGeneration = localHistoryState.withLock { $0.generation }
         lastBuffer.withLock { $0 = Date() }
         lastSound.withLock { $0 = Date() }
-        node.installTap(onBus: 0, bufferSize: 4096, format: fmt) { [self] buf, _ in
+        // 4096 frames was 256 ms per burst on a 16 kHz mic, which a stop word waited out before the HUD could react.
+        // macOS may round the request, so the first buffer's real size is logged once per start.
+        let sizeLogged = OSAllocatedUnfairLock(initialState: false)
+        node.installTap(onBus: 0, bufferSize: 512, format: fmt) { [self] buf, _ in
             lastBuffer.withLock { $0 = Date() }
+            if !sizeLogged.withLock({ s in defer { s = true }; return s }) { log("tap: buffer \(buf.frameLength) frames at \(buf.format.sampleRate) Hz") }
             if let data = buf.floatChannelData {
                 let count = Int(buf.frameLength) * buf.stride
                 let channels = buf.format.isInterleaved ? 1 : Int(buf.format.channelCount)
