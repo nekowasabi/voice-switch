@@ -10,6 +10,7 @@ package struct MacDictationSession {
     private var gapFrames = 0
     private var phraseEnergy = 0
     private var phraseHAL = 0
+    private var phraseVoice = 0
     private var phrasePeak: Float = 0
     // The last reason this phrase did not open a session, or empty once logged.
     package var phraseOutcome = ""
@@ -51,10 +52,11 @@ package struct MacDictationSession {
 
     package var hasSpeech: Bool { speechFrames > 0 }
 
-    package mutating func noteSpeech(energy: Bool, hal: Bool, rms: Float) {
+    package mutating func noteSpeech(energy: Bool, hal: Bool, voice: Bool, rms: Float) {
         if !hasSpeech {
             phraseEnergy = 0
             phraseHAL = 0
+            phraseVoice = 0
             phrasePeak = 0
             phraseForOtherApp = false
         }
@@ -62,6 +64,7 @@ package struct MacDictationSession {
         gapFrames = 0
         if energy { phraseEnergy += 1 }
         if hal { phraseHAL += 1 }
+        if voice { phraseVoice += 1 }
         phrasePeak = max(phrasePeak, rms)
     }
 
@@ -72,6 +75,14 @@ package struct MacDictationSession {
 
     package func phraseGapExpired(hangoverMs: Int?) -> Bool {
         gapFrames > frames(ms: hangoverMs ?? 300)
+    }
+
+    /// The open phrase has sounded like a voice for 300 ms: Silero, and the HAL detector too when it runs (it drops
+    /// speaker playback, Silero drops typing and knocks). Long enough to tell the user they are heard, well before
+    /// the 1.5 s HAL gate and the word agreement that open and confirm the recording.
+    package func heardVoice(halRequired: Bool) -> Bool {
+        let need = frames(ms: 300)
+        return hasSpeech && phraseVoice >= need && (!halRequired || phraseHAL >= need)
     }
 
     package func hasReachedMinimumSpeech(_ minSpeechMs: Int?) -> Bool {
