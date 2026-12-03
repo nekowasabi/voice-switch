@@ -1,21 +1,32 @@
 #if os(macOS)
 import Foundation
 import OnnxRuntimeBindings
+import os
 
 public enum SpeakerGate {
+    public enum Verdict: Equatable, Sendable {
+        case unconfigured
+        case tooShort(voicedMs: Int)
+        case accept(score: Double, threshold: Double, voicedMs: Int)
+        case reject(score: Double, threshold: Double, voicedMs: Int)
+    }
+
     static let modelName = "3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx"
     static let modelPath = NSHomeDirectory() + "/Library/Application Support/voice-switch/models/" + modelName
     // Measured 2026-10-16 on the user's superwhisper recordings vs FLEURS ja, CAM++ with a 5-clip mean enrollment:
     // ~1 s does not separate (EER 14-18 %), 3 s gives EER 2.9 % at 0.295, 6 s 0 % at 0.300. Shorter audio is not judged.
     static let defaultThreshold = 0.30
     static let minSamples = 3 * Int(rate)
+    static let liveMinVoicedSamples = Int(rate * 1.2)
+    static let shortThresholdMargin = 0.10
     private static let lock = NSLock()
+    private static let enrollmentCache = OSAllocatedUnfairLock<(path: String, mtime: Date?, enrollment: Enrollment)?>(initialState: nil)
     private static let session: Result<ORTSession, Error> = Result {
         let options = try ORTSessionOptions()
         try options.setIntraOpNumThreads(1)
         return try ORTSession(env: ORTEnv(loggingLevel: .warning), modelPath: modelPath, sessionOptions: options)
     }
-    struct Enrollment: Codable {
+    struct Enrollment: Codable, Sendable {
         let model: String
         let sampleRate: Int
         let sources: [String]
@@ -25,23 +36,65 @@ public enum SpeakerGate {
         NSError(domain: "voice-switch.speaker-gate", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
-    public static func accepts(_ samples: [Float], cfg: Config) -> Bool {
-        guard let path = cfg.speakerEnrollment else { return true }
-        guard samples.count >= minSamples else {
-            log("speaker gate: skipped, \(samples.count * 1000 / Int(rate)) ms is under 3000 ms")
-            return true
+    /// Extracts only 32 ms windows where Silero VAD scores >= threshold, keeping original audio when VAD is unavailable.
+    private static func voicedOnly(_ samples: [Float]) -> [Float] {
+        guard let probs = try? SpeechGate.probabilities(samples) else { return samples }
+        var out: [Float] = []
+        out.reserveCapacity(samples.count)
+        for (i, p) in probs.enumerated() where p >= SpeechGate.threshold {
+            let start = i * SpeechGate.window
+            let end = min(start + SpeechGate.window, samples.count)
+            out += samples[start..<end]
+        }
+        return out
+    }
+
+    public static func evaluator(_ cfg: Config) -> (@Sendable ([Float]) -> Verdict)? {
+        guard let path = cfg.speakerEnrollment else { return nil }
+        let threshold = cfg.speakerThreshold
+        return { samples in evaluate(samples, speakerEnrollment: path, speakerThreshold: threshold) }
+    }
+
+    public static func evaluate(_ samples: [Float], cfg: Config) -> Verdict {
+        evaluate(samples, speakerEnrollment: cfg.speakerEnrollment, speakerThreshold: cfg.speakerThreshold)
+    }
+
+    public static func evaluate(_ samples: [Float], speakerEnrollment: String?, speakerThreshold: Double?) -> Verdict {
+        guard let path = speakerEnrollment else { return .unconfigured }
+        let voiced = voicedOnly(samples)
+        let voicedMs = voiced.count * 1000 / Int(rate)
+        guard voiced.count >= liveMinVoicedSamples else {
+            return .tooShort(voicedMs: voicedMs)
         }
         var stage = "enrollment"
         do {
-            let (enrolled, threshold) = try load(path, cfg: cfg, stage: &stage)
+            let (enrolled, baseThreshold) = try load(path, speakerThreshold: speakerThreshold, stage: &stage)
+            let threshold = voiced.count >= minSamples
+                ? baseThreshold
+                : max(-1.0, baseThreshold - shortThresholdMargin)
             let began = DispatchTime.now().uptimeNanoseconds
-            let vector = try embedding(samples)
+            let vector = try embedding(voiced)
             let ms = (DispatchTime.now().uptimeNanoseconds - began) / 1_000_000
             let score = try cosine(vector, enrolled)
-            log(String(format: "speaker gate: score=%.3f ms=%llu", locale: Locale(identifier: "en_US_POSIX"), score, ms))
+            log(String(format: "speaker gate: score=%.3f threshold=%.3f voicedMs=%d ms=%llu",
+                       locale: Locale(identifier: "en_US_POSIX"), score, threshold, voicedMs, ms))
             return score >= threshold
+                ? .accept(score: score, threshold: threshold, voicedMs: voicedMs)
+                : .reject(score: score, threshold: threshold, voicedMs: voicedMs)
         } catch {
             log("speaker gate: \(stage) unavailable, passing through: \(error.localizedDescription)")
+            return .unconfigured
+        }
+    }
+
+    public static func accepts(_ samples: [Float], cfg: Config) -> Bool {
+        switch evaluate(samples, cfg: cfg) {
+        case .reject:
+            return false
+        case .tooShort(let voicedMs):
+            log("speaker gate: skipped, \(voicedMs) ms voiced is under 1200 ms")
+            return true
+        case .unconfigured, .accept:
             return true
         }
     }
@@ -101,13 +154,25 @@ public enum SpeakerGate {
     }
 
     private static func load(_ path: String, cfg: Config, stage: inout String) throws -> (embedding: [Float], threshold: Double) {
-        let enrolled = try JSONDecoder().decode(Enrollment.self, from: Data(contentsOf: URL(fileURLWithPath: (path as NSString).expandingTildeInPath)))
+        try load(path, speakerThreshold: cfg.speakerThreshold, stage: &stage)
+    }
+
+    private static func load(_ path: String, speakerThreshold: Double?, stage: inout String) throws -> (embedding: [Float], threshold: Double) {
+        let expanded = (path as NSString).expandingTildeInPath
+        let mtime = (try? FileManager.default.attributesOfItem(atPath: expanded)[.modificationDate]) as? Date
+        let enrolled: Enrollment
+        if let cached = enrollmentCache.withLock({ $0 }), cached.path == expanded, cached.mtime == mtime {
+            enrolled = cached.enrollment
+        } else {
+            enrolled = try JSONDecoder().decode(Enrollment.self, from: Data(contentsOf: URL(fileURLWithPath: expanded)))
+            enrollmentCache.withLock { $0 = (expanded, mtime, enrolled) }
+        }
         guard enrolled.model == modelName, enrolled.sampleRate == 16000 else { throw invalid("model or sample rate mismatch") }
         stage = "model"
         guard FileManager.default.fileExists(atPath: modelPath) else { throw invalid("run make speaker-model") }
         _ = try session.get()
         stage = "speakerThreshold"
-        let threshold = cfg.speakerThreshold ?? defaultThreshold
+        let threshold = speakerThreshold ?? defaultThreshold
         guard threshold.isFinite, (-1...1).contains(threshold) else { throw invalid("invalid threshold") }
         stage = "inference"
         return (enrolled.embedding, threshold)
@@ -160,11 +225,7 @@ public enum SpeakerGate {
         return data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
     }
 
-    // Upstream defaults: reflected edges, 25/10 ms, DC removal, preemphasis .97, Povey, mel80 (20–7600 Hz), CMN.
-    // Keep this algorithm in step with SpeakerGate.cs.
-    static func fbank(_ samples: [Float]) throws -> [Float] {
-        guard samples.count >= 400, samples.allSatisfy(\.isFinite) else { throw invalid("audio shorter than 25 ms or nonfinite") }
-        let frames = (samples.count + 80) / 160
+    private static let fbankWeights: [[(Int, Double)]] = {
         let low = 1127 * log(1 + 20.0 / 700), high = 1127 * log(1 + 7600.0 / 700)
         let points = (0..<82).map { low + Double($0) * (high - low) / 81 }
         var weights = [[(Int, Double)]](repeating: [], count: 80)
@@ -175,7 +236,30 @@ public enum SpeakerGate {
                 weights[m].append((bin, weight))
             }
         }
-        let window = (0..<400).map { pow(0.5 - 0.5 * cos(2 * .pi * Double($0) / 399), 0.85) }
+        return weights
+    }()
+
+    private static let fbankWindow: [Double] = (0..<400).map { pow(0.5 - 0.5 * cos(2 * .pi * Double($0) / 399), 0.85) }
+
+    private static let fftTwiddles: [[(cos: Double, sin: Double)]] = {
+        var tables: [[(cos: Double, sin: Double)]] = []
+        var size = 2
+        while size <= 512 {
+            let angle = -2 * Double.pi / Double(size)
+            tables.append((0..<(size / 2)).map { k in (cos(angle * Double(k)), sin(angle * Double(k))) })
+            size *= 2
+        }
+        return tables
+    }()
+
+    // Upstream defaults: reflected edges, 25/10 ms, DC removal, preemphasis .97, Povey, mel80 (20–7600 Hz), CMN.
+    // Keep this algorithm in step with SpeakerGate.cs.
+    static func fbank(_ samples: [Float]) throws -> [Float] {
+        guard samples.count >= 400, samples.allSatisfy(\.isFinite) else { throw invalid("audio shorter than 25 ms or nonfinite") }
+        let frames = (samples.count + 80) / 160
+        let weights = fbankWeights
+        let window = fbankWindow
+        let twiddles = fftTwiddles
         var features = [Float](repeating: 0, count: frames * 80)
         for frame in 0..<frames {
             var real = [Double](repeating: 0, count: 512), imag = real
@@ -200,12 +284,13 @@ public enum SpeakerGate {
                 j ^= bit
                 if i < j { real.swapAt(i, j) }
             }
+            var stage = 0
             var size = 2
             while size <= 512 {
-                let angle = -2 * Double.pi / Double(size)
+                let tw = twiddles[stage]
                 for start in stride(from: 0, to: 512, by: size) {
                     for k in 0..<(size / 2) {
-                        let c = cos(angle * Double(k)), s = sin(angle * Double(k))
+                        let c = tw[k].cos, s = tw[k].sin
                         let a = start + k, b = a + size / 2
                         let re = real[b] * c - imag[b] * s, im = real[b] * s + imag[b] * c
                         real[b] = real[a] - re; imag[b] = imag[a] - im
@@ -213,6 +298,7 @@ public enum SpeakerGate {
                     }
                 }
                 size *= 2
+                stage += 1
             }
             for m in 0..<80 {
                 let energy = weights[m].reduce(0.0) { $0 + (real[$1.0] * real[$1.0] + imag[$1.0] * imag[$1.0]) * $1.1 }
