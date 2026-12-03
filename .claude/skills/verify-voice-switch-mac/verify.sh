@@ -127,7 +127,8 @@ cmd_hud() {
   else
     echo "FAIL Mac and Windows HUD glyph names differ (parity.diff)"; rc=1
   fi
-  [ "$(wc -l < "$out/mac-glyphs.txt")" -eq 10 ] || { echo "FAIL expected 10 Mac HUD glyphs; narrow the awk"; rc=1; }
+  glyphs=$(wc -l < "${out}/mac-glyphs.txt")
+  [ "${glyphs}" -eq 10 ] || { echo "FAIL expected 10 Mac HUD glyphs; narrow the awk"; rc=1; }
   # Regression guard: the HUD must not go back to emoji or text labels.
   if grep -nE 'label\.Text|labelWithString' "$REPO/Sources/voice-switch/MacApp.swift" "$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" > "$out/text-labels.txt"; then
     echo "FAIL the HUD still draws text labels (text-labels.txt)"; rc=1
