@@ -337,6 +337,63 @@ func runCases() {
             print("cache-shared home \(first.home.path)")
         }
     }
+
+    // 5. Auto-routing precision improvements: reduce unnecessary review holds.
+    if let r = run("non-competing-unsure", grace: 0, kind: "computer_change",
+                   routes: #"{"command": "/usr/bin/true", "heavy": false, "name": "stub"}"#) {
+        let lowUnsure = nine.merging(["kind_delegate": 0.32, "is_filler": 0.35]) { _, n in n }
+        serve(body(lowUnsure))
+        let id = r.say()
+        r.settle(id)
+        expect("non-competing unsure auto-sends", r, id, stage: .done, sends: 1)
+    }
+    if let r = run("dominant-multi-kind") {
+        let dominant = nine.merging(["kind_delegate": 0.72]) { _, n in n }
+        serve(body(dominant))
+        let id = r.say()
+        r.settle(id)
+        expect("dominant kind among multiple kinds auto-sends", r, id, stage: .done, sends: 1)
+    }
+    if let r = run("unjudged-best-kind") {
+        let singleBest = nine.merging(["kind_computer_change": 0.62, "kind_delegate": 0.10]) { _, n in n }
+        serve(body(singleBest))
+        let id = r.say()
+        r.settle(id)
+        expect("unjudged:kind with clear single best >=0.55 auto-sends", r, id, stage: .done, sends: 1)
+    }
+    do {
+        let home = freshHome("unrouted-memo-fallback")
+        let memoCmd = "/bin/echo"
+        let json = """
+        {"enabled": true, "graceSeconds": 0, "memo": {"command": "\(memoCmd)", "heavy": false, "name": "memo"}, "routes": {"computer_change": {"command": "/usr/bin/true", "heavy": false, "name": "stub"}}}
+        """
+        if let settings = try? JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8)) {
+            let sends = Sends()
+            let service = TriageService(settings: settings, journalDir: home.appendingPathComponent("journal").path, home: home,
+                                        questionsURL: { questions }, runAction: { action, _, _, _ in
+                                            sends.count += 1
+                                            if case .command(let command) = action.delivery { sends.commands.append(command) }
+                                            return true
+                                        })
+            service.start()
+            let selfTaskKeep = nine.merging(["kind_self_task": 0.90, "kind_computer_change": 0.05, "keep_note": 0.85]) { _, n in n }
+            serve(body(selfTaskKeep))
+            let id = UUID()
+            DictationHistory.shared.add(id: id, text: "牛乳を買っておかないと \(id.uuidString.prefix(8))",
+                                        origin: WakeOrigin(rule: .strict, inputIdleSeconds: nil))
+            let end = Date().addingTimeInterval(10)
+            while Date() < end, service.stage(of: id.uuidString.lowercased()).map({ [.said, .pending, .approved, .executing, .ran].contains($0) }) ?? true {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            let st = service.stage(of: id.uuidString.lowercased())
+            if st != .listed || sends.commands != [memoCmd] {
+                fail("unrouted-memo-fallback: stage \(st.map(\.rawValue) ?? "nil"), commands \(sends.commands); want listed, [\(memoCmd)]")
+            }
+        } else {
+            fail("unrouted-memo-fallback: settings did not decode")
+        }
+    }
 }
 MainActor.assumeIsolated { runCases() }
 
