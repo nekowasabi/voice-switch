@@ -98,7 +98,7 @@ func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: 
         let opening = second.flatMap { r in r.start.map { max(0, $0 - ((r.end ?? $0) - $0)) } } ?? 0
         // Speech going on past a stop word would be heard within a short silence; Silero confirms word end immediately.
         let heardUntil = t.runs.last.flatMap { $0.end ?? $0.start } ?? Double(u.count) / rate
-        let confirmSilence = sileroSilentMs >= 96 ? 0.15 : 0.25
+        let confirmSilence = sileroSilentMs >= 96 ? 0.12 : 0.25
         recent = heardUntil > Double(u.count) / rate - confirmSilence
         start = recent ? nil : s == 0 ? opening : s
     }
@@ -1953,7 +1953,7 @@ final class Listener {
                 }
                 session.advanceStopCheck(sampleCount: f.count)
                 let stopInterval = d.stopHeard ? Int(rate) * 6 / 100 : Int(rate) / 10
-                let stopReady = seg.isSkipping || seg.tailSilentFrames >= 1 || d.sileroSilentMs >= 32 || d.stopHeard
+                let stopReady = seg.isSkipping || seg.tailSilentFrames >= 1 || d.sileroSilentMs >= 96 || d.stopHeard
                 let stopAudio: (u: [Float], heard: Transcript?, kind: String)? = switch event {
                 case let .utterance(u)?: (u, heardDuringAutomatic, "utterance")
                 case let .tail(u)?: (u, nil, "tail")
