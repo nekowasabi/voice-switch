@@ -23,7 +23,7 @@ private func normalizeStop(_ s: String) -> String {
     return String(scalars)
 }
 
-public struct Transcript {
+public struct Transcript: Sendable {
     /// Runs of recognized text (about one character each for ja_JP) with seconds from the start of the audio.
     public var runs: [(text: String, start: Double?, end: Double?)]
     public init(runs: [(text: String, start: Double?, end: Double?)]) {
