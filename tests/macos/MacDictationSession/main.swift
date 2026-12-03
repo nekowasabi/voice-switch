@@ -19,7 +19,7 @@ func checkHeldPhrase() {
     let preroll = [Float](repeating: 0, count: frameLen)
     let speech = [Float](repeating: 0.25, count: frameLen)
     session.appendRecent(preroll, prerollMs: nil)
-    session.noteSpeech(energy: true, hal: true, rms: 0.25)
+    session.noteSpeech(energy: true, hal: true, voice: true, rms: 0.25)
     session.appendRecent(speech, prerollMs: nil)
     let line = session.phraseLog(outcome: "allowed", threshold: 0.125)
     precondition(line == "voice: phrase voicedMs=30 energyMs=30 halMs=30 peakRms=0.2500 threshold=0.1250 -> allowed",
@@ -37,6 +37,23 @@ func checkHeldPhrase() {
     precondition(expired.takeHeldPhrase().isEmpty, "the held phrase expires at five seconds")
     precondition(session.takeHeldPhrase() == preroll + speech + preroll, "the held phrase excludes the frame that closed it")
     precondition(session.takeHeldPhrase().isEmpty, "the held phrase can only be used once")
+}
+
+// The gray mic shows once a phrase has sounded like a voice for 300 ms (10 frames): Silero, plus HAL when it runs.
+func checkHeardVoice() {
+    func phrase(_ n: Int, hal: Bool, voice: Bool) -> MacDictationSession {
+        var s = MacDictationSession()
+        for _ in 0..<n { s.noteSpeech(energy: true, hal: hal, voice: voice, rms: 0.1) }
+        return s
+    }
+    precondition(!phrase(9, hal: true, voice: true).heardVoice(halRequired: true), "under 300 ms of voice shows nothing")
+    precondition(phrase(10, hal: true, voice: true).heardVoice(halRequired: true), "300 ms of voice shows the gray mic")
+    precondition(!phrase(30, hal: true, voice: false).heardVoice(halRequired: true), "HAL alone (speaker blip, cough Silero rejects) shows nothing")
+    precondition(!phrase(30, hal: false, voice: true).heardVoice(halRequired: true), "Silero alone (speaker playback) shows nothing while HAL runs")
+    precondition(phrase(10, hal: false, voice: true).heardVoice(halRequired: false), "without a HAL detector Silero alone decides")
+    var ended = phrase(10, hal: true, voice: true)
+    ended.clearSpeech()
+    precondition(!ended.heardVoice(halRequired: true), "a closed phrase shows nothing")
 }
 
 func checkStopCut() {
@@ -91,6 +108,7 @@ func checkTmuxHang() {
 
 try checkFollowup()
 checkHeldPhrase()
+checkHeardVoice()
 checkStopCut()
 checkTmuxHang()
 print("PASS macOS dictation follow-up, held phrase, and stop-word cut")
