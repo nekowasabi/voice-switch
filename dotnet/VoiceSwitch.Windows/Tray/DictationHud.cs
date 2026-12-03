@@ -8,11 +8,13 @@ namespace VoiceSwitch.Windows.Tray;
 
 // The nine HUD states, mirrored by `HUDLabel` in MacApp.swift. They are vector glyphs now, not emoji, so the two
 // platforms show the same artwork instead of whatever emoji font each OS ships.
+// AutoRecording: Mac shows it for an automatic recording; Windows draws it but still publishes Recording until the port.
 public enum HudGlyph
 {
     Followup,
     Waiting,
     Recording,
+    AutoRecording,
     Processing,
     Done,
     Failed,
@@ -307,7 +309,7 @@ public sealed class DictationHud : Form
             frames.Start();
         }
 
-        private static bool Animated(HudGlyph value) => value is HudGlyph.Recording or HudGlyph.Processing;
+        private static bool Animated(HudGlyph value) => value is HudGlyph.Recording or HudGlyph.AutoRecording or HudGlyph.Processing;
 
         protected override void Dispose(bool disposing)
         {
@@ -348,6 +350,7 @@ public sealed class DictationHud : Form
         {
             HudGlyph.Waiting => Color.FromArgb(166, 242, 242, 244),
             HudGlyph.Recording or HudGlyph.Failed => Color.FromArgb(255, 69, 58),
+            HudGlyph.AutoRecording => Color.FromArgb(10, 132, 255),
             HudGlyph.Done or HudGlyph.Saved => Color.FromArgb(48, 209, 88),
             HudGlyph.Processing => Color.FromArgb(230, 242, 242, 244),
             HudGlyph.Paused => Color.FromArgb(142, 142, 147),
@@ -379,6 +382,7 @@ public sealed class DictationHud : Form
                     g.DrawPolygon(pen, [new PointF(9, 17), new PointF(17.5f, 12), new PointF(9, 7)]);
                     break;
                 case HudGlyph.Recording:
+                case HudGlyph.AutoRecording:
                 {
                     var elapsed = clock.Elapsed.TotalSeconds % 1.4 / 1.4;
                     var radius = 5.5f + 5f * (float)elapsed;

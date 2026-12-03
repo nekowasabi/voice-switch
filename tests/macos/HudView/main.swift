@@ -22,6 +22,9 @@ let table: [String: String] = [
     "recording -": "recording held",
     "recording recording": "recording held", "recording processing": "recording held", "recording failed": "recording held",
     "recording done": "recording held", "recording saved": "recording held",
+    "autoRecording -": "autoRecording held",
+    "autoRecording recording": "autoRecording held", "autoRecording processing": "autoRecording held",
+    "autoRecording failed": "autoRecording held", "autoRecording done": "autoRecording held", "autoRecording saved": "autoRecording held",
     "stopping -": "processing held",
     "stopping recording": "processing held", "stopping processing": "processing held", "stopping failed": "processing held",
     "stopping done": "processing held", "stopping saved": "processing held",
@@ -56,7 +59,7 @@ check(table.count == DictationPhase.allCases.count * deliveries.count, "the HUD 
 
 // What verify-hud-blip and verify-hud-noise assume (HudVisible): with no delivery and no notice, an open dictation
 // (waiting, recording, stopping) shows until the next state and an idle listener shows nothing.
-for phase in [DictationPhase.waiting, .recording, .stopping] {
+for phase in [DictationPhase.waiting, .recording, .autoRecording, .stopping] {
     let view = hudView(phase: phase, delivery: nil, notice: nil)
     check(view != nil && view?.expiry == nil, "models: \(phase) must show the HUD until the next state, got \(shown(view))")
 }

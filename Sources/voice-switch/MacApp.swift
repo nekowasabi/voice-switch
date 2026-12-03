@@ -1826,11 +1826,17 @@ final class Listener {
             var endedByUser = false
             // Derived from `dictation` after every frame (defer covers each `continue`) instead of at each place that sets it.
             defer {
-                // An automatic session that has heard speech shows nothing until its words are confirmed, and a waiting phrase shows nothing,
-                // so a noise that blips the detector never lights the pill.
+                // A phrase that sounded like a voice for 300 ms, and an automatic session whose words are not confirmed yet, show
+                // the gray mic only; the recording dot waits for agreed words, so a noise that blips the detector never shows it.
+                // A phrase that cannot open a session (another app holds the mic, a recording still transcribing) shows nothing.
+                let listening = dictation == nil && config.cfg.dictation != nil
+                    && NoWakePolicy.onSpeech(config.cfg.dictation?.noWakeWord, idleSeconds: 0, inFollowupWindow: session.inFollowupWindow) != nil
+                    && !session.phraseForOtherApp && (lastAutomaticBlock == nil || lastAutomaticBlock == Listener.noVoiceActivity)
+                    && session.heardVoice(halRequired: voiceActivity.withLock { $0.device != 0 })
                 let phase: Phase = endedByUser ? .ended
-                    : dictation.map { $0.heardSpeech && !$0.confirmed ? .idle : $0.stopHeard ? .stopping : !$0.heardSpeech ? .waiting : .recording }
-                    ?? (session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
+                    : dictation.map { $0.heardSpeech && !$0.confirmed ? .waiting : $0.stopHeard ? .stopping : !$0.heardSpeech ? .waiting
+                        : $0.origin.isAutomatic ? .autoRecording : .recording }
+                    ?? (listening ? .waiting : session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
                 // .ended hides itself after a moment; the idle that follows it is not a change.
                 if dictation == nil, !endedByUser { stopRung = false }
                 if phase != shown, !(shown == .ended && phase == .idle) {
@@ -1865,8 +1871,8 @@ final class Listener {
             seg.adaptFloor = dictation == nil
             let hal = voiceBeingHeard()
             let event = seg.push(f, voice: hal)
-            // Only action wake words probe on silence gaps, so only they pay for Silero on every frame.
-            if dictation == nil, !(config.cfg.macOS?.actions ?? []).isEmpty {
+            // Idle frames pay for Silero: action wake words probe on its silence gaps, and the gray mic waits for its voice.
+            if dictation == nil {
                 for p in silero.push(f) { seg.noteVoice(p) }
             }
             let energy = seg.lastWasEnergy
@@ -1961,7 +1967,7 @@ final class Listener {
                 continue
             }
             if speaking {
-                session.noteSpeech(energy: energy, hal: hal, rms: seg.lastRms)
+                session.noteSpeech(energy: energy, hal: hal, voice: seg.voiceSilentMs == 0, rms: seg.lastRms)
             } else if session.hasSpeech {
                 session.noteGap(rms: seg.lastRms)
                 if session.phraseGapExpired(hangoverMs: config.cfg.hangoverMs) {
@@ -2452,7 +2458,7 @@ final class HUDGlyphView: NSView {
         // A glyph that reappears after the HUD hid starts its animation from zero, so a second dictation pulses again.
         if self.glyph != glyph || ticker == nil { began = Date() }
         self.glyph = glyph
-        let animated = glyph == .recording || glyph == .processing
+        let animated = glyph == .recording || glyph == .autoRecording || glyph == .processing
         if animated, ticker == nil {
             ticker = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.needsDisplay = true }
         } else if !animated {
@@ -2494,6 +2500,7 @@ final class HUDGlyphView: NSView {
     private enum Ink {
         static let white = NSColor(srgbRed: 0.949, green: 0.949, blue: 0.957, alpha: 1)
         static let red = NSColor(srgbRed: 1, green: 0.271, blue: 0.227, alpha: 1)
+        static let blue = NSColor(srgbRed: 0.039, green: 0.518, blue: 1, alpha: 1)
         static let green = NSColor(srgbRed: 0.188, green: 0.820, blue: 0.345, alpha: 1)
         static let gray = NSColor(srgbRed: 0.557, green: 0.557, blue: 0.576, alpha: 1)
     }
@@ -2502,6 +2509,7 @@ final class HUDGlyphView: NSView {
         switch glyph {
         case .waiting: return Ink.white.withAlphaComponent(0.65)
         case .recording, .failed: return Ink.red
+        case .autoRecording: return Ink.blue
         case .done, .saved: return Ink.green
         case .processing: return Ink.white.withAlphaComponent(0.9)
         case .paused: return Ink.gray
@@ -2531,7 +2539,7 @@ final class HUDGlyphView: NSView {
             play.line(to: NSPoint(x: 9, y: 7))
             play.close()
             stroke(play, color, width: 1.7)
-        case .recording:
+        case .recording, .autoRecording:
             let elapsed = Date().timeIntervalSince(began)
             let pulse = elapsed.truncatingRemainder(dividingBy: 1.4) / 1.4
             color.withAlphaComponent(0.4 * (1 - pulse)).setFill()

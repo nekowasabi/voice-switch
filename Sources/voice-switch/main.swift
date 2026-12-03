@@ -45,6 +45,7 @@ if mode == "--enroll-speaker" {
         ("followup", { hud.show(.followup) }),
         ("waiting", { hud.show(.waiting) }),
         ("recording", { hud.show(.recording) }),
+        ("autoRecording", { hud.show(.autoRecording) }),
         ("processing", { hud.show(.idle); hud.deliver(.processing) }),
         ("failed", { hud.deliver(.failed) }),
         ("done", { hud.deliver(.done) }),
