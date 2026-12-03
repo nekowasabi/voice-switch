@@ -121,6 +121,55 @@ enum TriageClassifier {
         valid(answers) && questionIDs.contains { bucket($0, answers, thresholds) == .unsure }
     }
 
+    /// True only when another kind genuinely competes with `chosen`, ignoring unrelated questions (like `is_filler`)
+    /// or weak scores far below the chosen kind.
+    static func hasCompetingUnsureAnswer(_ answers: [String: Double], chosen: TriageKind, thresholds: [String: Band]) -> Bool {
+        guard valid(answers) else { return true }
+        let chosenScore = answers["kind_\(chosen.rawValue)"] ?? 0
+        for kind in TriageKind.allCases where kind != chosen {
+            let id = "kind_\(kind.rawValue)"
+            let band = thresholds[id] ?? .standard
+            let score = answers[id] ?? 0
+            if score > band.no && (score >= 0.5 || chosenScore - score < 0.25) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Picks a single dominant kind when multiple `kind_*` questions passed `band.yes`, leaving genuinely tied ones nil.
+    static func resolveDominantKind(kinds: [TriageKind], answers: [String: Double]?, configuredRoutes: Set<TriageKind>) -> TriageKind? {
+        if kinds.count == 1 { return kinds[0] }
+        guard kinds.count > 1, let answers else { return nil }
+        let ranked = kinds.map { ($0, answers["kind_\($0.rawValue)"] ?? 0) }.sorted { $0.1 > $1.1 }
+        let top = ranked[0]
+        let second = ranked[1]
+        if top.1 >= 0.85 && (top.1 - second.1) >= 0.15 {
+            return top.0
+        }
+        let routed = kinds.filter { configuredRoutes.contains($0) }
+        if routed.count == 1, (answers["kind_\(routed[0].rawValue)"] ?? 0) >= 0.80 {
+            return routed[0]
+        }
+        return nil
+    }
+
+    /// Rescues `unjudged:kind` when one configured kind clearly leads (>= 0.55) and all others are at or below `band.no`.
+    static func resolveBestKindWhenUnjudged(answers: [String: Double]?, thresholds: [String: Band], configuredRoutes: Set<TriageKind>) -> TriageKind? {
+        guard let answers, valid(answers) else { return nil }
+        let ranked = TriageKind.allCases.map { ($0, answers["kind_\($0.rawValue)"] ?? 0) }.sorted { $0.1 > $1.1 }
+        guard ranked.count >= 2 else { return nil }
+        let top = ranked[0]
+        let second = ranked[1]
+        guard configuredRoutes.contains(top.0), top.1 >= 0.55, (top.1 - second.1) >= 0.30 else { return nil }
+        let othersQuiet = TriageKind.allCases.filter { $0 != top.0 }.allSatisfy { kind in
+            let id = "kind_\(kind.rawValue)"
+            let band = thresholds[id] ?? .standard
+            return (answers[id] ?? 0) <= band.no
+        }
+        return othersQuiet ? top.0 : nil
+    }
+
     static func localDestination(_ text: String) -> String {
         let markers: [(TriageKind, String)] = [
             (.selfTask, #"\b(?:task|todo)\s*[:：]|(?:タスク|やること)\s*[:：]|タスクに(?:追加|登録)"#),
