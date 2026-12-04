@@ -8,7 +8,22 @@ public func normalize(_ s: String) -> String {
     String(s.filter { !$0.isWhitespace && !punctuation.contains($0) }).lowercased()
 }
 
-public struct Transcript {
+/// Normalizes text for stop-word matching by folding full-width Katakana (ァ..ヶ) to Hiragana (ぁ..ゖ).
+private func normalizeStop(_ s: String) -> String {
+    let base = normalize(s)
+    var scalars = String.UnicodeScalarView()
+    scalars.reserveCapacity(base.unicodeScalars.count)
+    for u in base.unicodeScalars {
+        if (0x30A1...0x30F6).contains(u.value), let h = UnicodeScalar(u.value - 0x60) {
+            scalars.append(h)
+        } else {
+            scalars.append(u)
+        }
+    }
+    return String(scalars)
+}
+
+public struct Transcript: Sendable {
     /// Runs of recognized text (about one character each for ja_JP) with seconds from the start of the audio.
     public var runs: [(text: String, start: Double?, end: Double?)]
     public init(runs: [(text: String, start: Double?, end: Double?)]) {
@@ -21,10 +36,10 @@ public struct Transcript {
 /// Seconds into the audio where a trailing stop word starts, or nil when the transcript does not end with one.
 /// "…思っています入力ストップ" stops; "入力ストップです" does not.
 public func stopWordStart(_ t: Transcript, stopWords: [String]) -> Double? {
-    let words = Set(stopWords.map(normalize).filter { !$0.isEmpty })
+    let words = Set(stopWords.map(normalizeStop).filter { !$0.isEmpty })
     var suffix = ""
     for (i, run) in t.runs.enumerated().reversed() {
-        suffix = normalize(run.text) + suffix
+        suffix = normalizeStop(run.text) + suffix
         if words.contains(suffix) { return i == 0 ? 0 : run.start }
         if !words.contains(where: { $0.hasSuffix(suffix) }) { return nil }
     }

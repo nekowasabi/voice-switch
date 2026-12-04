@@ -266,59 +266,84 @@ public final class TriageService {
             if proposal.destinations == ["unjudged:intent"] || proposal.destinations == ["unjudged:content"] {
                 proposal.destinations = ["thought"]
             }
-            let kinds = proposal.destinations.compactMap { destination in
+            var kinds = proposal.destinations.compactMap { destination in
                 destination.hasPrefix("action:") ? TriageKind(rawValue: String(destination.dropFirst("action:".count))) : nil
+            }
+            let configuredRoutes = Set(routes.keys.filter { !(routes[$0] ?? []).isEmpty })
+            if kinds.count > 1,
+               let dominant = TriageClassifier.resolveDominantKind(kinds: kinds, answers: result.answers, configuredRoutes: configuredRoutes) {
+                kinds = [dominant]
+            } else if proposal.destinations == ["unjudged:kind"],
+                      let best = TriageClassifier.resolveBestKindWhenUnjudged(answers: result.answers, thresholds: bands, configuredRoutes: configuredRoutes) {
+                kinds = [best]
             }
             let session = !result.off && proposal.destinations != ["filler"]
                 && TriageClassifier.sessionTalk(result.answers, text: entry.text)
             // Said to the session on screen but clearly meant as a note too ("…いったん使ってみて、メモ…"): kept at 0.8,
             // still never sent to a bot. On 491 labeled utterances this added 1 right memo and no wrong one.
+            let isAutomatic = DictationJournal.originLabel(entry.origin, manual: note.manual) == "自動"
             keep = session ? TriageClassifier.worthKeeping(result.answers, automatic: true)
-                : TriageClassifier.worthKeeping(result.answers,
-                    automatic: DictationJournal.originLabel(entry.origin, manual: note.manual) == "自動")
+                : TriageClassifier.worthKeeping(result.answers, automatic: isAutomatic)
             if session {
                 verdict = .thought  // already heard by the session on screen: kept in the journal only
                 log("triage: \(id) session")
             } else if proposal.destinations == ["thought"] { verdict = .thought }
             else if proposal.destinations == ["filler"] { verdict = .filler }
-            else if proposal.destinations == ["unjudged:kind"] && keep { verdict = .thought }  // kept as a memo: no review
-            else if kinds.count != 1 {
+            else if proposal.destinations == ["unjudged:kind"] && (keep || (result.answers?["keep_note"] ?? 0) >= 0.7) {
+                keep = true
+                verdict = .thought  // kept as a memo: no review
+            } else if kinds.count != 1 {
                 verdict = .unjudged
                 proposal.reasons = [kinds.isEmpty ? reason(for: proposal.destinations.first) : "種類が複数"]
             } else {
                 let kind = kinds[0]
-                verdict = .kind(kind)
-                proposal.kind = kind
-                if result.off { proposal.reasons.append("Jev のキーなし") }
-                if kind == .lookUp || kind == .delegate, TriageClassifier.maybeSessionTalk(result.answers) {
-                    proposal.reasons.append("画面の作業への話かも")
-                }
                 if let route = route(kind, at: 0) {
-                    // A light route (heavy: false) is cheap to take back, so a second kind in the unsure band and the
-                    // warm-up do not hold it; only a heavy route waits for them.
-                    if route.heavy, let answers = result.answers, TriageClassifier.hasUnsureAnswer(answers, thresholds: bands) {
+                    verdict = .kind(kind)
+                    proposal.kind = kind
+                    if result.off { proposal.reasons.append("Jev のキーなし") }
+                    // A light route (heavy: false) is cheap to take back, so only a genuinely competing kind holds it.
+                    if route.heavy, let answers = result.answers,
+                       TriageClassifier.hasCompetingUnsureAnswer(answers, chosen: kind, thresholds: bands) {
                         proposal.reasons.append("判定に迷い")
                     }
                     select(route, kind: kind, index: 0, for: &proposal)
+                    let maybeSession = (kind == .lookUp || kind == .delegate) && TriageClassifier.maybeSessionTalk(result.answers)
+                    let needsVerify = route.heavy || ((kind == .lookUp || kind == .delegate) && (isAutomatic || maybeSession))
+                    var verifyProb: Double?
+                    if needsVerify {
+                        verifyProb = await verify(kind, destination: proposal.routeName ?? kind.rawValue, context: context)
+                        log("triage: \(id) verify \(kind.rawValue) \(verifyProb.map { String($0) } ?? "unavailable")")
+                    }
+                    if maybeSession {
+                        let needsLocal = result.answers?["needs_local"] ?? 0
+                        if !(needsLocal < 0.50 && (verifyProb ?? 0) >= 0.80) {
+                            proposal.reasons.append("画面の作業への話かも")
+                        }
+                    }
                     if route.heavy {
-                        let probability = await verify(kind, destination: proposal.routeName ?? kind.rawValue, context: context)
-                        log("triage: \(id) verify \(kind.rawValue) \(probability.map { String($0) } ?? "unavailable")")
-                        verified = (probability ?? 0) >= 0.7
+                        verified = (verifyProb ?? 0) >= 0.7
                         proposal.verified = verified
                         if !verified { proposal.reasons.append("重い送り先の確認不足") }
-                    } else if kind == .lookUp || kind == .delegate,
-                              DictationJournal.originLabel(entry.origin, manual: note.manual) == "自動" {
+                    } else if (kind == .lookUp || kind == .delegate) && isAutomatic {
                         // An automatic recording also hears fragments that read like a bot request ("検索して調査。"):
                         // on 17 such labeled requests the extra check put all 5 wrong ones at 0.37 or less.
-                        let probability = await verify(kind, destination: proposal.routeName ?? kind.rawValue, context: context)
-                        log("triage: \(id) verify \(kind.rawValue) \(probability.map { String($0) } ?? "unavailable")")
-                        if (probability ?? 0) < 0.5 { proposal.reasons.append("自動録音の依頼で確認不足") }
+                        if (verifyProb ?? 0) < 0.5 { proposal.reasons.append("自動録音の依頼で確認不足") }
                     }
                     proposal.reasons += proposal.routeExceptions(in: proposals.values, warmUp: route.heavy)
                     if proposal.reasons.isEmpty {
                         proposal.deadline = Date().addingTimeInterval(route.graceSeconds ?? settings.graceSeconds)
                     }
+                } else if settings.memo != nil && (keep || (kind == .selfTask && (result.answers?["keep_note"] ?? 0) >= 0.5)) {
+                    verdict = .thought
+                    proposal.kind = nil
+                    keep = true
                 } else {
+                    verdict = .kind(kind)
+                    proposal.kind = kind
+                    if result.off { proposal.reasons.append("Jev のキーなし") }
+                    if (kind == .lookUp || kind == .delegate) && TriageClassifier.maybeSessionTalk(result.answers) {
+                        proposal.reasons.append("画面の作業への話かも")
+                    }
                     proposal.reasons.append("送り先なし")
                 }
             }
