@@ -52,7 +52,6 @@ Sources/voice-switch/MacApp.swift:SendingRisksDataRace:sending 'self' risks caus
 Sources/voice-switch/MacApp.swift:SendingRisksDataRace:sending 'sticky' risks causing data races; this is an error in the Swift 6 language mode:await deliverSticky(sticky, text: text)
 Sources/voice-switch/MacApp.swift:SendingRisksDataRace:sending 'stickySession' risks causing data races; this is an error in the Swift 6 language mode:await deliverSticky(stickySession, text: result)
 Sources/voice-switch/MacApp.swift:warning:add '@preconcurrency' to suppress 'Sendable'-related warnings from module 'AVFAudio':import AVFoundation
-Sources/voice-switch/MacApp.swift:warning:add '@preconcurrency' to suppress 'Sendable'-related warnings from module 'VoiceSwitchCore':import VoiceSwitchCore
 Sources/voice-switch/MacApp.swift:warning:cannot access property 'ticker' with a non-Sendable type 'Timer?' from nonisolated deinit; this is an error in the Swift 6 language mode:deinit { ticker?.invalidate() }
 Sources/voice-switch/MacApp.swift:warning:concurrently-executed local function 'restore()' must be marked as '@Sendable':func restore() {
 Sources/voice-switch/MacApp.swift:warning:converting non-Sendable function value to '@MainActor @Sendable @convention(block) () -> Void' may introduce data races:DispatchQueue.main.async(execute: installTap)
