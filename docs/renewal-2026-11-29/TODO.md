@@ -43,3 +43,4 @@
 | R9 | 変更ごとの検査の独立した段を並べて走らせ、利用者の普段の負荷でも 120 秒に収める | #130 | 済み（手元で 31〜37 秒、CI で 150 秒） |
 | R10 | Jev の応答のキーにある生の不正な UTF-8 のバイトを、C# でも Swift と同じ位置で答えなしにする | #135 | 済み（正しく符号化された U+FFFD のキーは C# だけが読まない） |
 | R11 | check.sh と CI の外にある検査を origin/main で走らせ、落ちていた 3 つ（superwhisper_mode_proof.py と grokbot の swift_mirror.py の目印、tests/windows の 2 つの csproj のファイルの一覧）を今のコードに直し、安い検査を変更ごとの検査と CI に登録する | fix/r11-rot-sweep | PR 前（verify-pr-merge は対象の PR 58・60・67 が閉じていて走らせる先が無い。tests/macos/HUDScreen は画面と利用者のログを使うので走らせていない） |
+| R12 | 外へ何も出る前に失敗したウェイクアクション（open・command を起動できない、POST の認証用の環境変数が無い）を、同じ id の history の2行目で振り分けに渡す。送ったあとの失敗は action のまま | fix/r12-failed-wake-action-triage | PR 前 |

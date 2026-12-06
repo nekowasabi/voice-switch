@@ -8,6 +8,7 @@ Sources/voice-switch/DictationJournal.swift open
 Sources/voice-switch/DictationJournal.swift record
 Sources/voice-switch/DictationJournal.swift write
 Sources/voice-switch/WakeSafety.swift DictationHistory.add
+Sources/voice-switch/WakeSafety.swift DictationHistory.reopenForTriage
 scripts/journal_triage.py add_label
 scripts/journal_triage.py ask_jev
 scripts/journal_triage.py classify_day
