@@ -295,7 +295,8 @@ public enum NoWakePolicy {
     /// Observed on box whisper.cpp v1.7.5 (app uses b5454): ご視聴ありがとうございました, 音楽. The rest are known whisper fillers, not observed here.
     static func whisperTextForAgreement(_ text: String) -> String {
         var t = text
-        for tag in ["(音楽)", "（音楽）", "[音楽]", "【音楽】", "(字幕)", "（字幕）", "[字幕]", "【字幕】", "♪"] {
+        for tag in ["(音楽)", "（音楽）", "[音楽]", "【音楽】", "(字幕)", "（字幕）", "[字幕]", "【字幕】", "♪",
+                    "(拍手)", "（拍手）", "[拍手]", "【拍手】", "(笑)", "（笑）", "[笑]", "(BGM)", "（BGM）", "[BGM]"] {
             t = t.replacingOccurrences(of: tag, with: "")
         }
         let punctuation = Set("。、！!？?.")

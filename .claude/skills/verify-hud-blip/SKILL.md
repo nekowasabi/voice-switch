@@ -20,8 +20,8 @@ Users saw the mic HUD flash again and again with nobody talking to the app (2026
 
 **A 案を採用済み。macOS は 198 状態、Windows は 194 状態を探索し、両性質を満たした**（2026-10-31 に再実行、終了コードはともに 0）。修正した点滅経路は次の 2 つ。
 
-1. **待機中のフレーズ。** 雑音で `speechFrames > 0` と `phraseHAL > 0` になっても、`dictation == nil` なら `.idle`（`MacDictationSession.inFollowupWindow` と設定が追従待機を許す場合は `.followup`）。旧規則の `.hearing` は削除した。
-2. **発声直後の自動セッション。** `voiceRecentlyActive()` により物音でセッションが開く経路は残るが、本文を聞いた自動セッションは `confirmed == false` の間 `.idle`。確認後は従来の `.recording` / `.stopping` になる。ウェイクワードとアクションの本文待ちは `.waiting` を保つ。
+1. **待機中のフレーズ。** 雑音で `speechFrames > 0` と `phraseHAL > 0` になっても、`dictation == nil` なら `.idle`（`MacDictationSession.inFollowupWindow` と設定が追従待機を許す場合は `.followup`）。旧規則の `.hearing` は削除した。2026-12-03 から、Silero と HAL がともに 300 ms 声と判定したフレーズは灰色のマイク（`.waiting`）を出す（`MacDictationSession.heardVoice`）。有声の咳では出うることを利用者が認めた。録音の点（赤・青）はこの性質の対象のまま。
+2. **発声直後の自動セッション。** `voiceRecentlyActive()` により物音でセッションが開く経路は残るが、本文を聞いた自動セッションは `confirmed == false` の間、灰色のマイク（`.waiting`）だけを出す（2026-12-03 まで `.idle`）。確認後は青の `.autoRecording` / `.stopping` になる。ウェイクワードとアクションの本文待ちは `.waiting` を保つ。
 
 Windows holds both properties because `PublishPhase` shows an active automatic session only once `Confirmed(session)` (agreed words, `CheckWords`), and an idle phrase is `DictationPhase.Idle`.
 
@@ -69,7 +69,7 @@ Sync commit: `cf89a2f` の作業ツリー（未コミット）。A 案の表示�
 | `w`, `dict' = "wake"` | a wake word or `macOS.actions` wake word recognized by `speaksWake` / `dictationStart` |
 | dictation branch | `if var d = dictation { ... }`: `silentFrames`, end on `endSilenceMs` or `maxSeconds`, `dictation = nil; session.clearRecentSpeech()` |
 | `confirmed` | `Dictation.confirmed` via `wordCheck` / `agreedWordCount` (Mac); `confirmedSession` via `CheckWords` (Windows) |
-| `HudMac` | `dict = "wake" \/ (dict = "auto" /\ confirmed)`。phase の `defer` は本文後の未確認自動セッションと待機中のフレーズを `.idle` にし、確認後の `.recording` / `.stopping` とウェイクの `.waiting` を保つ |
+| `HudMac` | `dict = "wake" \/ (dict = "auto" /\ confirmed)`。録音の点（ウェイクの `.recording` 赤、自動の `.autoRecording` 青）とウェイクの `.waiting`。未確認自動セッションと声と判定したフレーズの灰色のマイクはモデル外 |
 | `HudWindows` | `PublishPhase(DictationSession, long)` and `Confirmed(session)` |
 
 `relaxedD2` の本文待ちは `dict = "wake"` に対応させる。`heardSpeech` と `stopHeard` の組合せはモデル外。実コードでは、本文後の未確認セッションは停止語を聞いても `.idle`、本文待ちでは従来の `.waiting` / `.stopping` を維持する。後者の停止語表示は Windows の待機表示と異なり、このモデルは両実装の全時系列の一致を保証しない。

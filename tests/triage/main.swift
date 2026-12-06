@@ -152,4 +152,45 @@ for (gates, label) in [(#""needs_local":{"type":"noul","noul":0.1},"keep_note":{
     if label == nil, read?["needs_local"] != 0.1 || read?["keep_note"] != 0.2 { fail("gate: both gates as Noul do not read: \(String(describing: read))") }
 }
 print(failures == gateFailures ? "PASS gates (session talk, review band, memo, stop word at the end, gates read as Noul)" : "FAIL gates")
+
+// Refinement helpers: reduce false-positive reviews without weakening the truth table.
+let refineFailures = failures
+let baseAnswers: [String: Double] = [
+    "wants_action": 0.90, "is_filler": 0.05,
+    "kind_self_task": 0.05, "kind_look_up": 0.96, "kind_write_text": 0.05,
+    "kind_computer_change": 0.05, "kind_delegate": 0.32,
+]
+if TriageClassifier.hasCompetingUnsureAnswer(baseAnswers.merging(["is_filler": 0.35]) { _, n in n }, chosen: .lookUp, thresholds: [:]) {
+    fail("refine: non-competing low unsure and unrelated is_filler must not trigger competing unsure")
+}
+if !TriageClassifier.hasCompetingUnsureAnswer(baseAnswers.merging(["kind_delegate": 0.58, "kind_look_up": 0.78]) { _, n in n }, chosen: .lookUp, thresholds: [:]) {
+    fail("refine: close competing kind must trigger competing unsure")
+}
+if !TriageClassifier.hasCompetingUnsureAnswer(baseAnswers.merging(["kind_self_task": 0.50, "kind_look_up": 0.72]) { _, n in n }, chosen: .lookUp, thresholds: [:]) {
+    fail("refine: kind >= 0.50 must trigger competing unsure")
+}
+if TriageClassifier.resolveDominantKind(kinds: [.lookUp, .delegate], answers: ["kind_look_up": 0.95, "kind_delegate": 0.72], configuredRoutes: [.lookUp, .delegate]) != .lookUp {
+    fail("refine: dominant top kind (>=0.85, diff>=0.15) should resolve")
+}
+if TriageClassifier.resolveDominantKind(kinds: [.lookUp, .delegate], answers: ["kind_look_up": 0.85, "kind_delegate": 0.82], configuredRoutes: [.lookUp]) != .lookUp {
+    fail("refine: single configured kind >=0.80 should resolve")
+}
+if TriageClassifier.resolveDominantKind(kinds: [.lookUp, .delegate], answers: ["kind_look_up": 0.85, "kind_delegate": 0.82], configuredRoutes: [.lookUp, .delegate]) != nil {
+    fail("refine: genuinely tied configured kinds must stay nil")
+}
+let unjudgedAnswers: [String: Double] = [
+    "wants_action": 0.82, "is_filler": 0.05,
+    "kind_self_task": 0.10, "kind_look_up": 0.62, "kind_write_text": 0.05,
+    "kind_computer_change": 0.15, "kind_delegate": 0.20,
+]
+if TriageClassifier.resolveBestKindWhenUnjudged(answers: unjudgedAnswers, thresholds: [:], configuredRoutes: [.lookUp]) != .lookUp {
+    fail("refine: clear single best kind >=0.55 when others <= band.no should resolve")
+}
+if TriageClassifier.resolveBestKindWhenUnjudged(answers: unjudgedAnswers.merging(["kind_delegate": 0.40]) { _, n in n }, thresholds: [:], configuredRoutes: [.lookUp, .delegate]) != nil {
+    fail("refine: unjudged with another kind > band.no must stay nil")
+}
+if TriageClassifier.resolveBestKindWhenUnjudged(answers: unjudgedAnswers.merging(["kind_look_up": 0.50]) { _, n in n }, thresholds: [:], configuredRoutes: [.lookUp]) != nil {
+    fail("refine: unjudged below 0.55 must stay nil")
+}
+print(failures == refineFailures ? "PASS refine (competing unsure, dominant kind, unjudged best kind)" : "FAIL refine")
 exit(failures == 0 ? 0 : 1)

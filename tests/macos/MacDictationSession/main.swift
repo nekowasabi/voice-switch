@@ -19,7 +19,7 @@ func checkHeldPhrase() {
     let preroll = [Float](repeating: 0, count: frameLen)
     let speech = [Float](repeating: 0.25, count: frameLen)
     session.appendRecent(preroll, prerollMs: nil)
-    session.noteSpeech(energy: true, hal: true, rms: 0.25)
+    session.noteSpeech(energy: true, hal: true, voice: true, rms: 0.25)
     session.appendRecent(speech, prerollMs: nil)
     let line = session.phraseLog(outcome: "allowed", threshold: 0.125)
     precondition(line == "voice: phrase voicedMs=30 energyMs=30 halMs=30 peakRms=0.2500 threshold=0.1250 -> allowed",
@@ -37,6 +37,68 @@ func checkHeldPhrase() {
     precondition(expired.takeHeldPhrase().isEmpty, "the held phrase expires at five seconds")
     precondition(session.takeHeldPhrase() == preroll + speech + preroll, "the held phrase excludes the frame that closed it")
     precondition(session.takeHeldPhrase().isEmpty, "the held phrase can only be used once")
+}
+
+// The gray mic shows once a phrase has sounded like a voice for 90 ms (3 frames): Silero, plus HAL when it runs.
+func checkHeardVoice() {
+    func phrase(_ n: Int, hal: Bool, voice: Bool) -> MacDictationSession {
+        var s = MacDictationSession()
+        for _ in 0..<n { s.noteSpeech(energy: true, hal: hal, voice: voice, rms: 0.1) }
+        return s
+    }
+    precondition(!phrase(2, hal: true, voice: true).heardVoice(halRequired: true), "under 90 ms of voice shows nothing")
+    precondition(phrase(3, hal: true, voice: true).heardVoice(halRequired: true), "90 ms of voice shows the gray mic")
+    precondition(!phrase(30, hal: true, voice: false).heardVoice(halRequired: true), "HAL alone (speaker blip, cough Silero rejects) shows nothing")
+    precondition(!phrase(30, hal: false, voice: true).heardVoice(halRequired: true), "Silero alone (speaker playback) shows nothing while HAL runs")
+    precondition(phrase(3, hal: false, voice: true).heardVoice(halRequired: false), "without a HAL detector Silero alone decides")
+    var ended = phrase(3, hal: true, voice: true)
+    ended.clearSpeech()
+    precondition(!ended.heardVoice(halRequired: true), "a closed phrase shows nothing")
+}
+
+func checkAutomaticStartGate() {
+    func phrase(_ n: Int, hal: Bool, voice: Bool) -> MacDictationSession {
+        var s = MacDictationSession()
+        for _ in 0..<n { s.noteSpeech(energy: true, hal: hal, voice: voice, rms: 0.1) }
+        return s
+    }
+    precondition(!phrase(2, hal: true, voice: true).readyForAutomaticStart(halRequired: true, sileroAvailable: true, minSpeechMs: 300),
+                 "under 90 ms does not open automatic dictation")
+    precondition(phrase(3, hal: true, voice: true).readyForAutomaticStart(halRequired: true, sileroAvailable: true, minSpeechMs: 300),
+                 "90 ms of Silero+HAL voice opens automatic dictation")
+    precondition(!phrase(30, hal: true, voice: false).readyForAutomaticStart(halRequired: true, sileroAvailable: true, minSpeechMs: 300),
+                 "non-voice noise never opens automatic dictation while Silero is available")
+    precondition(!phrase(30, hal: false, voice: true).readyForAutomaticStart(halRequired: true, sileroAvailable: true, minSpeechMs: 300),
+                 "speaker playback without HAL never opens automatic dictation")
+    precondition(phrase(3, hal: false, voice: true).readyForAutomaticStart(halRequired: false, sileroAvailable: true, minSpeechMs: 300),
+                 "90 ms of Silero voice opens automatic dictation when HAL is not required")
+    precondition(!phrase(30, hal: false, voice: false).readyForAutomaticStart(halRequired: false, sileroAvailable: true, minSpeechMs: 300),
+                 "energy-only noise does not open automatic dictation without HAL")
+    precondition(!phrase(9, hal: false, voice: false).readyForAutomaticStart(halRequired: false, sileroAvailable: false, minSpeechMs: 300),
+                 "fallback uses minSpeechMs when Silero is unavailable (under 300 ms)")
+    precondition(phrase(10, hal: false, voice: false).readyForAutomaticStart(halRequired: false, sileroAvailable: false, minSpeechMs: 300),
+                 "fallback opens at minSpeechMs when Silero is unavailable")
+
+    var session = MacDictationSession()
+    session.armOtherSpeakerCooldown(ms: 1500)
+    precondition(session.inOtherSpeakerCooldown, "cooldown activates immediately")
+    session.advance(sampleCount: Int(rate * 1.5) - 1)
+    precondition(session.inOtherSpeakerCooldown, "cooldown remains active before 1500 ms")
+    session.advance(sampleCount: 1)
+    precondition(!session.inOtherSpeakerCooldown, "cooldown expires at 1500 ms")
+    session.armOtherSpeakerCooldown(ms: 1500)
+    session.clearOtherSpeakerCooldown()
+    precondition(!session.inOtherSpeakerCooldown, "cooldown clears explicitly")
+}
+
+func checkStopWordKanaNormalization() {
+    let stops = ["入力ストップ"]
+    let katakana = Transcript(runs: [("今日は", 0.0, 0.3), ("入力", 0.4, 0.6), ("ストップ", 0.6, 0.9)])
+    let hiragana = Transcript(runs: [("今日は", 0.0, 0.3), ("入力", 0.4, 0.6), ("すとっぷ", 0.6, 0.9)])
+    let midSentence = Transcript(runs: [("入力", 0.0, 0.2), ("ストップ", 0.2, 0.5), ("です", 0.5, 0.7)])
+    precondition(stopWordStart(katakana, stopWords: stops) == 0.4, "katakana stop word matches")
+    precondition(stopWordStart(hiragana, stopWords: stops) == 0.4, "hiragana stop word matches katakana config")
+    precondition(stopWordStart(midSentence, stopWords: stops) == nil, "stop word followed by text does not match")
 }
 
 func checkStopCut() {
@@ -91,6 +153,9 @@ func checkTmuxHang() {
 
 try checkFollowup()
 checkHeldPhrase()
+checkHeardVoice()
+checkAutomaticStartGate()
+checkStopWordKanaNormalization()
 checkStopCut()
 checkTmuxHang()
 print("PASS macOS dictation follow-up, held phrase, and stop-word cut")

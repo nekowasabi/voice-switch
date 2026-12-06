@@ -2,6 +2,7 @@
 //   swiftc Sources/voice-switch/LatestRecognition.swift tests/macos/RecognitionSlot/main.swift -o /tmp/recognition-slot
 //   /tmp/recognition-slot; echo "exit=$?"
 import Foundation
+import os
 
 func check(_ ok: Bool, _ what: String) {
     print((ok ? "PASS " : "FAIL ") + what)
@@ -53,6 +54,19 @@ do {
     check(slot.take() == 5, "after five quick submits, only the newest result is taken")
     check(slot.take() == nil, "a result is taken once")
     check(!slot.pending, "nothing pending after the take")
+}
+
+// The loop is woken once, by the newest job only, and its result can be taken by then.
+do {
+    let woken = OSAllocatedUnfairLock(initialState: [Int?]())
+    let made = OSAllocatedUnfairLock<LatestRecognition<Int>?>(initialState: nil)
+    let slot = LatestRecognition<Int>(onResult: { woken.withLock { $0.append(made.withLock { $0 }?.take()) } })
+    made.withLock { $0 = slot }
+    for i in 1 ... 5 {
+        slot.submit { await sleepMs(50); return i }
+    }
+    await sleepMs(300)
+    check(woken.withLock { $0 } == [5], "five quick submits wake once, with the newest result ready to take")
 }
 
 do {

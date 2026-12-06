@@ -80,7 +80,7 @@ enum StopVerdict: Equatable, Sendable { case none, heard, cut(Int) }
 
 /// `heard` is a transcript of `u` already taken this frame, so the utterance is not recognized twice.
 /// Runs beside the frame loop, so it may wait on the recognizer.
-func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: Locale, quiet: Bool, kind: String, sessionID: UUID) async -> StopVerdict {
+func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: Locale, quiet: Bool, kind: String, sessionID: UUID, sileroSilentMs: Int = 0) async -> StopVerdict {
     let head = "stop check: kind=\(kind) utt=\(u.count * 1000 / Int(rate)) ms"
     let t: Transcript
     if let heard { t = heard } else {
@@ -96,10 +96,10 @@ func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: 
         // character's length. Cutting at the window start dropped the end of the sentence said before it.
         let second = t.runs.count > 1 ? t.runs[1] : nil
         let opening = second.flatMap { r in r.start.map { max(0, $0 - ((r.end ?? $0) - $0)) } } ?? 0
-        // Speech going on past a stop word would be heard within half a second, so only that much silence after it stops.
-        // ponytail: fixed 0.5 s after the last recognized word; make it a knob if slow speakers pause longer mid-sentence.
+        // Speech going on past a stop word would be heard within a short silence; Silero confirms word end immediately.
         let heardUntil = t.runs.last.flatMap { $0.end ?? $0.start } ?? Double(u.count) / rate
-        recent = heardUntil > Double(u.count) / rate - 0.5
+        let confirmSilence = sileroSilentMs >= 96 ? 0.12 : 0.25
+        recent = heardUntil > Double(u.count) / rate - confirmSilence
         start = recent ? nil : s == 0 ? opening : s
     }
     let cut = start.map { u.count - min(u.count, Int($0 * rate)) }
@@ -1368,6 +1368,8 @@ final class Listener {
     private var engine = AVAudioEngine()
     private let localHistoryState = OSAllocatedUnfairLock(initialState: (busy: false, generation: 0))
     private typealias CaptureFrame = (samples: [Float], generation: Int)
+    /// Generation of a frame that carries no audio and only wakes consume() to take a finished stop check; real ones are never negative.
+    private static let stopWake = -1
     private let cont: AsyncStream<CaptureFrame>.Continuation
     /// The icon rides with .waiting only: the action the wake word chose, so the HUD shows which mode opened.
     private let phaseCont: AsyncStream<(phase: Phase, icon: String?)>.Continuation
@@ -1602,8 +1604,12 @@ final class Listener {
         let captureGeneration = localHistoryState.withLock { $0.generation }
         lastBuffer.withLock { $0 = Date() }
         lastSound.withLock { $0 = Date() }
-        node.installTap(onBus: 0, bufferSize: 4096, format: fmt) { [self] buf, _ in
+        // 4096 frames was 256 ms per burst on a 16 kHz mic, which a stop word waited out before the HUD could react.
+        // macOS may round the request, so the first buffer's real size is logged once per start.
+        let sizeLogged = OSAllocatedUnfairLock(initialState: false)
+        node.installTap(onBus: 0, bufferSize: 512, format: fmt) { [self] buf, _ in
             lastBuffer.withLock { $0 = Date() }
+            if !sizeLogged.withLock({ s in defer { s = true }; return s }) { log("tap: buffer \(buf.frameLength) frames at \(buf.format.sampleRate) Hz") }
             if let data = buf.floatChannelData {
                 let count = Int(buf.frameLength) * buf.stride
                 let channels = buf.format.isInterleaved ? 1 : Int(buf.format.channelCount)
@@ -1676,10 +1682,8 @@ final class Listener {
             && AudioObjectSetPropertyData(id, &addr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
     }
 
-    // ponytail: fixed threshold. Speaker playback still blipped the detector for 725–1236 ms in 3 of 6 runs while a voice
-    // from another source held it for 8000 ms (2026-10-28); a late start keeps the phrase from its preroll.
-    // Make it a config value if short live phrases get dropped.
-    static let minVoiceSeconds = 1.5
+    // 90 ms (< 0.1 s) HAL + Silero voice gate so own speech opens immediately while speaker playback stays blocked.
+    static let minVoiceSeconds = 0.09
     static let noVoiceActivity = "no voice activity (speaker playback is not a voice)"
     static func micHeldBy(_ busy: String) -> String { "\(busy) is using the microphone" }
 
@@ -1700,9 +1704,19 @@ final class Listener {
     /// realtime paces frames like the mic does, which matters when the consumer awaits mid-stream.
     func feed(_ samples: [Float], realtime: Bool = false) async {
         let captureGeneration = localHistoryState.withLock { $0.generation }
-        for i in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen) {
+        // SIMULATE_CHUNK_MS delivers frames in bursts as a real tap does (4096 samples at 16 kHz = 256 ms), paced to a
+        // deadline so sleep drift does not stretch the audio clock the latency check measures against.
+        let chunk = max(1, (Int(ProcessInfo.processInfo.environment["SIMULATE_CHUNK_MS"] ?? "") ?? 30) / 30)
+        let began = Date()
+        log("simulate: feed start chunkFrames=\(chunk)")
+        for (n, i) in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen).enumerated() {
+            // A tap hands over a burst only once its last sample has been captured, so wait for the chunk's end first.
+            if realtime, n % chunk == 0 {
+                let due = began.addingTimeInterval(Double(n + chunk) * Double(frameLen) / rate)
+                let wait = due.timeIntervalSinceNow
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+            }
             cont.yield((Array(samples[i ..< i + frameLen]), captureGeneration))
-            if realtime { try? await Task.sleep(nanoseconds: 30_000_000) }
         }
     }
 
@@ -1738,6 +1752,11 @@ final class Listener {
         /// Whether Apple Speech and Whisper agreed on words in it. An automatic recording records from its first sound but shows
         /// the recording HUD only once confirmed, so a cough no longer flashes it; one the user started is confirmed from the start.
         var confirmed: Bool
+        var wordAgreed = false
+        var speakerConfirmed = false
+        var speakerCheckedSamples = 0
+        var sileroSilentMs = 0
+        var sileroSawVoice = false
         /// Length of `samples` when the last agreement check started.
         var checkedSamples = 0
         /// Length of `samples` when the last stop check over its newest seconds started.
@@ -1785,8 +1804,12 @@ final class Listener {
             session.phraseOutcome = ""
         }
         // Stop-word judgement runs beside the frame loop; `stopJob` says which dictation and generation it belongs to.
-        let stopCheck = LatestRecognition<StopVerdict>()
+        // A tap delivers frames in bursts (4096 samples: 256 ms at 16 kHz), so a verdict that waited for the next frame reached
+        // the HUD up to a burst late. Its end sends an audio-less frame tagged stopWake, which only makes the loop take it now.
+        let wakeCont = cont
+        let stopCheck = LatestRecognition<StopVerdict>(onResult: { wakeCont.yield(([], Self.stopWake)) })
         let wordCheck = LatestRecognition<(session: UUID, agreed: Bool)>()
+        let speakerCheck = LatestRecognition<(session: UUID, verdict: SpeakerGate.Verdict)>()
         var stopJob: (session: UUID, generation: Int)?
         func submitAndArm(_ d: Dictation, cfg: DictationConfig, reason: String) {
             session.armFollowup(isAutomatic: d.origin.isAutomatic, hasAction: d.action != nil, options: cfg.noWakeWord)
@@ -1802,39 +1825,64 @@ final class Listener {
                 activeGeneration = currentGeneration
                 phaseCont.yield((.idle, nil))
             }
-            guard frame.generation == currentGeneration else { continue }
+            let wake = frame.generation == Self.stopWake
+            guard frame.generation == currentGeneration || wake else { continue }
             let f = frame.samples
-            let generation = frame.generation
+            let generation = currentGeneration
             session.advance(sampleCount: f.count)
             // Set where the user ended it on purpose (stop word or superwhisper's shortcut), so the HUD confirms it.
             var endedByUser = false
             // Derived from `dictation` after every frame (defer covers each `continue`) instead of at each place that sets it.
             defer {
-                // An automatic session that has heard speech shows nothing until its words are confirmed, and a waiting phrase shows nothing,
-                // so a noise that blips the detector never lights the pill.
+                // A phrase that sounded like a voice for 300 ms, and an automatic session whose words are not confirmed yet, show
+                // the gray mic only; the recording dot waits for agreed words, so a noise that blips the detector never shows it.
+                // A phrase that cannot open a session (another app holds the mic, a recording still transcribing) shows nothing.
+                let listening = dictation == nil && config.cfg.dictation != nil
+                    && NoWakePolicy.onSpeech(config.cfg.dictation?.noWakeWord, idleSeconds: 0, inFollowupWindow: session.inFollowupWindow) != nil
+                    && !session.phraseForOtherApp && (lastAutomaticBlock == nil || lastAutomaticBlock == Listener.noVoiceActivity)
+                    && session.heardVoice(halRequired: voiceActivity.withLock { $0.device != 0 })
                 let phase: Phase = endedByUser ? .ended
-                    : dictation.map { $0.heardSpeech && !$0.confirmed ? .idle : $0.stopHeard ? .stopping : !$0.heardSpeech ? .waiting : .recording }
-                    ?? (session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
+                    : dictation.map { $0.heardSpeech && !$0.confirmed ? .waiting : $0.stopHeard ? .stopping : !$0.heardSpeech ? .waiting
+                        : $0.origin.isAutomatic ? .autoRecording : .recording }
+                    ?? (listening ? .waiting : session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
                 // .ended hides itself after a moment; the idle that follows it is not a change.
                 if dictation == nil, !endedByUser { stopRung = false }
                 if phase != shown, !(shown == .ended && phase == .idle) {
                     // The stop sound goes with the stop glyph, which .stopping shows as soon as the word is heard. Playing it on the
                     // later cut lagged the HUD by the 0.5 s wait, and a stop that ended another way after .stopping played none.
+                    shown = phase
+                    phaseCont.yield((phase, dictation?.action?.icon ?? dictation?.sticky?.appPath))
                     if phase == .stopping || phase == .ended {
                         if !stopRung { playStopSound() }
                         stopRung = true
                     }
-                    shown = phase
-                    phaseCont.yield((phase, dictation?.action?.icon ?? dictation?.sticky?.appPath))
                 }
             }
+            // The stop word is judged beside the frame loop, on the newest utterance only. Frames keep flowing meanwhile, so the
+            // result is taken on a later frame or on the wake its end sends, before that frame's audio is added, and the cut
+            // also drops the frames that arrived since.
+            if var d = dictation, let verdict = stopCheck.take(), let job = stopJob {
+                stopJob = nil
+                let current = job.session == d.sessionID && job.generation == generation
+                if current { d.stopHeard = verdict == .heard; dictation = d }
+                if case let .cut(cut) = verdict, cut > 0, current {
+                    d.samples.removeLast(session.stopCutCount(cut, sampleCount: d.samples.count))
+                    dictation = nil; session.clearRecentSpeech(); Hotkeys.end(); endedByUser = true
+                    log("dictation finished by stop word \(sidField(d.sessionID))")
+                    if d.heardSpeech, !d.samples.isEmpty { submitAndArm(d, cfg: config.cfg.dictation ?? DictationConfig(), reason: finishReasonToken("stop word")) }
+                    continue
+                }
+                if case .cut = verdict, !current { log("stop check: result discarded job=\(sidField(job.session)) generation=\(job.generation) current=\(sidField(d.sessionID)) generation=\(generation)") }
+            }
+            if wake { continue }
             if f.isEmpty { seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil; session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end(); continue }
             seg.adaptFloor = dictation == nil
             let hal = voiceBeingHeard()
             let event = seg.push(f, voice: hal)
-            // Only action wake words probe on silence gaps, so only they pay for Silero on every frame.
-            if dictation == nil, !(config.cfg.macOS?.actions ?? []).isEmpty {
-                for p in silero.push(f) { seg.noteVoice(p) }
+            // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
+            let sileroProbs = silero.push(f)
+            if dictation == nil {
+                for p in sileroProbs { seg.noteVoice(p) }
             }
             let energy = seg.lastWasEnergy
             let speaking = seg.lastWasSpeech
@@ -1862,53 +1910,67 @@ final class Listener {
                 }
                 d.samples += f
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
+                for p in sileroProbs {
+                    if p >= SpeechGate.threshold {
+                        d.sileroSawVoice = true
+                        d.sileroSilentMs = 0
+                    } else if p < 0.35, d.sileroSawVoice {
+                        d.sileroSilentMs += 32
+                    }
+                }
+                let speakerEval = SpeakerGate.evaluator(config.cfg)
+                if d.origin.isAutomatic, speakerEval != nil, let spk = speakerCheck.take(), spk.session == d.sessionID {
+                    switch spk.verdict {
+                    case .reject(let score, let threshold, let voicedMs):
+                        dictation = nil; session.clearRecentSpeech(); session.armOtherSpeakerCooldown(ms: 1500); Hotkeys.end()
+                        log("dictation cancelled: automatic audio was another speaker score=\(String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), score)) threshold=\(String(format: "%.3f", locale: Locale(identifier: "en_US_POSIX"), threshold)) voicedMs=\(voicedMs) \(sidField(d.sessionID))")
+                        continue
+                    case .accept:
+                        d.speakerConfirmed = true
+                    case .unconfigured, .tooShort:
+                        break
+                    }
+                }
                 if !d.confirmed, let check = wordCheck.take(), check.session == d.sessionID, check.agreed {
+                    d.wordAgreed = true
+                }
+                if !d.confirmed, d.wordAgreed, speakerEval == nil || d.speakerConfirmed {
                     d.confirmed = true
                     log("dictation session: automatic confirmed by agreed words \(sidField(d.sessionID))")
                 }
-                // Checked beside the frame loop on the audio so far, after every further second of it, until one agrees. Waiting
-                // for an utterance to close instead left long continuous speech unconfirmed, so its HUD never appeared.
-                if !d.confirmed, !wordCheck.pending, d.samples.count - d.checkedSamples >= Int(rate) {
+                if d.origin.isAutomatic, let speakerEval, !d.speakerConfirmed, !speakerCheck.pending {
+                    let thresholdSamples = d.speakerCheckedSamples == 0 ? Int(rate * 1.5) : d.speakerCheckedSamples + Int(rate * 1.2)
+                    if d.samples.count >= thresholdSamples {
+                        d.speakerCheckedSamples = d.samples.count
+                        let samples = d.samples, sessionID = d.sessionID
+                        speakerCheck.submit {
+                            await Task.detached { (sessionID, speakerEval(samples)) }.value
+                        }
+                    }
+                }
+                let wordInterval = d.checkedSamples == 0 ? Int(rate * 0.6) : Int(rate * 0.5)
+                if !d.confirmed, !wordCheck.pending, d.samples.count - d.checkedSamples >= wordInterval {
                     d.checkedSamples = d.samples.count
                     let samples = d.samples, session = d.sessionID, locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
                     // A recognizer that fails confirms, as the handoff hands such a recording off.
                     wordCheck.submit { (session, (try? await agreedWordCount(samples, locale: locale)).map { $0 >= NoWakePolicy.minAgreedCharacters } ?? true) }
                 }
                 session.advanceStopCheck(sampleCount: f.count)
-                // The stop word is judged beside the frame loop, on the newest utterance only. Frames keep flowing meanwhile,
-                // so the result is taken on a later frame, and the cut also drops the frames that arrived since.
-                if let verdict = stopCheck.take(), let job = stopJob {
-                    stopJob = nil
-                    let current = job.session == d.sessionID && job.generation == generation
-                    if current { d.stopHeard = verdict == .heard }
-                    if case let .cut(cut) = verdict, cut > 0, current {
-                        d.samples.removeLast(session.stopCutCount(cut, sampleCount: d.samples.count))
-                        dictation = nil; session.clearRecentSpeech(); Hotkeys.end(); endedByUser = true
-                        log("dictation finished by stop word \(sidField(d.sessionID))")
-                        if d.heardSpeech, !d.samples.isEmpty { submitAndArm(d, cfg: dc, reason: finishReasonToken("stop word")) }
-                        continue
-                    }
-                    if case .cut = verdict, !current { log("stop check: result discarded job=\(sidField(job.session)) generation=\(job.generation) current=\(sidField(d.sessionID)) generation=\(generation)") }
-                }
+                let stopInterval = d.stopHeard ? Int(rate) * 6 / 100 : Int(rate) / 10
+                let stopReady = seg.isSkipping || seg.tailSilentFrames >= 1 || d.sileroSilentMs >= 96 || d.stopHeard
                 let stopAudio: (u: [Float], heard: Transcript?, kind: String)? = switch event {
                 case let .utterance(u)?: (u, heardDuringAutomatic, "utterance")
                 case let .tail(u)?: (u, nil, "tail")
-                // Steady sound above the threshold (room noise on a raw mic) keeps the segmenter in one open utterance, so no
-                // utterance or tail comes until it stops; and even in a quiet room the utterance closes only after hangoverMs.
-                // So the newest seconds are also checked during a long utterance and from the first 60 ms gap, so a stop word
-                // reaches the HUD (.stopping) about as soon as the recognizer (~100 ms) has it.
-                // A check that ran mid-sentence no longer holds back the one after the stop word by up to 250 ms; `pending` already
-                // keeps one recognition at a time.
-                // ponytail: at most every 100 ms while a dictation is open; widen it if the recognizer load shows up.
-                default: (seg.isSkipping || seg.tailSilentFrames >= 1) && !stopCheck.pending
-                    && d.samples.count - d.stopCheckedSamples >= Int(rate) / 10
-                    ? (Array(d.samples.suffix(Int(rate) * 4)), nil, "window") : nil
+                default: stopReady && !stopCheck.pending
+                    && d.samples.count - d.stopCheckedSamples >= stopInterval
+                    ? (Array(d.samples.suffix(Int(rate) * 3)), nil, "window") : nil
                 }
                 if let stopAudio, let words = config.cfg.stopWords, !words.isEmpty {
                     let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
                     let quiet = config.cfg.dictation?.noWakeWord?.enabled == true
                     let sessionID = d.sessionID
-                    stopCheck.submit { await stopWordCut(stopAudio.u, heard: stopAudio.heard, stopWords: words, locale: locale, quiet: quiet, kind: stopAudio.kind, sessionID: sessionID) }
+                    let sileroSilentMs = d.sileroSilentMs
+                    stopCheck.submit { await stopWordCut(stopAudio.u, heard: stopAudio.heard, stopWords: words, locale: locale, quiet: quiet, kind: stopAudio.kind, sessionID: sessionID, sileroSilentMs: sileroSilentMs) }
                     d.stopCheckedSamples = d.samples.count
                     stopJob = (d.sessionID, generation)
                     session.resetStopCheck()
@@ -1943,7 +2005,7 @@ final class Listener {
                 continue
             }
             if speaking {
-                session.noteSpeech(energy: energy, hal: hal, rms: seg.lastRms)
+                session.noteSpeech(energy: energy, hal: hal, voice: seg.voiceSilentMs == 0, rms: seg.lastRms)
             } else if session.hasSpeech {
                 session.noteGap(rms: seg.lastRms)
                 if session.phraseGapExpired(hangoverMs: config.cfg.hangoverMs) {
@@ -1985,12 +2047,15 @@ final class Listener {
             let options = config.cfg.dictation?.noWakeWord
             // Starts even while the user types or moves the mouse; input idle no longer gates it.
             // Same short-circuit order as the single condition it replaces, so each clause can name itself in the phrase line.
-            let longEnough = session.hasReachedMinimumSpeech(config.cfg.minSpeechMs)
+            let halRequired = voiceActivity.withLock { $0.device != 0 } && config.cfg.dictation?.echoCancellation != false
+            let longEnough = session.readyForAutomaticStart(halRequired: halRequired, sileroAvailable: silero.isAvailable, minSpeechMs: config.cfg.minSpeechMs)
             let modeSet = !(config.cfg.dictation?.superwhisperMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            let idle = speaking && longEnough && modeSet ? MacInputActivity.idleSeconds() : nil
+            let idle = speaking && longEnough && modeSet && !session.inOtherSpeakerCooldown ? MacInputActivity.idleSeconds() : nil
             let origin = idle.flatMap { NoWakePolicy.onSpeech(options, idleSeconds: $0, inFollowupWindow: session.inFollowupWindow) }
             if speaking {
-                session.phraseOutcome = !longEnough ? "shorter than minSpeechMs" : !modeSet ? "superwhisperMode unset"
+                session.phraseOutcome = !longEnough ? "shorter than minSpeechMs"
+                    : session.inOtherSpeakerCooldown ? "automatic wake blocked: other speaker cooldown"
+                    : !modeSet ? "superwhisperMode unset"
                     : idle == nil ? "input idle unavailable" : origin == nil ? "NoWakePolicy.onSpeech nil" : "allowed but no audio"
             }
             if let origin {
@@ -2278,7 +2343,7 @@ final class Listener {
             Task {
                 // A cough or a keystroke still opens superwhisper and leaves its own empty or "よっ!" entry; Silero finds no voice in them.
                 do {
-                    if try SpeechGate.voicedWindows(d.samples) == 0 {
+                    if try SpeechGate.voicedWindows(d.samples) < 2 {
                         log("dictation dropped: automatic audio had no speech reason=\(token) \(sidField(d.sessionID))")
                         return
                     }
@@ -2434,7 +2499,7 @@ final class HUDGlyphView: NSView {
         // A glyph that reappears after the HUD hid starts its animation from zero, so a second dictation pulses again.
         if self.glyph != glyph || ticker == nil { began = Date() }
         self.glyph = glyph
-        let animated = glyph == .recording || glyph == .processing
+        let animated = glyph == .recording || glyph == .autoRecording || glyph == .processing
         if animated, ticker == nil {
             ticker = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.needsDisplay = true }
         } else if !animated {
@@ -2476,6 +2541,7 @@ final class HUDGlyphView: NSView {
     private enum Ink {
         static let white = NSColor(srgbRed: 0.949, green: 0.949, blue: 0.957, alpha: 1)
         static let red = NSColor(srgbRed: 1, green: 0.271, blue: 0.227, alpha: 1)
+        static let blue = NSColor(srgbRed: 0.039, green: 0.518, blue: 1, alpha: 1)
         static let green = NSColor(srgbRed: 0.188, green: 0.820, blue: 0.345, alpha: 1)
         static let gray = NSColor(srgbRed: 0.557, green: 0.557, blue: 0.576, alpha: 1)
     }
@@ -2484,6 +2550,7 @@ final class HUDGlyphView: NSView {
         switch glyph {
         case .waiting: return Ink.white.withAlphaComponent(0.65)
         case .recording, .failed: return Ink.red
+        case .autoRecording: return Ink.blue
         case .done, .saved: return Ink.green
         case .processing: return Ink.white.withAlphaComponent(0.9)
         case .paused: return Ink.gray
@@ -2513,7 +2580,7 @@ final class HUDGlyphView: NSView {
             play.line(to: NSPoint(x: 9, y: 7))
             play.close()
             stroke(play, color, width: 1.7)
-        case .recording:
+        case .recording, .autoRecording:
             let elapsed = Date().timeIntervalSince(began)
             let pulse = elapsed.truncatingRemainder(dividingBy: 1.4) / 1.4
             color.withAlphaComponent(0.4 * (1 - pulse)).setFill()

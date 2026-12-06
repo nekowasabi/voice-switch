@@ -11,8 +11,10 @@ public final class LatestRecognition<Value: Sendable>: @unchecked Sendable {
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
+    /// Called off the lock once the newest job's result can be taken, so a loop that takes it need not wait for its next tick.
+    private let onResult: (@Sendable () -> Void)?
 
-    public init() {}
+    public init(onResult: (@Sendable () -> Void)? = nil) { self.onResult = onResult }
 
     /// True while the newest job runs or its result has not been taken yet.
     public var pending: Bool { state.withLock { $0.task != nil || $0.finished != nil } }
@@ -39,10 +41,12 @@ public final class LatestRecognition<Value: Sendable>: @unchecked Sendable {
     }
 
     private func complete(seq: Int, value: Value) {
-        state.withLock { st in
-            guard st.seq == seq else { return }
+        let newest = state.withLock { st in
+            guard st.seq == seq else { return false }
             st.task = nil
             st.finished = value
+            return true
         }
+        if newest { onResult?() }
     }
 }

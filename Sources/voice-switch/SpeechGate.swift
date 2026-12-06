@@ -74,6 +74,8 @@ public struct SileroStream {
 
     public init() {}
 
+    public var isAvailable: Bool { (try? Self.session.get()) != nil }
+
     /// Probabilities of the windows this frame completed (usually one, sometimes none); empty when the model is missing.
     public mutating func push(_ f: [Float]) -> [Float] {
         guard let session = try? Self.session.get() else { return [] }

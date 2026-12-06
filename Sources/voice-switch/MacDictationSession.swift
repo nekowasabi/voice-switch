@@ -3,6 +3,7 @@ import Foundation
 package struct MacDictationSession {
     private var clock = 0
     private var followupUntil = 0
+    private var otherSpeakerCooldownUntil = 0
     private var samplesSinceStopCheck = 0
     package private(set) var recent: [Float] = []
     // Voiced frames are joined across gaps up to the hangover, which the VAD alone splits into short runs.
@@ -10,6 +11,7 @@ package struct MacDictationSession {
     private var gapFrames = 0
     private var phraseEnergy = 0
     private var phraseHAL = 0
+    private var phraseVoice = 0
     private var phrasePeak: Float = 0
     // The last reason this phrase did not open a session, or empty once logged.
     package var phraseOutcome = ""
@@ -22,9 +24,18 @@ package struct MacDictationSession {
     package init() {}
 
     package var inFollowupWindow: Bool { clock < followupUntil }
+    package var inOtherSpeakerCooldown: Bool { clock < otherSpeakerCooldownUntil }
 
     package mutating func advance(sampleCount: Int) {
         clock += sampleCount
+    }
+
+    package mutating func armOtherSpeakerCooldown(ms: Int = 1500) {
+        otherSpeakerCooldownUntil = clock + Int(rate) * ms / 1000
+    }
+
+    package mutating func clearOtherSpeakerCooldown() {
+        otherSpeakerCooldownUntil = 0
     }
 
     package mutating func armFollowup(isAutomatic: Bool, hasAction: Bool, options: NoWakeWordConfig?) {
@@ -51,10 +62,11 @@ package struct MacDictationSession {
 
     package var hasSpeech: Bool { speechFrames > 0 }
 
-    package mutating func noteSpeech(energy: Bool, hal: Bool, rms: Float) {
+    package mutating func noteSpeech(energy: Bool, hal: Bool, voice: Bool, rms: Float) {
         if !hasSpeech {
             phraseEnergy = 0
             phraseHAL = 0
+            phraseVoice = 0
             phrasePeak = 0
             phraseForOtherApp = false
         }
@@ -62,6 +74,7 @@ package struct MacDictationSession {
         gapFrames = 0
         if energy { phraseEnergy += 1 }
         if hal { phraseHAL += 1 }
+        if voice { phraseVoice += 1 }
         phrasePeak = max(phrasePeak, rms)
     }
 
@@ -72,6 +85,20 @@ package struct MacDictationSession {
 
     package func phraseGapExpired(hangoverMs: Int?) -> Bool {
         gapFrames > frames(ms: hangoverMs ?? 300)
+    }
+
+    /// The open phrase has sounded like a voice for 90 ms (< 0.1 s): Silero, and the HAL detector too when it runs (it
+    /// drops speaker playback, Silero drops typing and knocks). Fast enough to start automatic dictation under 0.1 s.
+    package func heardVoice(halRequired: Bool) -> Bool {
+        let need = frames(ms: 90)
+        return hasSpeech && phraseVoice >= need && (!halRequired || phraseHAL >= need)
+    }
+
+    /// Gate for opening an automatic dictation: 90 ms of Silero(+HAL) voice when Silero is available,
+    /// falling back to `minSpeechMs` of energy/HAL speech otherwise.
+    package func readyForAutomaticStart(halRequired: Bool, sileroAvailable: Bool, minSpeechMs: Int?) -> Bool {
+        if sileroAvailable { return heardVoice(halRequired: halRequired) }
+        return hasReachedMinimumSpeech(minSpeechMs)
     }
 
     package func hasReachedMinimumSpeech(_ minSpeechMs: Int?) -> Bool {

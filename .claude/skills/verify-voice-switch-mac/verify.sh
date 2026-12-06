@@ -116,7 +116,7 @@ cmd_hud() {
   rc=0
   "$BIN" --hud-labels "$out" || rc=1
   # Glyph names cover Windows, which this Mac cannot render. Both HUDs draw vector paths now, so a shared
-  # name contract is what keeps the two platforms showing the same nine states.
+  # name contract is what keeps the two platforms showing the same ten states.
   awk '/^(public )?enum HUDLabel/ { inside = 1 } inside && /case / { gsub(/^[ \t]*case[ \t]+/, ""); gsub(/[ \t]*\{.*/, ""); n = split($0, names, /,[ \t]*/); for (i = 1; i <= n; i++) print names[i] } inside && /^}/ { inside = 0 }' \
     "${REPO}/Sources/voice-switch/HudView.swift" | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort > "${out}/mac-glyphs.txt"
   awk '/^public enum HudGlyph/ { inside = 1; next } inside && /^}/ { inside = 0 } inside { print }' \
@@ -127,7 +127,8 @@ cmd_hud() {
   else
     echo "FAIL Mac and Windows HUD glyph names differ (parity.diff)"; rc=1
   fi
-  [ "$(wc -l < "$out/mac-glyphs.txt")" -eq 9 ] || { echo "FAIL expected 9 Mac HUD glyphs; narrow the awk"; rc=1; }
+  glyphs=$(wc -l < "${out}/mac-glyphs.txt")
+  [ "${glyphs}" -eq 10 ] || { echo "FAIL expected 10 Mac HUD glyphs; narrow the awk"; rc=1; }
   # Regression guard: the HUD must not go back to emoji or text labels.
   if grep -nE 'label\.Text|labelWithString' "$REPO/Sources/voice-switch/MacApp.swift" "$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" > "$out/text-labels.txt"; then
     echo "FAIL the HUD still draws text labels (text-labels.txt)"; rc=1

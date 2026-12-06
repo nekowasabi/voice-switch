@@ -85,9 +85,9 @@ Next == \E s \in Sounds, h \in BOOLEAN, w \in BOOLEAN : Frame(s, h, w)
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
-\* Mac: the phase `defer` in Listener.consume keeps wake-word waiting visible, but hides idle phrases and
-\* unconfirmed automatic sessions after body speech. Confirmed sessions show .recording / .stopping.
-\* relaxedD2 waiting is represented by "wake"; heardSpeech and stopHeard are outside this model.
+\* Mac: the recording dot of the phase `defer` in Listener.consume (.recording red, .autoRecording blue) and wake waiting.
+\* The gray mic of an idle phrase heard as a voice (Silero and HAL for 300 ms) or an unconfirmed automatic session is
+\* outside it: a voiced cough may show that (accepted 2026-12-03). heardSpeech and stopHeard are outside this model.
 HudMac == dict = "wake" \/ (dict = "auto" /\ confirmed)
 
 \* Windows: PublishPhase(session, ...). An active session shows only once Confirmed; an unconfirmed automatic
