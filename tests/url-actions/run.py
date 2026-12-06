@@ -58,9 +58,11 @@ def check_wiring(repo):
     assert mode_override in handoff and enter_mode in handoff
     assert handoff.index(mode_override) < handoff.index(enter_mode)
     # Wake actions and triage routes share executeWakeAction; handoff runs it without waiting, before pane routing.
-    run_action = "_ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)"
+    run_action = ("_ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier,\n"
+                  "                                    onNotSent: { DictationHistory.shared.reopenForTriage(sessionID) })")
     # An action is journaled as action and enters history before it runs: the row survives a quit during a POST, never reaches
     # triage (a POST the receiver already processed is not sent again), and a refused add (history cleared) skips the action.
+    # Only a failure before anything left the machine reopens it for triage (tests/macos/WakeActionTriage).
     note_action = "DictationJournal.note(sessionID, delivery: .action)"
     add_action = "guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }\n        " + run_action
     assert note_action in handoff and add_action in handoff
@@ -112,7 +114,7 @@ mutations = [
     ("MacApp.swift", "Platform.runCommand(command, stdin: text"),
     ("MacApp.swift", '"VOICE_SWITCH_APP": app'),
     ("MacApp.swift", "process.arguments = action.openArguments(input: text)"),
-    ("MacApp.swift", "app: target?.bundleIdentifier)\n        return .delivered\n"),
+    ("MacApp.swift", "reopenForTriage(sessionID) })\n        return .delivered\n"),
     ("MacApp.swift", "DictationJournal.note(sessionID, delivery: .action)"),
     ("MacApp.swift", "else { return .delivered }\n        _ = await executeWakeAction(action"),
     ("MacApp.swift", "delivered: state.deliveries > 0"),
