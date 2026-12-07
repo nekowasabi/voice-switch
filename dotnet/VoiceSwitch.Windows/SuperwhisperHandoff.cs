@@ -129,7 +129,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
                 Directory.CreateDirectory(root);
                 ValidateOwnedState(root);
                 ownsWav = true;
-                await File.WriteAllBytesAsync(wavPath, Pcm16Wav.Encode(TrimQuietHead(audio.Samples.AsSpan())), cancellation);
+                await File.WriteAllBytesAsync(wavPath, Pcm16Wav.Encode(TrimQuietTail(TrimQuietHead(audio.Samples.AsSpan()))), cancellation);
                 Launch(argument);
                 launched = true;
             }
@@ -264,6 +264,15 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         while (first < samples.Length && Math.Abs((int)samples[first]) < speech) first++;
         // ponytail: a fixed amplitude gate; a click in the preroll keeps the whole head. Use frame RMS if that shows up in the log.
         return first == samples.Length ? samples : samples[Math.Max(0, first - keep)..];
+    }
+
+    internal static ReadOnlySpan<short> TrimQuietTail(ReadOnlySpan<short> samples)
+    {
+        const short speech = 300;
+        const int keep = Pcm16Wav.Rate * 150 / 1000;
+        var last = samples.Length - 1;
+        while (last >= 0 && Math.Abs((int)samples[last]) < speech) last--;
+        return last < 0 ? samples : samples[..Math.Min(samples.Length, last + 1 + keep)];
     }
 
     // Requested is true only when the configured mode is confirmed active; Previous is the mode to switch back to.
