@@ -230,6 +230,7 @@ public enum WhisperGate {
 
     /// Japanese transcript of 16 kHz mono samples. Prefers speech.cpp worker when installed, falling back to Whisper.
     public static func transcribe(_ samples: [Float]) throws -> String {
+        if samples.isEmpty { return "" }
         if let exe = SpeechWorker.executable() {
             do {
                 return try SpeechWorker.transcribe(samples, exe: exe)

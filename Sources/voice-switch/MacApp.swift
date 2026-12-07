@@ -220,7 +220,8 @@ func check(_ paths: [String], cfg: Config) async throws {
         FileHandle.standardError.write(Data("\(path)\tvoiced=\(try SpeechGate.voicedWindows(samples))\n".utf8))
         let apple = try await transcribe(samples, locale: locale).text
         let whisper = (try? WhisperGate.transcribe(samples)) ?? "<unavailable>"
-        FileHandle.standardError.write(Data("\(path)\tagreed=\(NoWakePolicy.agreedCharacters(apple, whisper))\tapple=\(apple)\twhisper=\(whisper)\n".utf8))
+        let agreed = whisper == "<unavailable>" ? 0 : NoWakePolicy.agreedWithWhisper(apple: apple, whisper: whisper)
+        FileHandle.standardError.write(Data("\(path)\tagreed=\(agreed)\tapple=\(apple)\twhisper=\(whisper)\n".utf8))
     }
 }
 
