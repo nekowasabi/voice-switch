@@ -28,10 +28,26 @@ func checkWakeHistory() {
     precondition(NoWakePolicy.agreedWithWhisper(apple: "音楽", whisper: "音楽") == 0)
     precondition(NoWakePolicy.agreedWithWhisper(apple: "会議ですご視聴ありがとうございました", whisper: "会議です。ご視聴ありがとうございました") == 4)
     precondition(NoWakePolicy.whisperTextForAgreement("今日は(音楽)晴れ") == "今日は晴れ")
-    precondition(NoWakePolicy.belowMinHandoff(sampleCount: 15999, rate: 16000, options: nil))
-    precondition(!NoWakePolicy.belowMinHandoff(sampleCount: 16000, rate: 16000, options: nil))
-    precondition(NoWakePolicy.belowMinHandoff(sampleCount: 7999, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 500)))
+    precondition(NoWakePolicy.belowMinHandoff(sampleCount: 7999, rate: 16000, options: nil))
+    precondition(!NoWakePolicy.belowMinHandoff(sampleCount: 8000, rate: 16000, options: nil))
+    precondition(NoWakePolicy.belowMinHandoff(sampleCount: 15999, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 1000)))
+    precondition(!NoWakePolicy.belowMinHandoff(sampleCount: 16000, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 1000)))
     precondition(!NoWakePolicy.belowMinHandoff(sampleCount: 0, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 0)))
+    // Pure fillers, breaths, sighs, and coughs are dropped; soliloquies and real short words stay.
+    for filler in ["うん", "うーん。", "えーっと", "あのー", "はぁー", "フッ。", "あははは", "ふぅ", "うん、ええ"] {
+        precondition(NoWakePolicy.isPureFiller(filler), "expected pure filler: \(filler)")
+    }
+    for speech in ["えほん", "あん", "えん", "おん", "おおい", "あおい", "なるほど", "たしかに", "えーっと、明日の予定", ""] {
+        precondition(!NoWakePolicy.isPureFiller(speech), "expected non-filler: \(speech)")
+    }
+    precondition(NoWakePolicy.agreedWithWhisper(apple: "（息）", whisper: "（息）") == 0)
+    precondition(NoWakePolicy.agreedWithWhisper(apple: "えーっと", whisper: "えーっと。") == 0)
+    precondition(NoWakePolicy.agreedWithWhisper(apple: "フッ", whisper: "フッ") == 0)
+    precondition(NoWakePolicy.agreedWithWhisper(apple: "なるほど、確かに", whisper: "なるほど、確かに。") == 7)
+    let fillerPolicy = AutomaticTranscriptPolicy(NoWakeWordConfig(filterFillers: true))
+    precondition(fillerPolicy.rejects("えーっと。", origin: WakeOrigin(rule: .autoB, inputIdleSeconds: 1)))
+    precondition(!fillerPolicy.rejects("なるほど。", origin: WakeOrigin(rule: .autoB, inputIdleSeconds: 1)))
+    precondition(!fillerPolicy.rejects("えーっと。", origin: WakeOrigin(rule: .strict, inputIdleSeconds: 1)))
     func runs(_ text: String) -> Transcript { Transcript(runs: text.enumerated().map { (String($1), Double($0) * 0.5, nil) }) }
     precondition(stopWordStart(runs("思っています入力ストップ"), stopWords: ["入力ストップ"]) == 3.0)
     precondition(stopWordStart(runs("入力ストップ。"), stopWords: ["入力ストップ"]) == 0)
@@ -111,6 +127,10 @@ func checkWakeHistory() {
     let trimHead = trimmed.prefix(while: { abs($0) < Float(3000) / 32768 }).count
     precondition(trimHead == 1920 && Array(trimmed.dropFirst(trimHead)) == trimSpeech)
     precondition(Array(trimQuietHead(trimQuiet, rate: 16000)) == trimQuiet)
+    let tailTrimmed = Array(trimQuietTail((trimSpeech + trimQuiet + trimQuiet)[...], rate: 16000))
+    precondition(tailTrimmed.count == trimSpeech.count + 2400)
+    precondition(NoWakePolicy.activeSampleCount(trimQuiet + trimSpeech + trimQuiet) == trimSpeech.count)
+    precondition(NoWakePolicy.activeSampleCount(trimQuiet) == 0)
 }
 checkWakeHistory()
 

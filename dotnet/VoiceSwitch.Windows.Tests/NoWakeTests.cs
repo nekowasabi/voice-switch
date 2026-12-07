@@ -365,7 +365,19 @@ internal static class NoWakeTests
         && TranscriptShape.Length("PRIVATE_NO_WAKE_BODY") == 17 && !TranscriptShape.IsFiller("PRIVATE_NO_WAKE_BODY")
         && TranscriptShape.IsFiller("ははは") && TranscriptShape.IsFiller("あっ") && TranscriptShape.IsFiller("えーっと") == false
         && !TranscriptShape.IsFiller("はい、了解") && !TranscriptShape.IsFiller("") && !TranscriptShape.IsFiller("。")
-        && TranscriptShape.Length("") == 0;
+        && TranscriptShape.Length("") == 0
+        && NoWakePolicy.DefaultMinHandoffMs == 500
+        && NoWakePolicy.IsPureFiller("えーっと") && NoWakePolicy.IsPureFiller("フッ。") && NoWakePolicy.IsPureFiller("はぁー") && NoWakePolicy.IsPureFiller("ふぅ")
+        && NoWakePolicy.AgreedForGate("（息）", "（息）") == 0
+        && !NoWakePolicy.IsPureFiller("えほん") && !NoWakePolicy.IsPureFiller("あん") && !NoWakePolicy.IsPureFiller("なるほど") && !NoWakePolicy.IsPureFiller("えーっと、明日の予定")
+        && NoWakePolicy.AgreedForGate("えーっと", "えーっと。") == 0
+        && NoWakePolicy.AgreedForGate("なるほど、確かに", "なるほど、確かに。") == 7
+        && new AutomaticTranscriptPolicy(FilterFillers: true).Rejects("えーっと。", new(WakeRule.AutoB, 1))
+        && !new AutomaticTranscriptPolicy(FilterFillers: true).Rejects("なるほど。", new(WakeRule.AutoB, 1))
+        && !new AutomaticTranscriptPolicy(FilterFillers: true).Rejects("えーっと。", new(WakeRule.Strict, 1))
+        && NoWakePolicy.ActiveSampleCount([0, 0, 500, 100, 500, 0, 0]) == 3
+        && NoWakePolicy.ActiveSampleCount([0, 10, 20]) == 0
+        && RegisteredSuperwhisperHandoff.TrimQuietTail([.. Enumerable.Repeat((short)3000, 100), .. Enumerable.Repeat((short)10, 4000)]).Length == 100 + 2400;
 
     public static bool ModeRecovery()
     {
