@@ -20,6 +20,7 @@ public enum WhisperGate {
         var failedAt: Date?
         var loggedFallback = false
         var nextId: Int = 0
+        var starting = false
     }
 
     private static let workerLock = NSLock()
@@ -111,7 +112,11 @@ public enum WhisperGate {
             throw NSError(domain: "voice-switch.speech-cpp", code: 3, userInfo: [NSLocalizedDescriptionKey: "speech worker exited or timed out before ready (\(model))"])
         }
 
-        private static func ensureReadyLocked(_ exe: String) throws -> WorkerState {
+        /// Returns the running worker's state. When the worker is not up, startup is kicked off on a
+        /// background thread and this throws, so the caller falls back to Whisper at once instead of
+        /// blocking behind model startup (up to startupTimeoutSeconds per model, two models in a row)
+        /// while holding workerLock. The 10 s request timeout never covered that wait.
+        private static func readyState(_ exe: String) throws -> WorkerState {
             let state = workerState.withLock { $0 }
             if let proc = state.process, proc.isRunning {
                 return state
@@ -119,37 +124,49 @@ public enum WhisperGate {
             if let failedAt = state.failedAt, Date().timeIntervalSince(failedAt) < retryAfter {
                 throw NSError(domain: "voice-switch.speech-cpp", code: 1, userInfo: [NSLocalizedDescriptionKey: "speech worker cooling down"])
             }
-            do {
-                let started: WorkerState
+            startInBackground(exe)
+            throw NSError(domain: "voice-switch.speech-cpp", code: 8, userInfo: [NSLocalizedDescriptionKey: "speech worker not ready; starting in background"])
+        }
+
+        private static func startInBackground(_ exe: String) {
+            let shouldStart = workerState.withLock { state -> Bool in
+                if state.starting { return false }
+                state.starting = true
+                return true
+            }
+            guard shouldStart else { return }
+            Thread.detachNewThread {
                 do {
-                    started = try startModel(exe, model: dialogueModel)
+                    let started: WorkerState
+                    do {
+                        started = try startModel(exe, model: dialogueModel)
+                    } catch {
+                        log("word agreement: \(dialogueModel) unavailable (\(error.localizedDescription)), trying \(legacyParakeetModel)")
+                        started = try startModel(exe, model: legacyParakeetModel)
+                    }
+                    workerState.withLock { current in
+                        var next = started
+                        next.nextId = current.nextId
+                        next.loggedFallback = current.loggedFallback
+                        current = next
+                    }
                 } catch {
-                    log("word agreement: \(dialogueModel) unavailable (\(error.localizedDescription)), trying \(legacyParakeetModel)")
-                    started = try startModel(exe, model: legacyParakeetModel)
+                    workerState.withLock {
+                        $0.process = nil
+                        $0.stdin = nil
+                        $0.stdout = nil
+                        $0.stdoutBuffer.removeAll()
+                        $0.failedAt = Date()
+                        $0.starting = false
+                    }
                 }
-                workerState.withLock { current in
-                    var next = started
-                    next.nextId = current.nextId
-                    next.loggedFallback = current.loggedFallback
-                    current = next
-                }
-                return started
-            } catch {
-                workerState.withLock {
-                    $0.process = nil
-                    $0.stdin = nil
-                    $0.stdout = nil
-                    $0.stdoutBuffer.removeAll()
-                    $0.failedAt = Date()
-                }
-                throw error
             }
         }
 
         static func transcribe(_ samples: [Float], exe: String) throws -> String {
             workerLock.lock()
             defer { workerLock.unlock() }
-            var state = try ensureReadyLocked(exe)
+            var state = try readyState(exe)
             guard let stdinHandle = state.stdin, let stdoutHandle = state.stdout, let proc = state.process else {
                 throw NSError(domain: "voice-switch.speech-cpp", code: 4, userInfo: [NSLocalizedDescriptionKey: "speech worker handles missing"])
             }
