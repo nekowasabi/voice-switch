@@ -1205,7 +1205,8 @@ public sealed class WindowsDictationRuntime
             audio = audio with { Target = foregroundWindow() };
             // Measured on 2026-10-12: no intended automatic dictation was shorter than 1.17 s, while sub-second
             // captures were all noise or backchannels whose handoff only played Superwhisper's sound.
-            if (audio.Range.Length < MsToSamples(config.Dictation?.NoWakeWord?.MinHandoffMs ?? 1000))
+            // Measure active (non-quiet) span against default 500 ms so >=0.5 s soliloquies pass while sub-0.5 s breaths/clicks drop.
+            if (NoWakePolicy.ActiveSampleCount(audio.Samples.AsSpan()) < MsToSamples(config.Dictation?.NoWakeWord?.MinHandoffMs ?? NoWakePolicy.DefaultMinHandoffMs))
             {
                 Log.Info($"dictation dropped: automatic audio shorter than minHandoffMs reason={audio.Reason} range={audio.Range.Start}..{audio.Range.End} sid={audio.SessionId}");
                 return;

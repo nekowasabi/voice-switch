@@ -918,7 +918,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     }
     var result: String?
     var launched = false
-    let trimmedForHandoff = Array(trimQuietHead(samples, rate: rate))
+    let trimmedForHandoff = Array(trimQuietTail(trimQuietHead(samples, rate: rate), rate: rate))
     do {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try writeWAV(trimmedForHandoff, to: wav)
@@ -2336,8 +2336,9 @@ final class Listener {
             return
         }
         if d.origin.isAutomatic {
-            if NoWakePolicy.belowMinHandoff(sampleCount: d.samples.count, rate: rate, options: cfg.noWakeWord) {
-                log("dictation dropped: automatic audio shorter than minHandoffMs (\(d.samples.count * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
+            let activeSamples = NoWakePolicy.activeSampleCount(d.samples)
+            if NoWakePolicy.belowMinHandoff(sampleCount: activeSamples, rate: rate, options: cfg.noWakeWord) {
+                log("dictation dropped: automatic audio shorter than minHandoffMs (\(activeSamples * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
                 return
             }
             Task {
