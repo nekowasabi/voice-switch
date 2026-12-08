@@ -54,7 +54,7 @@ Sync commit: `cf89a2f` の作業ツリー（未コミット）。`de4c434` の�
 | dictation branch | `if var d = dictation { ... }`: `silentFrames`, end on `noWakeWord.endSilenceMs` or `maxSeconds`, `dictation = nil; session.clearRecentSpeech()` |
 | `confirmed`, `c` | `Dictation.confirmed`, set by `wordCheck` (`agreedWordCount` >= `NoWakePolicy.minAgreedCharacters`); modeled as confirming on the first voice frame of the session |
 | maxSeconds end → `floorHigh` | `if reason == "maxSeconds", d.origin.isAutomatic, !d.confirmed { rebaseFloorAfterNoWake(&seg) }` just before `dictation = nil` |
-| idle path opening | `MacDictationSession.noteSpeech()` while speaking, `hasReachedMinimumSpeech`, `NoWakePolicy.onSpeech`, `automaticWakeAllowed()`, `dictation = Dictation(...)` then `continue` |
+| idle path opening | `MacDictationSession.noteSpeech()` while speaking, `readyForAutomaticStart` (Silero `heardVoice` when available, else `hasReachedMinimumSpeech`), `NoWakePolicy.onSpeech`, `automaticWakeAllowed()`, `dictation = Dictation(...)` then `continue` |
 | idle path `head` → `floorHigh` | `rebaseFloorAfterNoWake(&seg)` on an over-cap head (the three call sites after the opening block) |
 | `HudVisible` | `dict = "auto"`（未確認は灰色 `.waiting`、確認後は青 `.autoRecording`）。ウェイクの本文待ちとフレーズ待機の灰色マイクはこのモデルの対象外 |
 

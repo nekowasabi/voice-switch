@@ -91,15 +91,20 @@ public func finishReasonToken(_ reason: String) -> String {
 public struct AutomaticTranscriptPolicy: Equatable, Sendable {
     /// Whole transcripts an automatic recording is dropped for, after `token` trims it.
     var ignored: Set<String>
+    var filterFillers: Bool
 
-    public static let disabled = AutomaticTranscriptPolicy(ignored: [])
-    static let filterInterjections = AutomaticTranscriptPolicy(ignored: ["あっ", "ああ"])
+    public static let disabled = AutomaticTranscriptPolicy(ignored: [], filterFillers: false)
+    static let filterInterjections = AutomaticTranscriptPolicy(ignored: ["あっ", "ああ"], filterFillers: false)
 
-    init(ignored: Set<String>) { self.ignored = ignored }
+    init(ignored: Set<String>, filterFillers: Bool = false) {
+        self.ignored = ignored
+        self.filterFillers = filterFillers
+    }
 
     public init(_ options: NoWakeWordConfig?) {
         let listed = Set((options?.ignoredTranscripts ?? []).map(Self.token))
         ignored = options?.filterInterjections == true ? listed.union(Self.filterInterjections.ignored) : listed
+        filterFillers = options?.filterFillers == true
     }
 
     /// Outer whitespace and trailing 。.!！?？ only; anything inside the text means it said more than the word.
@@ -112,7 +117,9 @@ public struct AutomaticTranscriptPolicy: Equatable, Sendable {
     }
 
     func rejects(_ text: String, origin: WakeOrigin) -> Bool {
-        origin.isAutomatic && !ignored.isEmpty && ignored.contains(Self.token(text))
+        guard origin.isAutomatic else { return false }
+        if filterFillers && NoWakePolicy.isPureFiller(text) { return true }
+        return !ignored.isEmpty && ignored.contains(Self.token(text))
     }
 }
 
@@ -122,6 +129,8 @@ public struct DictationHistoryEntry {
     public let origin: WakeOrigin
     let createdAt: Date
     var delivery: JournalDelivery? = nil
+    /// The journal context add recorded, so reopenForTriage writes the same origin label, focus and end reason.
+    var note: JournalNote? = nil
 
     var eligibleForTriage: Bool { delivery == nil || delivery == .history }
 }
@@ -158,7 +167,10 @@ public final class DictationHistory {
         guard !entries.contains(where: { $0.id == id }) else { lock.unlock(); return false }
         let created = now()
         let noted = DictationJournal.take(id)
-        let entry = DictationHistoryEntry(id: id, text: text, origin: origin, createdAt: created, delivery: noted.delivery)
+        var context = noted
+        context.manual = manual || noted.manual
+        context.focus = focus ?? noted.focus
+        let entry = DictationHistoryEntry(id: id, text: text, origin: origin, createdAt: created, delivery: noted.delivery, note: context)
         let triage = entry.eligibleForTriage ? onTriageEntry : nil
         let priorEntries = triage == nil ? [] : entries
         if !cleared {
@@ -167,13 +179,30 @@ public final class DictationHistory {
         }
         lock.unlock()
         let sink = journal ?? (self === DictationHistory.shared ? DictationJournal.active : nil)
-        var context = noted
-        context.manual = manual || noted.manual
-        context.focus = focus ?? noted.focus
         let task = sink?.record(id: id, at: created, text: text, origin: origin, endReason: endReason ?? noted.endReason, recordingSeconds: recordingSeconds ?? noted.recordingSeconds, manual: context.manual, focus: context.focus, delivery: noted.delivery)
         onChange?()
         triage?(entry, context, task, priorEntries)
         return true
+    }
+
+    /// A wake action that failed before anything left the machine: append a second journal row for the id with delivery
+    /// history and hand it to triage once. Journal readers list a row by its own delivery (journal_triage.py journal_rows),
+    /// so the earlier action row stays unlisted and the id is listed once. A failure after a send must not call this.
+    public func reopenForTriage(_ id: UUID) {
+        lock.lock()
+        guard let index = entries.firstIndex(where: { $0.id == id }), entries[index].delivery == .action else { lock.unlock(); return }
+        entries[index].delivery = .history
+        let entry = entries[index]
+        let priorEntries = Array(entries[..<index])
+        let triage = onTriageEntry
+        lock.unlock()
+        var context = entry.note ?? JournalNote(endReason: nil, recordingSeconds: nil, manual: false)
+        context.delivery = .history
+        let sink = journal ?? (self === DictationHistory.shared ? DictationJournal.active : nil)
+        let task = sink?.record(id: id, at: entry.createdAt, text: entry.text, origin: entry.origin, endReason: context.endReason,
+                                recordingSeconds: context.recordingSeconds, manual: context.manual, focus: context.focus, delivery: .history)
+        onChange?()
+        triage?(entry, context, task, priorEntries)
     }
 
     /// What add would accept right now, without adding: deliverWakeDictation asks before a pane send it cannot take back.
@@ -236,6 +265,7 @@ public struct NoWakeWordConfig: Decodable {
     public var relaxedReadingDistance2: Bool?
     public var followupMs: Int?
     var filterInterjections: Bool?
+    var filterFillers: Bool?
     /// Transcripts that are never kept from an automatic recording when they are all it said, e.g. "うん".
     var ignoredTranscripts: [String]?
     /// Automatic recordings shorter than this are a cough or a click, not speech; they never reach Superwhisper (Windows MinHandoffMs).
@@ -248,6 +278,8 @@ public struct NoWakeWordConfig: Decodable {
 }
 
 public enum NoWakePolicy {
+    /// Default active-speech minimum (500 ms) for automatic recordings so sub-0.5 s breaths/clicks drop while >=0.5 s soliloquies stay.
+    public static let defaultMinHandoffMs = 500
     /// Fewest characters Apple Speech and Whisper must share before an automatic recording reaches Superwhisper.
     /// Noise and coughs make each recognizer invent its own words (Whisper "ご視聴ありがとうございました", Apple nothing),
     /// so they share none; spoken words come out the same from both. Measured 2026-10-14: coughs 0, speech 12 or more.
@@ -272,11 +304,7 @@ public enum NoWakePolicy {
     /// Whisper text with known filler phrases removed, so the rest still counts toward agreement.
     /// Observed on box whisper.cpp v1.7.5 (app uses b5454): ご視聴ありがとうございました, 音楽. The rest are known whisper fillers, not observed here.
     static func whisperTextForAgreement(_ text: String) -> String {
-        var t = text
-        for tag in ["(音楽)", "（音楽）", "[音楽]", "【音楽】", "(字幕)", "（字幕）", "[字幕]", "【字幕】", "♪",
-                    "(拍手)", "（拍手）", "[拍手]", "【拍手】", "(笑)", "（笑）", "[笑]", "(BGM)", "（BGM）", "[BGM]"] {
-            t = t.replacingOccurrences(of: tag, with: "")
-        }
+        let t = stripNonSpeechTags(text)
         let punctuation = Set("。、！!？?.")
         let bare = t.filter { !$0.isWhitespace && !punctuation.contains($0) }
         if ["ご視聴ありがとうございました", "ご視聴ありがとうございます", "音楽", "字幕"].contains(bare) { return "" }
@@ -288,13 +316,110 @@ public enum NoWakePolicy {
         return t
     }
 
-    /// Characters Apple Speech and Whisper share, after filler phrases are removed from the Whisper side.
+    private static func stripNonSpeechTags(_ text: String) -> String {
+        var t = text
+        for tag in ["(音楽)", "（音楽）", "[音楽]", "【音楽】", "(字幕)", "（字幕）", "[字幕]", "【字幕】", "♪",
+                    "(拍手)", "（拍手）", "[拍手]", "【拍手】", "(笑)", "（笑）", "[笑]", "(BGM)", "（BGM）", "[BGM]",
+                    "(咳)", "（咳）", "[咳]", "(息)", "（息）", "(ため息)", "（ため息）"] {
+            t = t.replacingOccurrences(of: tag, with: "")
+        }
+        return t
+    }
+
+    private static let exactPureFillers: Set<String> = [
+        "うん", "うんー", "ううん", "うーん", "うむ", "はい", "ええ", "ええー",
+        "えっと", "えーと", "えーっと", "あの", "あのー", "そのー", "まあ", "まぁ",
+        "はあ", "はあー", "はぁ", "はぁー", "ふう", "ふうー", "ふぅ", "ふぅー",
+        "へえ", "へえー", "へぇ", "へぇー", "ほお", "ほおー", "ほぉ", "ほぉー",
+        "ふーん", "ふん", "えへん", "ごほん", "こほん", "咳", "笑"
+    ]
+    private static let singleKanaFillerBases: Set<Character> = ["あ", "い", "う", "え", "お", "ん", "は", "ふ", "へ", "ほ"]
+
+    private static func isPureFillerClause(_ clause: String) -> Bool {
+        var collapsed = ""
+        for ch in clause {
+            if ch == "ー" && collapsed.last == "ー" { continue }
+            collapsed.append(ch)
+        }
+        if exactPureFillers.contains(collapsed) { return true }
+        if let first = collapsed.first, singleKanaFillerBases.contains(first) {
+            var chars = Array(collapsed)
+            if chars.last == "ー" { chars.removeLast() }
+            if chars.last == "っ" { chars.removeLast() }
+            if !chars.isEmpty && chars.allSatisfy({ $0 == first }) { return true }
+        }
+        for prefix in ["うん", "あっ", "ふっ"] {
+            var rest = collapsed[...]
+            while rest.hasPrefix(prefix) { rest = rest.dropFirst(prefix.count) }
+            if rest.isEmpty { return true }
+        }
+        // Laugh patterns: はは, あはは, あっはっは, はっはっ
+        var laugh = collapsed[...]
+        if laugh.hasPrefix("あっは") {
+            while laugh.hasPrefix("あっは") { laugh = laugh.dropFirst(3) }
+            if laugh.isEmpty || laugh == "っ" { return true }
+        }
+        laugh = collapsed[...]
+        if laugh.hasPrefix("あ") && laugh.dropFirst().hasPrefix("は") { laugh = laugh.dropFirst() }
+        if !laugh.isEmpty {
+            var r1 = laugh
+            while r1.hasPrefix("はっ") { r1 = r1.dropFirst(2) }
+            if r1.isEmpty { return true }
+            var r2 = laugh
+            while r2.hasPrefix("は") { r2 = r2.dropFirst(1) }
+            if r2.isEmpty { return true }
+        }
+        return false
+    }
+
+    /// True when the entire transcript (after stripping non-speech tags and punctuation) consists only of fillers, breaths, sighs, or coughs.
+    public static func isPureFiller(_ text: String) -> Bool {
+        let stripped = stripNonSpeechTags(text).precomposedStringWithCompatibilityMapping
+        var folded = String.UnicodeScalarView()
+        folded.reserveCapacity(stripped.unicodeScalars.count)
+        for u in stripped.unicodeScalars {
+            if (0x30A1...0x30F6).contains(u.value), let h = UnicodeScalar(u.value - 0x60) {
+                folded.append(h)
+            } else {
+                folded.append(u)
+            }
+        }
+        var clauses: [String] = []
+        var current = ""
+        for ch in String(folded) {
+            if ch.isLetter || ch.isNumber || ch == "ー" {
+                current.append(ch)
+            } else if !current.isEmpty {
+                clauses.append(current)
+                current = ""
+            }
+        }
+        if !current.isEmpty { clauses.append(current) }
+        guard !clauses.isEmpty else { return false }
+        return clauses.allSatisfy(isPureFillerClause)
+    }
+
+    /// Transcript normalized for the pre-handoff agreement gate: non-speech tags and pure-filler-only transcripts become empty.
+    public static func agreementText(_ text: String) -> String {
+        let cleaned = whisperTextForAgreement(text)
+        return isPureFiller(cleaned) ? "" : cleaned
+    }
+
+    /// Characters Apple Speech and Whisper share, after filler phrases and pure-filler transcripts are removed.
     public static func agreedWithWhisper(apple: String, whisper: String) -> Int {
-        agreedCharacters(apple, whisperTextForAgreement(whisper))
+        agreedCharacters(agreementText(apple), agreementText(whisper))
+    }
+
+    /// Active (non-quiet) span of samples between the first and last sample at or above the speech amplitude threshold.
+    public static func activeSampleCount(_ samples: [Float]) -> Int {
+        let speech: Float = 300 / 32768
+        guard let first = samples.firstIndex(where: { abs($0) >= speech }),
+              let last = samples.lastIndex(where: { abs($0) >= speech }) else { return 0 }
+        return last - first + 1
     }
 
     public static func belowMinHandoff(sampleCount: Int, rate: Double, options: NoWakeWordConfig?) -> Bool {
-        sampleCount < Int(rate) * (options?.minHandoffMs ?? 1000) / 1000
+        sampleCount < Int(rate) * (options?.minHandoffMs ?? defaultMinHandoffMs) / 1000
     }
 
     public static func onSpeech(_ options: NoWakeWordConfig?, idleSeconds: Double?, inFollowupWindow: Bool) -> WakeOrigin? {

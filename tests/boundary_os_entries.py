@@ -75,6 +75,7 @@ OS_SITES = {
     "process Sources/voice-switch/PaneRoute.swift:sendKeysToPane": "tmux send-keys into the routed pane",
     "process Sources/voice-switch/Platform.swift:Platform.runCommand": "/bin/sh -c for a configured action command",
     "process Sources/voice-switch/Platform.swift:Platform.urlProcess": "/usr/bin/open for a URL action",
+    "process Sources/voice-switch/WhisperGate.swift:WhisperGate.SpeechWorker.startModel": "speech.cpp worker for the word check",
     "process Sources/voice-switch/main.swift:<top level>": "/usr/sbin/screencapture of the HUD in the --hud-labels run",
     "process dotnet/VoiceSwitch.Windows/ChildProcessJob.cs:PowerShellScript": "powershell.exe start info for the recognizer scripts",
     "process dotnet/VoiceSwitch.Windows/ChildProcessJob.cs:ChildProcessJob": "Process.Start of a child tied to the kill-on-close job",
