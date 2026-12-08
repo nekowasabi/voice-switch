@@ -19,6 +19,8 @@ full=false; if [ "${CHECK_FULL:-}" = 1 ]; then full=true; fi
 model() {
   if [ "${full}" = true ]; then step "$@"; else printf '== %s: SKIP, run CHECK_FULL=1 sh tests/check.sh (pre-push does)\n' "$1"; fi
 }
+# Why: the scripts use 3.11 features (datetime.UTC); on macOS's 3.9 every Python step died with an unrelated traceback.
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo "FAIL python3 is $(python3 --version 2>&1); tests need 3.11+ (CI uses 3.12): put a newer python3 first on PATH" >&2; exit 1; }
 step "budget (model size)" sh tests/budget.sh
 step "diff rules" sh tests/diff_rules.sh
 step "verification coverage" sh tests/coverage_gate.sh
