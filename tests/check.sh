@@ -21,7 +21,7 @@ model() {
 }
 # Why: the scripts use 3.11 features (datetime.UTC); on macOS's 3.9 every Python step died with an unrelated traceback.
 if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
-  pyver=$(python3 --version 2>&1) || true
+  pyver=$(python3 --version 2>&1)
   echo "FAIL python3 is ${pyver}; tests need 3.11+ (CI uses 3.12): put a newer python3 first on PATH" >&2
   exit 1
 fi
