@@ -6,6 +6,7 @@ A 64x40 HUD at the top center of the focused display shows the dictation from th
 
 - `waiting` (microphone): the wake word was heard, speak now.
 - `recording` (red dot with a pulse ring): recording is confirmed, or superwhisper holds the mic after its own toggle key.
+- `autoRecording` (blue dot with a pulse ring): an automatic (no wake word) recording is confirmed (`Ink.blue`; `MacApp.swift` shows `origin.isAutomatic ? .autoRecording : .recording`). The blue is read from source, not from a screenshot.
 - `processing` (spinning arc): superwhisper works on the recording. A stop-word end shows it at once; a short recording dropped before handoff hides it after 1.5 s.
 - `done` (green check): superwhisper's run is judged (`delivery: done`, `superwhisper direct: done`); shown 1 s, then the HUD closes.
 - `failed` (red cross): no result within 30 s or no words; shown 3 s, then hidden.
@@ -26,7 +27,7 @@ Shapes are drawn twice, once per platform, so a shape must be changed in both fi
 ## How to get to it (user POV)
 
 - Wake word, speech, stop word: mic, red dot, spinner, green check, then closed once superwhisper pasted.
-- An automatic recording that ends on silence: red dot, spinner, check-over-rule.
+- An automatic recording that ends on silence: blue dot, spinner, check-over-rule.
 - superwhisper's own toggle key: red dot while it records, spinner, green check, then closed.
 
 ## Driving it with verify.sh
@@ -35,7 +36,7 @@ Preconditions:
 
 - `$V build` on the tree you are proving. `$V doctor` built-from matches HEAD and dirty count.
 
-- **Glyphs and sequences.** `VS_RUN_ID=<id> $V hud`. Proof is the nine `phase=... glyph=... centered=yes` lines, six `sequence=<name> ok` lines, four `direct=<name> ok` lines, `PASS: every HUD glyph is distinct, centered, and fits the HUD; every sequence holds`, and the two `ok` source lines.
+- **Glyphs and sequences.** `VS_RUN_ID=<id> $V hud`. Proof is the ten `phase=... glyph=... centered=yes` lines, six `sequence=<name> ok` lines, four `direct=<name> ok` lines, `PASS: every HUD glyph is distinct, centered, and fits the HUD; every sequence holds`, and the two `ok` source lines.
 - **Listener drives delivery.** Copy `config.stop-auto.json` to your scratchpad with `"superwhisperMode": "vs-verify-missing"`, then `$V say busy-speech "[[slnc 1500]] 今日の会議は三時からです [[slnc 3000]]"` and `SIMULATE_REALTIME=1 VS_RUN_ID=<id> $V run busy-speech <config>`. `stdout.txt` must show `phase: recording`, `phase: idle`, `delivery: processing`, `dictation recognition: complete`, `delivery: done`, in that order. Proven 2026-10-17 (run `hud-delivery2`). No superwhisper is touched.
 - Evidence: `evidence/<id>/hud/glyphs.txt`, `mac-glyphs.txt`, `windows-glyphs.txt`, `parity.diff`.
 
