@@ -2,338 +2,299 @@
 import Foundation
 
 public let rate = 16000.0
-public let frameLen = 480  // 30 ms
+public let frameLen = 480 // 30 ms
 
 public func frames(ms: Int) -> Int { max(1, ms * Int(rate) / 1000 / frameLen) }
 
 /// Same state machine as the Python prototype, with an adaptive-floor energy VAD in place of webrtcvad.
 public struct Segmenter {
-  public var cfg: Config
-  private var floor: Float = 0.001  // typical quiet-room mic level; adapts within a second
-  private var ring: [[Float]] = []
-  private var utt: [[Float]] = []
-  private var silent = 0
-  /// Frames since the energy VAD last heard the open utterance; `silent` also waits for the HAL voice detector.
-  public private(set) var energySilent = 0
-  private var skipping = false
-  private var tailFrames: [[Float]] = []
-  public private(set) var lastRms: Float = 0
-  private var levelSum: Double = 0
-  private var levelCount = 0
-  public private(set) var lastWasEnergy = false
-  public private(set) var lastWasSpeech = false
-  /// Off while dictating: quiet syllables classed as non-speech would otherwise pull the floor up toward
-  /// the voice itself, so after ~2-3 s of talking the threshold passes the speech and it reads as silence.
-  public var adaptFloor = true
+    public var cfg: Config
+    private var floor: Float = 0.001 // typical quiet-room mic level; adapts within a second
+    private var ring: [[Float]] = []
+    private var utt: [[Float]] = []
+    private var silent = 0
+    /// Frames since the energy VAD last heard the open utterance; `silent` also waits for the HAL voice detector.
+    public private(set) var energySilent = 0
+    private var skipping = false
+    private var tailFrames: [[Float]] = []
+    public private(set) var lastRms: Float = 0
+    private var levelSum: Double = 0
+    private var levelCount = 0
+    public private(set) var lastWasEnergy = false
+    public private(set) var lastWasSpeech = false
+    /// Off while dictating: quiet syllables classed as non-speech would otherwise pull the floor up toward
+    /// the voice itself, so after ~2-3 s of talking the threshold passes the speech and it reads as silence.
+    public var adaptFloor = true
 
-  public enum Event {
-    case utterance([Float])
-    /// The start of an utterance too long to be a wake word; may be a one-breath dictation.
-    case head([Float])
-    /// The last maxSeconds of an over-cap utterance, when it ends. A stop word said without a pause lands here.
-    case tail([Float])
-  }
-
-  public init(cfg: Config) { self.cfg = cfg }
-
-  public var noiseFloor: Float { floor }
-  public var threshold: Float { max(floor * (cfg.vadRatio ?? 3), cfg.vadMinRMS ?? 0.005) }
-  public var isSkipping: Bool { skipping }
-
-  // The floor only adapts while quiet, so steady sound above the threshold reads as speech forever. Once the
-  // recognizer heard no wake word in the over-cap head, that sound is the room, and its mean level becomes the floor.
-  // Mirrors VoiceSwitch.Windows.Core.Segmenter.RebaseFloor.
-  public mutating func rebaseFloor() {
-    if skipping && levelCount > 0 {
-      floor = max(floor, Float(levelSum / Double(levelCount)))
+    public enum Event {
+        case utterance([Float])
+        /// The start of an utterance too long to be a wake word; may be a one-breath dictation.
+        case head([Float])
+        /// The last maxSeconds of an over-cap utterance, when it ends. A stop word said without a pause lands here.
+        case tail([Float])
     }
-  }
 
-  private mutating func isSpeech(_ f: [Float], voice: Bool) -> Bool {
-    let rms = (f.reduce(0) { $0 + $1 * $1 } / Float(f.count)).squareRoot()
-    lastRms = rms
-    lastWasEnergy = rms > threshold
-    let speech = lastWasEnergy || voice
-    // Track the noise floor only while quiet, so speech does not raise it.
-    if !speech && adaptFloor { floor = floor * 0.95 + rms * 0.05 }
-    return speech
-  }
+    public init(cfg: Config) { self.cfg = cfg }
 
-  /// Early wake probe (experimental, cfg.earlyWakeMs). While an utterance is open and under the cap, returns the
-  /// buffered audio when a short internal gap (2 silent frames, 60 ms) just closed or `earlyWakeMs` of audio
-  /// accumulated since the last probe, so the caller can run STT before the hangover. nil when off or not due.
-  private var lastProbe = 0
-  /// Silence that closes a wake word which is also the start of a longer one ("音声" / "音声入力"). 150 ms is longer
-  /// than the ~90 ms gaps inside 音声入力, so "音声" followed by this much silence is the whole word.
-  // ponytail: fixed 150 ms from synthetic speech; make it a config knob if real voices pause longer inside the word.
-  static let prefixGapFrames = 5
+    public var noiseFloor: Float { floor }
+    public var threshold: Float { max(floor * (cfg.vadRatio ?? 3), cfg.vadMinRMS ?? 0.005) }
+    public var isSkipping: Bool { skipping }
 
-  /// Silero's silence at the tail of the open utterance: ms since it last scored voice, nil until it has.
-  /// The HAL detector holds "voice" 300-700 ms past the word and the energy threshold can sit above the voice,
-  /// so this is the only signal near the true word end (Silero fell within 32-64 ms on real recordings).
-  public private(set) var voiceSilentMs: Int?
-  private var voiceEdge = false
-  /// One Silero window score (32 ms), with Silero's own hysteresis: voice at 0.5, silence below 0.35.
-  public mutating func noteVoice(_ p: Float) {
-    guard !utt.isEmpty else { return }
-    if p >= 0.5 {
-      voiceSilentMs = 0
-      return
+    // The floor only adapts while quiet, so steady sound above the threshold reads as speech forever. Once the
+    // recognizer heard no wake word in the over-cap head, that sound is the room, and its mean level becomes the floor.
+    // Mirrors VoiceSwitch.Windows.Core.Segmenter.RebaseFloor.
+    public mutating func rebaseFloor() {
+        if skipping && levelCount > 0 {
+            floor = max(floor, Float(levelSum / Double(levelCount)))
+        }
     }
-    guard p < 0.35, let ms = voiceSilentMs else { return }
-    voiceSilentMs = ms + 32
-    let prefixMs = Segmenter.prefixGapFrames * 30
-    voiceEdge = voiceEdge || ms == 0 || (ms < prefixMs && ms + 32 >= prefixMs)
-  }
 
-  /// Tail silence for the probe verdict: the later of the HAL/energy silence and Silero's.
-  public var probeSilentFrames: Int { max(silent, (voiceSilentMs ?? 0) / 30) }
-
-  public mutating func probe() -> [Float]? {
-    defer { voiceEdge = false }
-    // An action wake word gets the silence-gap probes without earlyWakeMs; speech-interval probes stay opt-in.
-    guard cfg.earlyWakeMs != nil || !(cfg.macOS?.actions ?? []).isEmpty, !utt.isEmpty, !skipping
-    else { return nil }
-    let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
-    guard utt.count >= minFrames else { return nil }
-    let gap = silent == 2 || silent == Segmenter.prefixGapFrames || voiceEdge
-    guard gap || cfg.earlyWakeMs.map({ utt.count - lastProbe >= frames(ms: $0) }) == true else {
-      return nil
+    private mutating func isSpeech(_ f: [Float], voice: Bool) -> Bool {
+        let rms = (f.reduce(0) { $0 + $1 * $1 } / Float(f.count)).squareRoot()
+        lastRms = rms
+        lastWasEnergy = rms > threshold
+        let speech = lastWasEnergy || voice
+        // Track the noise floor only while quiet, so speech does not raise it.
+        if !speech && adaptFloor { floor = floor * 0.95 + rms * 0.05 }
+        return speech
     }
-    lastProbe = utt.count
-    return Array(utt.joined())
-  }
 
-  /// Frames of silence at the tail of the open utterance (0 while speech continues).
-  public var tailSilentFrames: Int { silent }
+    /// Early wake probe (experimental, cfg.earlyWakeMs). While an utterance is open and under the cap, returns the
+    /// buffered audio when a short internal gap (2 silent frames, 60 ms) just closed or `earlyWakeMs` of audio
+    /// accumulated since the last probe, so the caller can run STT before the hangover. nil when off or not due.
+    private var lastProbe = 0
+    /// Silence that closes a wake word which is also the start of a longer one ("音声" / "音声入力"). 150 ms is longer
+    /// than the ~90 ms gaps inside 音声入力, so "音声" followed by this much silence is the whole word.
+    // ponytail: fixed 150 ms from synthetic speech; make it a config knob if real voices pause longer inside the word.
+    static let prefixGapFrames = 5
 
-  /// Drop the open utterance after an early wake fired, so the hangover does not report it a second time.
-  public mutating func reset() {
-    utt = []
-    ring = []
-    skipping = false
-    silent = 0
-    energySilent = 0
-    lastProbe = 0
-    levelSum = 0
-    levelCount = 0
-    voiceSilentMs = nil
-    voiceEdge = false
-  }
-
-  public mutating func push(_ f: [Float], voice: Bool = false) -> Event? {
-    let preroll = frames(ms: cfg.prerollMs ?? 300)
-    let hangover = frames(ms: cfg.hangoverMs ?? 300)
-    let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
-    let maxFrames = Int((cfg.maxSeconds ?? 2.5) * rate) / frameLen
-    let speech = isSpeech(f, voice: voice)
-    lastWasSpeech = speech
-    if utt.isEmpty {
-      ring.append(f)
-      if ring.count > preroll { ring.removeFirst() }
-      if speech {
-        utt = ring
-        silent = 0
-        energySilent = lastWasEnergy ? 0 : 1
-        levelSum = Double(lastRms)
-        levelCount = 1
-      }
-      return nil
+    /// Silero's silence at the tail of the open utterance: ms since it last scored voice, nil until it has.
+    /// The HAL detector holds "voice" 300-700 ms past the word and the energy threshold can sit above the voice,
+    /// so this is the only signal near the true word end (Silero fell within 32-64 ms on real recordings).
+    public private(set) var voiceSilentMs: Int?
+    private var voiceEdge = false
+    /// One Silero window score (32 ms), with Silero's own hysteresis: voice at 0.5, silence below 0.35.
+    public mutating func noteVoice(_ p: Float) {
+        guard !utt.isEmpty else { return }
+        if p >= 0.5 { voiceSilentMs = 0; return }
+        guard p < 0.35, let ms = voiceSilentMs else { return }
+        voiceSilentMs = ms + 32
+        let prefixMs = Segmenter.prefixGapFrames * 30
+        voiceEdge = voiceEdge || ms == 0 || (ms < prefixMs && ms + 32 >= prefixMs)
     }
-    silent = speech ? 0 : silent + 1
-    energySilent = lastWasEnergy ? 0 : energySilent + 1
-    levelSum += Double(lastRms)
-    levelCount += 1
-    // Too long to be a wake word (dictation or steady noise): stop buffering and
-    // wait for silence so a tail fragment of the dictation is never judged alone.
-    var head: Event?
-    if utt.count <= maxFrames + hangover {
-      utt.append(f)
-    } else if !skipping {
-      skipping = true
-      // Everything buffered so far, not just maxSeconds, so a dictation continuing from here has no gap.
-      head = .head(Array((utt + [f]).joined()))
-      // Seeded from the head so a stop word straddling the cap is whole in the tail.
-      tailFrames = Array((utt + [f]).suffix(maxFrames + hangover))
-    } else {
-      tailFrames.append(f)
-      if tailFrames.count > maxFrames + hangover { tailFrames.removeFirst() }
+
+    /// Tail silence for the probe verdict: the later of the HAL/energy silence and Silero's.
+    public var probeSilentFrames: Int { max(silent, (voiceSilentMs ?? 0) / 30) }
+
+    public mutating func probe() -> [Float]? {
+        defer { voiceEdge = false }
+        // An action wake word gets the silence-gap probes without earlyWakeMs; speech-interval probes stay opt-in.
+        guard cfg.earlyWakeMs != nil || !(cfg.macOS?.actions ?? []).isEmpty, !utt.isEmpty, !skipping else { return nil }
+        let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
+        guard utt.count >= minFrames else { return nil }
+        let gap = silent == 2 || silent == Segmenter.prefixGapFrames || voiceEdge
+        guard gap || cfg.earlyWakeMs.map({ utt.count - lastProbe >= frames(ms: $0) }) == true else { return nil }
+        lastProbe = utt.count
+        return Array(utt.joined())
     }
-    guard silent >= hangover else { return head }
-    let done =
-      !skipping && utt.count - hangover >= minFrames
-      ? Event.utterance(Array(utt.joined()))
-      : skipping && !tailFrames.isEmpty ? Event.tail(Array(tailFrames.joined())) : nil
-    utt = []
-    ring = []
-    tailFrames = []
-    skipping = false
-    lastProbe = 0
-    levelSum = 0
-    levelCount = 0
-    voiceSilentMs = nil
-    voiceEdge = false
-    return done ?? head
-  }
+
+    /// Frames of silence at the tail of the open utterance (0 while speech continues).
+    public var tailSilentFrames: Int { silent }
+
+    /// Drop the open utterance after an early wake fired, so the hangover does not report it a second time.
+    public mutating func reset() {
+        utt = []; ring = []; skipping = false; silent = 0; energySilent = 0; lastProbe = 0
+        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false
+    }
+
+    public mutating func push(_ f: [Float], voice: Bool = false) -> Event? {
+        let preroll = frames(ms: cfg.prerollMs ?? 300)
+        let hangover = frames(ms: cfg.hangoverMs ?? 300)
+        let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
+        let maxFrames = Int((cfg.maxSeconds ?? 2.5) * rate) / frameLen
+        let speech = isSpeech(f, voice: voice)
+        lastWasSpeech = speech
+        if utt.isEmpty {
+            ring.append(f)
+            if ring.count > preroll { ring.removeFirst() }
+            if speech {
+                utt = ring
+                silent = 0
+                energySilent = lastWasEnergy ? 0 : 1
+                levelSum = Double(lastRms)
+                levelCount = 1
+            }
+            return nil
+        }
+        silent = speech ? 0 : silent + 1
+        energySilent = lastWasEnergy ? 0 : energySilent + 1
+        levelSum += Double(lastRms)
+        levelCount += 1
+        // Too long to be a wake word (dictation or steady noise): stop buffering and
+        // wait for silence so a tail fragment of the dictation is never judged alone.
+        var head: Event?
+        if utt.count <= maxFrames + hangover {
+            utt.append(f)
+        } else if !skipping {
+            skipping = true
+            // Everything buffered so far, not just maxSeconds, so a dictation continuing from here has no gap.
+            head = .head(Array((utt + [f]).joined()))
+            // Seeded from the head so a stop word straddling the cap is whole in the tail.
+            tailFrames = Array((utt + [f]).suffix(maxFrames + hangover))
+        } else {
+            tailFrames.append(f)
+            if tailFrames.count > maxFrames + hangover { tailFrames.removeFirst() }
+        }
+        guard silent >= hangover else { return head }
+        let done = !skipping && utt.count - hangover >= minFrames ? Event.utterance(Array(utt.joined()))
+            : skipping && !tailFrames.isEmpty ? Event.tail(Array(tailFrames.joined())) : nil
+        utt = []; ring = []; tailFrames = []; skipping = false; lastProbe = 0
+        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false
+        return done ?? head
+    }
 }
 
 /// The words one owner answers to: the default wake words (action nil) or one macOS.actions entry.
 public struct WakeSet {
-  var action: WakeAction?
-  var words: [String]
-  /// macOS.stickyWakeWords: a default dictation that remembers its target.
-  var sticky = false
+    var action: WakeAction?
+    var words: [String]
+    /// macOS.stickyWakeWords: a default dictation that remembers its target.
+    var sticky = false
 }
 
 /// The default set first, then each action in config order.
 public func wakeSets(_ cfg: Config) -> [WakeSet] {
-  let sticky = cfg.macOS?.stickyWakeWords ?? []
-  return [WakeSet(action: nil, words: cfg.wakeWords)]
-    + (sticky.isEmpty ? [] : [WakeSet(action: nil, words: sticky, sticky: true)])
-    + (cfg.macOS?.actions ?? []).map { WakeSet(action: $0, words: $0.wakeWords) }
+    let sticky = cfg.macOS?.stickyWakeWords ?? []
+    return [WakeSet(action: nil, words: cfg.wakeWords)]
+        + (sticky.isEmpty ? [] : [WakeSet(action: nil, words: sticky, sticky: true)])
+        + (cfg.macOS?.actions ?? []).map { WakeSet(action: $0, words: $0.wakeWords) }
 }
 
 /// The set an utterance wakes; start nil is a bare wake word that waits for the body.
 public struct WakeVerdict {
-  public var action: WakeAction?
-  public var start: (cutAt: Double, rest: String)?
-  public var sticky = false
+    public var action: WakeAction?
+    public var start: (cutAt: Double, rest: String)?
+    public var sticky = false
 }
 
 /// The one wake judgment for probes (closed false, tail silence so far) and whole utterances (closed true).
 /// An over-cap head is a probe with no tail silence. Mirrors DictationBoundaries.Verdict in VoiceSwitch.Windows.Core.
-public func wakeVerdict(_ tr: Transcript, sets: [WakeSet], tailSilentFrames: Int, closed: Bool)
-  -> WakeVerdict?
-{
-  let all = sets.flatMap(\.words)
-  let text = tr.text
-  let bare = sets.first { $0.words.map(normalize).contains(text) }.map {
-    WakeVerdict(action: $0.action, sticky: $0.sticky)
-  }
-  // "音声入" or "音声" beside "音声入力" may be mid-word: only a bare wake word, after the prefix gap.
-  if all.map(normalize).contains(where: { $0.count > text.count && $0.hasPrefix(text) }) {
-    return closed || tailSilentFrames >= Segmenter.prefixGapFrames ? bare : nil
-  }
-  // Checked before any leading match, so "音声メモ" is the 音声メモ action and never 音声 with body メモ.
-  if let bare { return closed || tailSilentFrames > 0 ? bare : nil }
-  for set in sets {
-    if let start = dictationStart(tr, wakeWords: set.words, longerWords: all) {
-      return WakeVerdict(action: set.action, start: start, sticky: set.sticky)
+public func wakeVerdict(_ tr: Transcript, sets: [WakeSet], tailSilentFrames: Int, closed: Bool) -> WakeVerdict? {
+    let all = sets.flatMap(\.words)
+    let text = tr.text
+    let bare = sets.first { $0.words.map(normalize).contains(text) }.map { WakeVerdict(action: $0.action, sticky: $0.sticky) }
+    // "音声入" or "音声" beside "音声入力" may be mid-word: only a bare wake word, after the prefix gap.
+    if all.map(normalize).contains(where: { $0.count > text.count && $0.hasPrefix(text) }) {
+        return closed || tailSilentFrames >= Segmenter.prefixGapFrames ? bare : nil
     }
-  }
-  return nil
+    // Checked before any leading match, so "音声メモ" is the 音声メモ action and never 音声 with body メモ.
+    if let bare { return closed || tailSilentFrames > 0 ? bare : nil }
+    for set in sets {
+        if let start = dictationStart(tr, wakeWords: set.words, longerWords: all) { return WakeVerdict(action: set.action, start: start, sticky: set.sticky) }
+    }
+    return nil
 }
 
 /// Superwhisper drops the first sentence of quiet speech when the file opens with the session's 300 ms preroll of
 /// room noise (voice-switch.log 2026-10-12; reproduced 4/5 with the real app, 0/20 once the head was cut), so the file
 /// it reads starts at most 120 ms before the first sample that is clearly speech. The session range is untouched.
 public func trimQuietHead(_ samples: [Float], rate: Double) -> ArraySlice<Float> {
-  let speech: Float = 300 / 32768
-  let keep = Int(rate * 120 / 1000)
-  var first = 0
-  while first < samples.count && abs(samples[first]) < speech { first += 1 }
-  // ponytail: a fixed amplitude gate; a click in the preroll keeps the whole head. Use frame RMS if that shows up in the log.
-  if first == samples.count { return samples.dropFirst(0) }
-  return samples.dropFirst(max(0, first - keep))
+    let speech: Float = 300 / 32768
+    let keep = Int(rate * 120 / 1000)
+    var first = 0
+    while first < samples.count && abs(samples[first]) < speech { first += 1 }
+    // ponytail: a fixed amplitude gate; a click in the preroll keeps the whole head. Use frame RMS if that shows up in the log.
+    if first == samples.count { return samples.dropFirst(0) }
+    return samples.dropFirst(max(0, first - keep))
 }
 
 /// Drops trailing silence and faint room breath beyond 150 ms after the last speech-level sample.
 public func trimQuietTail(_ samples: ArraySlice<Float>, rate: Double) -> ArraySlice<Float> {
-  let speech: Float = 300 / 32768
-  let keep = Int(rate * 150 / 1000)
-  guard let last = samples.lastIndex(where: { abs($0) >= speech }) else { return samples }
-  let end = min(samples.endIndex, last + 1 + keep)
-  return samples[samples.startIndex..<end]
+    let speech: Float = 300 / 32768
+    let keep = Int(rate * 150 / 1000)
+    guard let last = samples.lastIndex(where: { abs($0) >= speech }) else { return samples }
+    let end = min(samples.endIndex, last + 1 + keep)
+    return samples[samples.startIndex..<end]
 }
 
 /// Synthetic tones through the Segmenter — no Speech/AVFoundation required.
 public func vadSelftest() {
-  // RESEARCH hyp 2: deadline helper matches Windows TranscribeDeadline (no Apple Speech needed).
-  guard transcribeDeadlineSeconds(audioSeconds: 0) == 20,
-    transcribeDeadlineSeconds(audioSeconds: 5) == 25,
-    transcribeDeadlineSeconds(audioSeconds: -15) == 10,
-    abs(transcribeDeadlineSeconds(audioSeconds: 0.5) - 20.5) < 0.001,
-    transcribeDeadlineSeconds(audioSeconds: Double(16000) / rate) == 21
-  else {
-    print("vad-selftest: FAILED (transcribe deadline formula)")
-    exit(1)
-  }
-  var stickyCfg = Config(wakeWords: ["音声入力"], command: "true")
-  stickyCfg.macOS = MacOSActions(stickyWakeWords: ["固定入力"])
-  let said = { (s: String) in Transcript(runs: s.map { (text: String($0), start: nil, end: nil) }) }
-  guard
-    wakeVerdict(said("固定入力"), sets: wakeSets(stickyCfg), tailSilentFrames: 1, closed: true)?.sticky
-      == true,
-    wakeVerdict(said("音声入力"), sets: wakeSets(stickyCfg), tailSilentFrames: 1, closed: true)?.sticky
-      == false
-  else {
-    print("vad-selftest: FAILED (sticky wake word)")
-    exit(1)
-  }
-  let cfg = Config(
-    wakeWords: ["test"], command: "true",
-    maxSeconds: 2.5, hangoverMs: 300, prerollMs: 300, minSpeechMs: 300,
-    vadRatio: 3.0, vadMinRMS: 0.005)
-  var seg = Segmenter(cfg: cfg)
-  var sawUtterance = false
-  // 200 ms silence, 500 ms loud tone, 500 ms silence → one utterance.
-  let quiet = [Float](repeating: 0.0001, count: frameLen)
-  let loud = (0..<frameLen).map { i in Float(0.2 * sin(Float(i) * 0.5)) }
-  for _ in 0..<7 { _ = seg.push(quiet) }
-  for _ in 0..<17 { _ = seg.push(loud) }
-  for _ in 0..<20 {
-    if case .utterance(let u)? = seg.push(quiet) {
-      sawUtterance = u.count > frameLen
-      break
+    // RESEARCH hyp 2: deadline helper matches Windows TranscribeDeadline (no Apple Speech needed).
+    guard transcribeDeadlineSeconds(audioSeconds: 0) == 20,
+          transcribeDeadlineSeconds(audioSeconds: 5) == 25,
+          transcribeDeadlineSeconds(audioSeconds: -15) == 10,
+          abs(transcribeDeadlineSeconds(audioSeconds: 0.5) - 20.5) < 0.001,
+          transcribeDeadlineSeconds(audioSeconds: Double(16000) / rate) == 21 else {
+        print("vad-selftest: FAILED (transcribe deadline formula)")
+        exit(1)
     }
-  }
-  guard sawUtterance else {
-    print("vad-selftest: FAILED (no utterance)")
-    exit(1)
-  }
+    var stickyCfg = Config(wakeWords: ["音声入力"], command: "true")
+    stickyCfg.macOS = MacOSActions(stickyWakeWords: ["固定入力"])
+    let said = { (s: String) in Transcript(runs: s.map { (text: String($0), start: nil, end: nil) }) }
+    guard wakeVerdict(said("固定入力"), sets: wakeSets(stickyCfg), tailSilentFrames: 1, closed: true)?.sticky == true,
+          wakeVerdict(said("音声入力"), sets: wakeSets(stickyCfg), tailSilentFrames: 1, closed: true)?.sticky == false else {
+        print("vad-selftest: FAILED (sticky wake word)")
+        exit(1)
+    }
+    let cfg = Config(wakeWords: ["test"], command: "true",
+                     maxSeconds: 2.5, hangoverMs: 300, prerollMs: 300, minSpeechMs: 300,
+                     vadRatio: 3.0, vadMinRMS: 0.005)
+    var seg = Segmenter(cfg: cfg)
+    var sawUtterance = false
+    // 200 ms silence, 500 ms loud tone, 500 ms silence → one utterance.
+    let quiet = [Float](repeating: 0.0001, count: frameLen)
+    let loud = (0..<frameLen).map { i in Float(0.2 * sin(Float(i) * 0.5)) }
+    for _ in 0..<7 { _ = seg.push(quiet) }
+    for _ in 0..<17 { _ = seg.push(loud) }
+    for _ in 0..<20 {
+        if case .utterance(let u)? = seg.push(quiet) {
+            sawUtterance = u.count > frameLen
+            break
+        }
+    }
+    guard sawUtterance else {
+        print("vad-selftest: FAILED (no utterance)")
+        exit(1)
+    }
 
-  // Windows DictationSegmenterRebasesFloorAfterSteadyNoiseFromFirstFrame: steady above-threshold
-  // noise traps skipping until RebaseFloor lifts the floor to the mean level.
-  seg = Segmenter(cfg: cfg)
-  let noise = [Float](repeating: 0.01, count: frameLen)
-  let voice = [Float](repeating: 0.1, count: frameLen)
-  var head: Segmenter.Event?
-  var headAt = -1
-  for i in 0..<120 where head == nil {
-    head = seg.push(noise)
-    headAt = i
-  }
-  var stillLocked = true
-  for _ in 0..<30 {
-    stillLocked = stillLocked && seg.push(noise) == nil && seg.lastWasSpeech
-  }
-  guard case .head? = head, (90...100).contains(headAt), stillLocked else {
-    print(
-      "vad-selftest: FAILED (steady noise did not trap skipping; headAt=\(headAt) locked=\(stillLocked))"
-    )
-    exit(1)
-  }
-  let floorBefore = seg.noiseFloor
-  seg.rebaseFloor()
-  guard seg.noiseFloor >= floorBefore, seg.noiseFloor >= 0.01 * 0.9 else {
-    print("vad-selftest: FAILED (rebase did not raise floor; \(floorBefore)->\(seg.noiseFloor))")
-    exit(1)
-  }
-  var quietAfter = 0
-  for _ in 0..<12 {
-    _ = seg.push(noise)
-    if !seg.lastWasSpeech { quietAfter += 1 }
-  }
-  for _ in 0..<12 { _ = seg.push(voice) }
-  var wake: Segmenter.Event?
-  for _ in 0..<11 where wake == nil {
-    wake = seg.push(noise)
-  }
-  guard quietAfter == 12, case .utterance(let u)? = wake, u.count >= frameLen * 12 else {
-    print(
-      "vad-selftest: FAILED (after rebase: quietAfter=\(quietAfter) wake=\(String(describing: wake)))"
-    )
-    exit(1)
-  }
-  print("vad-selftest: ok")
+    // Windows DictationSegmenterRebasesFloorAfterSteadyNoiseFromFirstFrame: steady above-threshold
+    // noise traps skipping until RebaseFloor lifts the floor to the mean level.
+    seg = Segmenter(cfg: cfg)
+    let noise = [Float](repeating: 0.01, count: frameLen)
+    let voice = [Float](repeating: 0.1, count: frameLen)
+    var head: Segmenter.Event?
+    var headAt = -1
+    for i in 0..<120 where head == nil {
+        head = seg.push(noise)
+        headAt = i
+    }
+    var stillLocked = true
+    for _ in 0..<30 {
+        stillLocked = stillLocked && seg.push(noise) == nil && seg.lastWasSpeech
+    }
+    guard case .head? = head, (90...100).contains(headAt), stillLocked else {
+        print("vad-selftest: FAILED (steady noise did not trap skipping; headAt=\(headAt) locked=\(stillLocked))")
+        exit(1)
+    }
+    let floorBefore = seg.noiseFloor
+    seg.rebaseFloor()
+    guard seg.noiseFloor >= floorBefore, seg.noiseFloor >= 0.01 * 0.9 else {
+        print("vad-selftest: FAILED (rebase did not raise floor; \(floorBefore)->\(seg.noiseFloor))")
+        exit(1)
+    }
+    var quietAfter = 0
+    for _ in 0..<12 {
+        _ = seg.push(noise)
+        if !seg.lastWasSpeech { quietAfter += 1 }
+    }
+    for _ in 0..<12 { _ = seg.push(voice) }
+    var wake: Segmenter.Event?
+    for _ in 0..<11 where wake == nil {
+        wake = seg.push(noise)
+    }
+    guard quietAfter == 12, case .utterance(let u)? = wake, u.count >= frameLen * 12 else {
+        print("vad-selftest: FAILED (after rebase: quietAfter=\(quietAfter) wake=\(String(describing: wake)))")
+        exit(1)
+    }
+    print("vad-selftest: ok")
 }

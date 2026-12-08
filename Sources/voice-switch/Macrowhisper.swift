@@ -5,66 +5,59 @@ import Foundation
 /// Thin wrapper around the public macrowhisper CLI
 /// (https://github.com/ognistik/macrowhisper — same commands as the Alfred workflow).
 public enum Macrowhisper {
-  @discardableResult
-  static func run(bin: String, arguments: [String]) -> Int32 {
-    let p = Process()
-    // env resolves a bare name on PATH (exit 127 when missing) and runs an absolute path as-is.
-    p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    p.arguments = [bin] + arguments
-    p.standardOutput = Pipe()
-    p.standardError = Pipe()
-    do {
-      try p.run()
-      p.waitUntilExit()
-      if p.terminationStatus != 0 {
-        log(
-          "macrowhisper exited \(p.terminationStatus): \(bin) \(arguments.joined(separator: " "))")
-      }
-      return p.terminationStatus
-    } catch {
-      log("macrowhisper failed to start (\(bin)): \(error)")
-      return -1
+    @discardableResult
+    static func run(bin: String, arguments: [String]) -> Int32 {
+        let p = Process()
+        // env resolves a bare name on PATH (exit 127 when missing) and runs an absolute path as-is.
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        p.arguments = [bin] + arguments
+        p.standardOutput = Pipe()
+        p.standardError = Pipe()
+        do {
+            try p.run()
+            p.waitUntilExit()
+            if p.terminationStatus != 0 {
+                log("macrowhisper exited \(p.terminationStatus): \(bin) \(arguments.joined(separator: " "))")
+            }
+            return p.terminationStatus
+        } catch {
+            log("macrowhisper failed to start (\(bin)): \(error)")
+            return -1
+        }
     }
-  }
 
-  /// Prepare macrowhisper for the Superwhisper session that is about to start.
-  /// Priority matches documented mutual exclusion: scheduleAction > autoReturn > activeAction.
-  public static func prepare(_ cfg: MacrowhisperConfig?) {
-    guard let cfg else { return }
-    let bin = cfg.bin ?? "macrowhisper"
-    if let name = cfg.scheduleAction?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty
-    {
-      if cfg.autoReturn == true {
-        log(
-          "macrowhisper: scheduleAction set; ignoring autoReturn (CLI treats them as mutually exclusive)"
-        )
-      }
-      _ = run(bin: bin, arguments: ["--schedule-action", name])
-      log("macrowhisper: scheduled action \(name)")
-    } else if cfg.autoReturn == true {
-      _ = run(bin: bin, arguments: ["--auto-return", "true"])
-      log("macrowhisper: auto-return armed")
-    } else if let name = cfg.activeAction?.trimmingCharacters(in: .whitespacesAndNewlines),
-      !name.isEmpty
-    {
-      _ = run(bin: bin, arguments: ["--action", name])
-      log("macrowhisper: active action \(name)")
+    /// Prepare macrowhisper for the Superwhisper session that is about to start.
+    /// Priority matches documented mutual exclusion: scheduleAction > autoReturn > activeAction.
+    public static func prepare(_ cfg: MacrowhisperConfig?) {
+        guard let cfg else { return }
+        let bin = cfg.bin ?? "macrowhisper"
+        if let name = cfg.scheduleAction?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            if cfg.autoReturn == true {
+                log("macrowhisper: scheduleAction set; ignoring autoReturn (CLI treats them as mutually exclusive)")
+            }
+            _ = run(bin: bin, arguments: ["--schedule-action", name])
+            log("macrowhisper: scheduled action \(name)")
+        } else if cfg.autoReturn == true {
+            _ = run(bin: bin, arguments: ["--auto-return", "true"])
+            log("macrowhisper: auto-return armed")
+        } else if let name = cfg.activeAction?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+            _ = run(bin: bin, arguments: ["--action", name])
+            log("macrowhisper: active action \(name)")
+        }
+        if let key = cfg.modeKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            p.arguments = ["-g", "superwhisper://mode?key=\(key)"]
+            try? p.run()
+        }
     }
-    if let key = cfg.modeKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty {
-      let p = Process()
-      p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-      p.arguments = ["-g", "superwhisper://mode?key=\(key)"]
-      try? p.run()
-    }
-  }
 
-  static func shouldPrepareHandoff(_ cfg: MacrowhisperConfig?) -> Bool {
-    guard let cfg else { return false }
-    let hasHook =
-      (cfg.scheduleAction?.isEmpty == false)
-      || cfg.autoReturn == true
-      || (cfg.activeAction?.isEmpty == false)
-    guard hasHook else { return false }
-    return cfg.onDictationHandoff ?? true
-  }
+    static func shouldPrepareHandoff(_ cfg: MacrowhisperConfig?) -> Bool {
+        guard let cfg else { return false }
+        let hasHook = (cfg.scheduleAction?.isEmpty == false)
+            || cfg.autoReturn == true
+            || (cfg.activeAction?.isEmpty == false)
+        guard hasHook else { return false }
+        return cfg.onDictationHandoff ?? true
+    }
 }

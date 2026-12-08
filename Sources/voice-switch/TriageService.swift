@@ -1,17 +1,17 @@
 #if os(macOS)
-  import Foundation
+import Foundation
 
-  @MainActor
-  public final class TriageService {
+@MainActor
+public final class TriageService {
     public struct Simulation: Decodable {
-      enum Action: String, Decodable { case send, cancel, `switch` }
-      let answers: [String: Double]
-      let verification: Double?
-      let action: Action?
-      /// The candidate the simulated user picks: [<name> に送る] for send, 送り先を変更 for switch (default 1).
-      let routeIndex: Int?
-      public let dictations: [String]?
-      public let seconds: Double?
+        enum Action: String, Decodable { case send, cancel, `switch` }
+        let answers: [String: Double]
+        let verification: Double?
+        let action: Action?
+        /// The candidate the simulated user picks: [<name> に送る] for send, 送り先を変更 for switch (default 1).
+        let routeIndex: Int?
+        public let dictations: [String]?
+        public let seconds: Double?
     }
 
     private let settings: TriageSettings
@@ -27,100 +27,85 @@
     public private(set) var storeError = false
     public var onChange: (() -> Void)?
 
-    public typealias ActionExecutor = (WakeAction, String, String?, @escaping (String) -> Void)
-      async -> Bool
+    public typealias ActionExecutor = (WakeAction, String, String?, @escaping (String) -> Void) async -> Bool
 
     private let stopWords: [String]
     private let questionsURL: () -> URL?
     private let runAction: ActionExecutor
 
-    public init(
-      settings: TriageSettings, journalDir: String?,
-      home: URL = FileManager.default.homeDirectoryForCurrentUser,
-      simulation: Simulation? = nil, stopWords: [String] = [], questionsURL: @escaping () -> URL?,
-      runAction: @escaping ActionExecutor
-    ) {
-      self.questionsURL = questionsURL
-      self.runAction = runAction
-      self.settings = settings
-      self.stopWords = stopWords
-      self.simulation = simulation
-      files = TriageFiles(journalDir: journalDir, home: home)
-      routes = Dictionary(
-        uniqueKeysWithValues: settings.routes.compactMap { name, route in
-          TriageKind(rawValue: name).map { ($0, route) }
+    public init(settings: TriageSettings, journalDir: String?, home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                simulation: Simulation? = nil, stopWords: [String] = [], questionsURL: @escaping () -> URL?,
+                runAction: @escaping ActionExecutor) {
+        self.questionsURL = questionsURL
+        self.runAction = runAction
+        self.settings = settings
+        self.stopWords = stopWords
+        self.simulation = simulation
+        files = TriageFiles(journalDir: journalDir, home: home)
+        routes = Dictionary(uniqueKeysWithValues: settings.routes.compactMap { name, route in
+            TriageKind(rawValue: name).map { ($0, route) }
         })
-      rules = TriageExecution.Rules(
-        routes: routes.mapValues(\.count),
-        heavy: routes.mapValues { candidates in
-          Set(candidates.indices.filter { candidates[$0].heavy })
+        rules = TriageExecution.Rules(routes: routes.mapValues(\.count), heavy: routes.mapValues { candidates in
+            Set(candidates.indices.filter { candidates[$0].heavy })
         })
     }
 
     public func start() {
-      do {
-        proposals = try files.loadProposals()
-        proposals = proposals.mapValues { saved in
-          var proposal = saved
-          if saved.stage == .pending, !TriageClassifier.complete(saved.answers) {
-            // Left pending without every asked answer (the #109 build read a gate it could not read as missing):
-            // back to review with the reason a failed read gives.
-            proposal.reasons = [reason(for: "unjudged:error")]
-            proposal.deadline = nil
-          } else if saved.stage == .pending, saved.context != true {
-            // Left pending by a build before the context marker, whose answers may not have been asked with
-            // context: back to review instead of going out without the user.
-            proposal.reasons = ["更新前の判定"]
-            proposal.deadline = nil
-          }
-          if proposal.routeIndex == nil, let kind = proposal.kind,
-            let destination = savedRoute(proposal)
-          {
-            select(destination, kind: kind, index: 0, for: &proposal)
-          }
-          if proposal.stage == .pending, proposal.reasons.isEmpty, !canAutoSend(proposal) {
-            proposal.reasons = ["送り先の設定が変わりました"]  // its route changed while the app was closed
-          }
-          return proposal
+        do {
+            proposals = try files.loadProposals()
+            proposals = proposals.mapValues { saved in
+                var proposal = saved
+                if saved.stage == .pending, !TriageClassifier.complete(saved.answers) {
+                    // Left pending without every asked answer (the #109 build read a gate it could not read as missing):
+                    // back to review with the reason a failed read gives.
+                    proposal.reasons = [reason(for: "unjudged:error")]
+                    proposal.deadline = nil
+                } else if saved.stage == .pending, saved.context != true {
+                    // Left pending by a build before the context marker, whose answers may not have been asked with
+                    // context: back to review instead of going out without the user.
+                    proposal.reasons = ["更新前の判定"]
+                    proposal.deadline = nil
+                }
+                if proposal.routeIndex == nil, let kind = proposal.kind, let destination = savedRoute(proposal) {
+                    select(destination, kind: kind, index: 0, for: &proposal)
+                }
+                if proposal.stage == .pending, proposal.reasons.isEmpty, !canAutoSend(proposal) {
+                    proposal.reasons = ["送り先の設定が変わりました"]  // its route changed while the app was closed
+                }
+                return proposal
+            }
+            state.rows = proposals.mapValues { proposal in
+                var row = TriageExecution.Row()
+                row.persisted = proposal.stage == .pending && !canAutoSend(proposal) ? .review : proposal.stage
+                row.verdict = proposal.kind.map(TriageExecution.Verdict.kind) ?? .unjudged
+                row.routeIndex = proposal.routeIndex ?? (proposal.routeID == nil ? nil : 0)
+                row.verified = proposal.verified == true
+                return row
+            }
+        } catch {
+            storeError = true
+            log("triage: proposals read failed")
         }
-        state.rows = proposals.mapValues { proposal in
-          var row = TriageExecution.Row()
-          row.persisted =
-            proposal.stage == .pending && !canAutoSend(proposal) ? .review : proposal.stage
-          row.verdict = proposal.kind.map(TriageExecution.Verdict.kind) ?? .unjudged
-          row.routeIndex = proposal.routeIndex ?? (proposal.routeID == nil ? nil : 0)
-          row.verified = proposal.verified == true
-          return row
+        _ = apply(.restart)
+        DictationHistory.shared.onTriageEntry = { [weak self] entry, note, task, history in
+            Task { @MainActor [weak self] in self?.enqueue(entry, note: note, task: task, history: history) }
         }
-      } catch {
-        storeError = true
-        log("triage: proposals read failed")
-      }
-      _ = apply(.restart)
-      DictationHistory.shared.onTriageEntry = { [weak self] entry, note, task, history in
-        Task { @MainActor [weak self] in
-          self?.enqueue(entry, note: note, task: task, history: history)
-        }
-      }
     }
 
     public var review: [TriageProposal] {
-      sorted.filter {
-        let stage = state.rows[$0.id]?.stage
-        return [.review, .unknown, .failed].contains(stage)
-          || (stage == .pending && !canAutoSend($0))
-      }
+        sorted.filter {
+            let stage = state.rows[$0.id]?.stage
+            return [.review, .unknown, .failed].contains(stage) || (stage == .pending && !canAutoSend($0))
+        }
     }
 
     public var pending: [TriageProposal] {
-      sorted.filter { state.rows[$0.id]?.stage == .pending && canAutoSend($0) }
-        .sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
+        sorted.filter { state.rows[$0.id]?.stage == .pending && canAutoSend($0) }
+            .sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
     }
 
     public var today: [TriageProposal] {
-      sorted.filter {
-        state.rows[$0.id]?.stage == .done && Calendar.current.isDateInToday($0.updatedAt)
-      }
+        sorted.filter { state.rows[$0.id]?.stage == .done && Calendar.current.isDateInToday($0.updatedAt) }
     }
 
     private var sorted: [TriageProposal] { proposals.values.sorted { $0.createdAt > $1.createdAt } }
@@ -128,530 +113,432 @@
     public func stage(of id: String) -> TriageExecution.Stage? { state.rows[id]?.stage }
 
     public func routeNames(_ kind: TriageKind) -> [String] {
-      (routes[kind] ?? []).map { routeName($0) ?? kind.rawValue }
+        (routes[kind] ?? []).map { routeName($0) ?? kind.rawValue }
     }
 
     public struct SendChoice: Equatable {
-      public let kind: TriageKind
-      public let route: Int
-      public let name: String
+        public let kind: TriageKind
+        public let route: Int
+        public let name: String
     }
 
     /// The send buttons of a row in 確認が要るもの, 下書き first so it keeps key 1. 自分の作業 is left to the classifier,
     /// except on a row that was going there on its own (still pending on disk, held back on restore): it keeps that
     /// destination while the config still has it, last so the other keys stay put.
     public func sendChoices(for proposal: TriageProposal) -> [SendChoice] {
-      let kinds =
-        [TriageKind.writeText] + TriageKind.allCases.filter { $0 != .writeText && $0 != .selfTask }
-      var choices = kinds.flatMap { kind in
-        routeNames(kind).enumerated().map {
-          SendChoice(kind: kind, route: $0.offset, name: $0.element)
+        let kinds = [TriageKind.writeText] + TriageKind.allCases.filter { $0 != .writeText && $0 != .selfTask }
+        var choices = kinds.flatMap { kind in
+            routeNames(kind).enumerated().map { SendChoice(kind: kind, route: $0.offset, name: $0.element) }
         }
-      }
-      if proposal.stage == .pending, let kind = proposal.kind, !kinds.contains(kind),
-        let index = savedIndex(proposal)
-      {
-        choices.append(SendChoice(kind: kind, route: index, name: routeNames(kind)[index]))
-      }
-      return choices
+        if proposal.stage == .pending, let kind = proposal.kind, !kinds.contains(kind), let index = savedIndex(proposal) {
+            choices.append(SendChoice(kind: kind, route: index, name: routeNames(kind)[index]))
+        }
+        return choices
     }
 
     public func routeName(_ proposal: TriageProposal) -> String? {
-      proposal.routeName
-        ?? proposal.kind.flatMap { kind in
-          route(kind, at: proposal.routeIndex ?? 0).flatMap(routeName)
+        proposal.routeName ?? proposal.kind.flatMap { kind in
+            route(kind, at: proposal.routeIndex ?? 0).flatMap(routeName)
         }
     }
 
     private func route(_ kind: TriageKind, at index: Int) -> TriageSettings.Route? {
-      guard let candidates = routes[kind], candidates.indices.contains(index) else { return nil }
-      return candidates[index]
+        guard let candidates = routes[kind], candidates.indices.contains(index) else { return nil }
+        return candidates[index]
     }
 
     private func routeName(_ route: TriageSettings.Route) -> String? {
-      if let name = route.name { return name }
-      switch route.action.delivery {
-      case .command(let command):
-        let executable = command.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
-        let name = (executable as NSString).lastPathComponent
-        if name == "memo-inbox-add" { return "changelogmemo（取り込み待ち）" }
-        return name.range(of: #"^[A-Za-z0-9_.-]{1,64}$"#, options: .regularExpression) == nil
-          ? "コマンド" : name
-      case .open(let url), .post(let url):
-        let parts = URLComponents(string: url.rawValue)
-        return parts?.host ?? parts?.scheme
-      }
+        if let name = route.name { return name }
+        switch route.action.delivery {
+        case .command(let command):
+            let executable = command.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+            let name = (executable as NSString).lastPathComponent
+            if name == "memo-inbox-add" { return "changelogmemo（取り込み待ち）" }
+            return name.range(of: #"^[A-Za-z0-9_.-]{1,64}$"#, options: .regularExpression) == nil ? "コマンド" : name
+        case .open(let url), .post(let url):
+            let parts = URLComponents(string: url.rawValue)
+            return parts?.host ?? parts?.scheme
+        }
     }
 
     public func togglePause() {
-      paused.toggle()
-      armTimer()
-      onChange?()
+        paused.toggle()
+        armTimer()
+        onChange?()
     }
 
     public func dismiss(_ id: String) {
-      guard let proposal = proposals[id], apply(.dismiss(id)) else { return }
-      saveLabel(proposal, kind: nil)  // 送らない: the commonest label, "this was not a request to carry out"
+        guard let proposal = proposals[id], apply(.dismiss(id)) else { return }
+        saveLabel(proposal, kind: nil)  // 送らない: the commonest label, "this was not a request to carry out"
     }
 
     public func confirmDone(_ id: String) {
-      guard var proposal = proposals[id] else { return }
-      proposal.outcome = .sent
-      _ = apply(.confirmDone(id), updated: proposal)
+        guard var proposal = proposals[id] else { return }
+        proposal.outcome = .sent
+        _ = apply(.confirmDone(id), updated: proposal)
     }
 
     public func canRetry(_ proposal: TriageProposal) -> Bool { savedRoute(proposal) != nil }
 
     public func retry(_ id: String) {
-      guard let proposal = proposals[id], let kind = proposal.kind, canRetry(proposal) else {
-        return
-      }
-      _ = apply(.retry(id, kind))
+        guard let proposal = proposals[id], let kind = proposal.kind, canRetry(proposal) else { return }
+        _ = apply(.retry(id, kind))
     }
 
     public func send(_ id: String, as chosen: TriageKind? = nil, routeIndex: Int? = nil) {
-      guard var proposal = proposals[id], let kind = chosen ?? proposal.kind,
-        let index = routeIndex ?? (kind == proposal.kind ? savedIndex(proposal) : 0),
-        let destination = route(kind, at: index)
-      else { return }
-      let event: TriageExecution.Event =
-        proposal.kind == kind
-        ? .sendNow(id, kind, routeIndex: index) : .fix(id, kind, routeIndex: index)
-      select(destination, kind: kind, index: index, for: &proposal)
-      // Every press is a label: a chosen kind corrects the classifier, the shown one confirms it.
-      if apply(event, updated: proposal) { saveLabel(proposal, kind: kind) }
+        guard var proposal = proposals[id], let kind = chosen ?? proposal.kind,
+              let index = routeIndex ?? (kind == proposal.kind ? savedIndex(proposal) : 0),
+              let destination = route(kind, at: index) else { return }
+        let event: TriageExecution.Event = proposal.kind == kind
+            ? .sendNow(id, kind, routeIndex: index) : .fix(id, kind, routeIndex: index)
+        select(destination, kind: kind, index: index, for: &proposal)
+        // Every press is a label: a chosen kind corrects the classifier, the shown one confirms it.
+        if apply(event, updated: proposal) { saveLabel(proposal, kind: kind) }
     }
 
     public func switchDestination(_ id: String, to index: Int) {
-      guard var proposal = proposals[id], let kind = proposal.kind,
-        let destination = route(kind, at: index),
-        canAutoSend(proposal), let deadline = proposal.deadline, deadline > Date()
-      else { return }
-      select(destination, kind: kind, index: index, for: &proposal)
-      proposal.reasons = proposal.routeExceptions(in: proposals.values, warmUp: destination.heavy)
-      if destination.heavy { proposal.reasons.append("重い送り先は確認が必要") }
-      proposal.deadline =
-        proposal.reasons.isEmpty
-        ? Date().addingTimeInterval(destination.graceSeconds ?? settings.graceSeconds) : nil
-      _ = apply(
-        .switchDestination(id, index, verified: false, flagged: !proposal.reasons.isEmpty),
-        updated: proposal)
+        guard var proposal = proposals[id], let kind = proposal.kind, let destination = route(kind, at: index),
+              canAutoSend(proposal), let deadline = proposal.deadline, deadline > Date() else { return }
+        select(destination, kind: kind, index: index, for: &proposal)
+        proposal.reasons = proposal.routeExceptions(in: proposals.values, warmUp: destination.heavy)
+        if destination.heavy { proposal.reasons.append("重い送り先は確認が必要") }
+        proposal.deadline = proposal.reasons.isEmpty
+            ? Date().addingTimeInterval(destination.graceSeconds ?? settings.graceSeconds) : nil
+        _ = apply(.switchDestination(id, index, verified: false, flagged: !proposal.reasons.isEmpty), updated: proposal)
     }
 
     public func correct(_ id: String, to kind: TriageKind) {
-      guard let proposal = proposals[id], state.rows[id]?.stage == .done else { return }
-      saveLabel(proposal, kind: kind)
+        guard let proposal = proposals[id], state.rows[id]?.stage == .done else { return }
+        saveLabel(proposal, kind: kind)
     }
 
     private func saveLabel(_ proposal: TriageProposal, kind: TriageKind?) {
-      do { try files.label(proposal, kind: kind) } catch {
-        log("triage: \(proposal.id) label write failed")
-      }
+        do { try files.label(proposal, kind: kind) }
+        catch { log("triage: \(proposal.id) label write failed") }
     }
 
-    private func enqueue(
-      _ entry: DictationHistoryEntry, note: JournalNote, task: String?,
-      history: [DictationHistoryEntry]
-    ) {
-      guard settings.enabled == true, !storeError else { return }
-      let tail = classificationTail
-      classificationTail = Task { [weak self] in
-        await tail?.value
-        await self?.classify(entry, note: note, task: task, history: history)
-      }
+    private func enqueue(_ entry: DictationHistoryEntry, note: JournalNote, task: String?, history: [DictationHistoryEntry]) {
+        guard settings.enabled == true, !storeError else { return }
+        let tail = classificationTail
+        classificationTail = Task { [weak self] in
+            await tail?.value
+            await self?.classify(entry, note: note, task: task, history: history)
+        }
     }
 
     private lazy var questions: [String: TriageClassifier.Question]? = {
-      guard let path = questionsURL(),
-        let bytes = try? Data(contentsOf: path)
-      else { return nil }
-      return try? JSONDecoder().decode([String: TriageClassifier.Question].self, from: bytes)
+        guard let path = questionsURL(),
+              let bytes = try? Data(contentsOf: path) else { return nil }
+        return try? JSONDecoder().decode([String: TriageClassifier.Question].self, from: bytes)
     }()
 
     private func ask(_ request: TriageRequest) async -> JevReply {
-      if let simulation {
-        // A --triage-fixture lists a gate only when it tests it; a gate it leaves out answers 0, as it read before.
-        let gates = Dictionary(uniqueKeysWithValues: TriageClassifier.gateIDs.map { ($0, 0.0) })
-        let values =
-          request.questions["verify_route"] == nil
-          ? simulation.answers.merging(gates) { given, _ in given }
-          : simulation.verification.map { ["verify_route": $0] } ?? [:]
-        return .answers(values.mapValues(JevAnswer.noul))
-      }
-      return await requestJev(try? request.body(), logPrefix: "triage jev", strict: true)
+        if let simulation {
+            // A --triage-fixture lists a gate only when it tests it; a gate it leaves out answers 0, as it read before.
+            let gates = Dictionary(uniqueKeysWithValues: TriageClassifier.gateIDs.map { ($0, 0.0) })
+            let values = request.questions["verify_route"] == nil ? simulation.answers.merging(gates) { given, _ in given }
+                : simulation.verification.map { ["verify_route": $0] } ?? [:]
+            return .answers(values.mapValues(JevAnswer.noul))
+        }
+        return await requestJev(try? request.body(), logPrefix: "triage jev", strict: true)
     }
 
-    private func classify(
-      _ entry: DictationHistoryEntry, note: JournalNote, task: String?,
-      history: [DictationHistoryEntry]
-    ) async {
-      let id = entry.id.uuidString.lowercased()
-      guard !storeError, state.rows[id] == nil else { return }
-      let context = TriageRequest.State(
-        entry: entry, note: note, task: task, device: files.device,
-        history: history.map { TriageRequest.HistoryRow(device: files.device, entry: $0) },
-        timeZone: .current
-      )
-      var proposal = TriageProposal(
-        id: id, text: entry.text, createdAt: entry.createdAt, updatedAt: Date(),
-        focusBundleID: note.focus?.bundleId, context: true)
-      let verdict: TriageExecution.Verdict
-      var keep = false
-      var verified = false
-      do {
-        let bands = try TriageClassifier.readThresholds(
-          files.directory.appendingPathComponent("thresholds.json"))
-        let result = await probabilities(for: proposal, context: context)
-        proposal.answers = result.answers
-        proposal.questionHash = result.hash
-        proposal.destinations = TriageClassifier.decide(result.answers, thresholds: bands)
-        if result.off { proposal.destinations = [TriageClassifier.localDestination(entry.text)] }
-        // Unsure whether it is a request, or whether it has content: it is kept as a memo, not held for review.
-        if proposal.destinations == ["unjudged:intent"]
-          || proposal.destinations == ["unjudged:content"]
-        {
-          proposal.destinations = ["thought"]
+    private func classify(_ entry: DictationHistoryEntry, note: JournalNote, task: String?, history: [DictationHistoryEntry]) async {
+        let id = entry.id.uuidString.lowercased()
+        guard !storeError, state.rows[id] == nil else { return }
+        let context = TriageRequest.State(
+            entry: entry, note: note, task: task, device: files.device,
+            history: history.map { TriageRequest.HistoryRow(device: files.device, entry: $0) }, timeZone: .current
+        )
+        var proposal = TriageProposal(id: id, text: entry.text, createdAt: entry.createdAt, updatedAt: Date(),
+                                      focusBundleID: note.focus?.bundleId, context: true)
+        let verdict: TriageExecution.Verdict
+        var keep = false
+        var verified = false
+        do {
+            let bands = try TriageClassifier.readThresholds(files.directory.appendingPathComponent("thresholds.json"))
+            let result = await probabilities(for: proposal, context: context)
+            proposal.answers = result.answers
+            proposal.questionHash = result.hash
+            proposal.destinations = TriageClassifier.decide(result.answers, thresholds: bands)
+            if result.off { proposal.destinations = [TriageClassifier.localDestination(entry.text)] }
+            // Unsure whether it is a request, or whether it has content: it is kept as a memo, not held for review.
+            if proposal.destinations == ["unjudged:intent"] || proposal.destinations == ["unjudged:content"] {
+                proposal.destinations = ["thought"]
+            }
+            var kinds = proposal.destinations.compactMap { destination in
+                destination.hasPrefix("action:") ? TriageKind(rawValue: String(destination.dropFirst("action:".count))) : nil
+            }
+            let configuredRoutes = Set(routes.keys.filter { !(routes[$0] ?? []).isEmpty })
+            if kinds.count > 1,
+               let dominant = TriageClassifier.resolveDominantKind(kinds: kinds, answers: result.answers, configuredRoutes: configuredRoutes) {
+                kinds = [dominant]
+            } else if proposal.destinations == ["unjudged:kind"],
+                      let best = TriageClassifier.resolveBestKindWhenUnjudged(answers: result.answers, thresholds: bands, configuredRoutes: configuredRoutes) {
+                kinds = [best]
+            }
+            let session = !result.off && proposal.destinations != ["filler"]
+                && TriageClassifier.sessionTalk(result.answers, text: entry.text)
+            // Said to the session on screen but clearly meant as a note too ("…いったん使ってみて、メモ…"): kept at 0.8,
+            // still never sent to a bot. On 491 labeled utterances this added 1 right memo and no wrong one.
+            let isAutomatic = DictationJournal.originLabel(entry.origin, manual: note.manual) == "自動"
+            keep = session ? TriageClassifier.worthKeeping(result.answers, automatic: true)
+                : TriageClassifier.worthKeeping(result.answers, automatic: isAutomatic)
+            if session {
+                verdict = .thought  // already heard by the session on screen: kept in the journal only
+                log("triage: \(id) session")
+            } else if proposal.destinations == ["thought"] { verdict = .thought }
+            else if proposal.destinations == ["filler"] { verdict = .filler }
+            else if proposal.destinations == ["unjudged:kind"] && (keep || (result.answers?["keep_note"] ?? 0) >= 0.7) {
+                keep = true
+                verdict = .thought  // kept as a memo: no review
+            } else if kinds.count != 1 {
+                verdict = .unjudged
+                proposal.reasons = [kinds.isEmpty ? reason(for: proposal.destinations.first) : "種類が複数"]
+            } else {
+                let kind = kinds[0]
+                if let route = route(kind, at: 0) {
+                    verdict = .kind(kind)
+                    proposal.kind = kind
+                    if result.off { proposal.reasons.append("Jev のキーなし") }
+                    // A light route (heavy: false) is cheap to take back, so only a genuinely competing kind holds it.
+                    if route.heavy, let answers = result.answers,
+                       TriageClassifier.hasCompetingUnsureAnswer(answers, chosen: kind, thresholds: bands) {
+                        proposal.reasons.append("判定に迷い")
+                    }
+                    select(route, kind: kind, index: 0, for: &proposal)
+                    let maybeSession = (kind == .lookUp || kind == .delegate) && TriageClassifier.maybeSessionTalk(result.answers)
+                    let needsVerify = route.heavy || ((kind == .lookUp || kind == .delegate) && (isAutomatic || maybeSession))
+                    var verifyProb: Double?
+                    if needsVerify {
+                        verifyProb = await verify(kind, destination: proposal.routeName ?? kind.rawValue, context: context)
+                        log("triage: \(id) verify \(kind.rawValue) \(verifyProb.map { String($0) } ?? "unavailable")")
+                    }
+                    if maybeSession {
+                        let needsLocal = result.answers?["needs_local"] ?? 0
+                        if !(needsLocal < 0.50 && (verifyProb ?? 0) >= 0.80) {
+                            proposal.reasons.append("画面の作業への話かも")
+                        }
+                    }
+                    if route.heavy {
+                        verified = (verifyProb ?? 0) >= 0.7
+                        proposal.verified = verified
+                        if !verified { proposal.reasons.append("重い送り先の確認不足") }
+                    } else if (kind == .lookUp || kind == .delegate) && isAutomatic {
+                        // An automatic recording also hears fragments that read like a bot request ("検索して調査。"):
+                        // on 17 such labeled requests the extra check put all 5 wrong ones at 0.37 or less.
+                        if (verifyProb ?? 0) < 0.5 { proposal.reasons.append("自動録音の依頼で確認不足") }
+                    }
+                    proposal.reasons += proposal.routeExceptions(in: proposals.values, warmUp: route.heavy)
+                    if proposal.reasons.isEmpty {
+                        proposal.deadline = Date().addingTimeInterval(route.graceSeconds ?? settings.graceSeconds)
+                    }
+                } else if settings.memo != nil && (keep || (kind == .selfTask && (result.answers?["keep_note"] ?? 0) >= 0.5)) {
+                    verdict = .thought
+                    proposal.kind = nil
+                    keep = true
+                } else {
+                    verdict = .kind(kind)
+                    proposal.kind = kind
+                    if result.off { proposal.reasons.append("Jev のキーなし") }
+                    if (kind == .lookUp || kind == .delegate) && TriageClassifier.maybeSessionTalk(result.answers) {
+                        proposal.reasons.append("画面の作業への話かも")
+                    }
+                    proposal.reasons.append("送り先なし")
+                }
+            }
+        } catch {
+            verdict = .unjudged
+            proposal.destinations = ["unjudged:error"]
+            proposal.reasons = ["しきい値を読めません"]
         }
-        var kinds = proposal.destinations.compactMap { destination in
-          destination.hasPrefix("action:")
-            ? TriageKind(rawValue: String(destination.dropFirst("action:".count))) : nil
+        state.rows[id] = TriageExecution.Row()
+        guard apply(.classify(id, verdict, verified: verified, flagged: !proposal.reasons.isEmpty), updated: proposal) else { return }
+        if keep, verdict != .filler, verdict != .kind(.selfTask), verdict != .kind(.writeText) { memo(proposal) }
+        if let action = simulation?.action {
+            switch action {
+            case .send: send(id, routeIndex: simulation?.routeIndex)
+            case .cancel: dismiss(id)
+            case .switch: switchDestination(id, to: simulation?.routeIndex ?? 1)
+            }
         }
-        let configuredRoutes = Set(routes.keys.filter { !(routes[$0] ?? []).isEmpty })
-        if kinds.count > 1,
-          let dominant = TriageClassifier.resolveDominantKind(
-            kinds: kinds, answers: result.answers, configuredRoutes: configuredRoutes)
-        {
-          kinds = [dominant]
-        } else if proposal.destinations == ["unjudged:kind"],
-          let best = TriageClassifier.resolveBestKindWhenUnjudged(
-            answers: result.answers, thresholds: bands, configuredRoutes: configuredRoutes)
-        {
-          kinds = [best]
-        }
-        let session =
-          !result.off && proposal.destinations != ["filler"]
-          && TriageClassifier.sessionTalk(result.answers, text: entry.text)
-        // Said to the session on screen but clearly meant as a note too ("…いったん使ってみて、メモ…"): kept at 0.8,
-        // still never sent to a bot. On 491 labeled utterances this added 1 right memo and no wrong one.
-        let isAutomatic = DictationJournal.originLabel(entry.origin, manual: note.manual) == "自動"
-        keep =
-          session
-          ? TriageClassifier.worthKeeping(result.answers, automatic: true)
-          : TriageClassifier.worthKeeping(result.answers, automatic: isAutomatic)
-        if session {
-          verdict = .thought  // already heard by the session on screen: kept in the journal only
-          log("triage: \(id) session")
-        } else if proposal.destinations == ["thought"] {
-          verdict = .thought
-        } else if proposal.destinations == ["filler"] {
-          verdict = .filler
-        } else if proposal.destinations == ["unjudged:kind"]
-          && (keep || (result.answers?["keep_note"] ?? 0) >= 0.7)
-        {
-          keep = true
-          verdict = .thought  // kept as a memo: no review
-        } else if kinds.count != 1 {
-          verdict = .unjudged
-          proposal.reasons = [kinds.isEmpty ? reason(for: proposal.destinations.first) : "種類が複数"]
-        } else {
-          let kind = kinds[0]
-          if let route = route(kind, at: 0) {
-            verdict = .kind(kind)
-            proposal.kind = kind
-            if result.off { proposal.reasons.append("Jev のキーなし") }
-            // A light route (heavy: false) is cheap to take back, so only a genuinely competing kind holds it.
-            if route.heavy, let answers = result.answers,
-              TriageClassifier.hasCompetingUnsureAnswer(answers, chosen: kind, thresholds: bands)
-            {
-              proposal.reasons.append("判定に迷い")
-            }
-            select(route, kind: kind, index: 0, for: &proposal)
-            let maybeSession =
-              (kind == .lookUp || kind == .delegate)
-              && TriageClassifier.maybeSessionTalk(result.answers)
-            let needsVerify =
-              route.heavy
-              || ((kind == .lookUp || kind == .delegate) && (isAutomatic || maybeSession))
-            var verifyProb: Double?
-            if needsVerify {
-              verifyProb = await verify(
-                kind, destination: proposal.routeName ?? kind.rawValue, context: context)
-              log(
-                "triage: \(id) verify \(kind.rawValue) \(verifyProb.map { String($0) } ?? "unavailable")"
-              )
-            }
-            if maybeSession {
-              let needsLocal = result.answers?["needs_local"] ?? 0
-              if !(needsLocal < 0.50 && (verifyProb ?? 0) >= 0.80) {
-                proposal.reasons.append("画面の作業への話かも")
-              }
-            }
-            if route.heavy {
-              verified = (verifyProb ?? 0) >= 0.7
-              proposal.verified = verified
-              if !verified { proposal.reasons.append("重い送り先の確認不足") }
-            } else if (kind == .lookUp || kind == .delegate) && isAutomatic {
-              // An automatic recording also hears fragments that read like a bot request ("検索して調査。"):
-              // on 17 such labeled requests the extra check put all 5 wrong ones at 0.37 or less.
-              if (verifyProb ?? 0) < 0.5 { proposal.reasons.append("自動録音の依頼で確認不足") }
-            }
-            proposal.reasons += proposal.routeExceptions(in: proposals.values, warmUp: route.heavy)
-            if proposal.reasons.isEmpty {
-              proposal.deadline = Date().addingTimeInterval(
-                route.graceSeconds ?? settings.graceSeconds)
-            }
-          } else if settings.memo != nil
-            && (keep || (kind == .selfTask && (result.answers?["keep_note"] ?? 0) >= 0.5))
-          {
-            verdict = .thought
-            proposal.kind = nil
-            keep = true
-          } else {
-            verdict = .kind(kind)
-            proposal.kind = kind
-            if result.off { proposal.reasons.append("Jev のキーなし") }
-            if (kind == .lookUp || kind == .delegate)
-              && TriageClassifier.maybeSessionTalk(result.answers)
-            {
-              proposal.reasons.append("画面の作業への話かも")
-            }
-            proposal.reasons.append("送り先なし")
-          }
-        }
-      } catch {
-        verdict = .unjudged
-        proposal.destinations = ["unjudged:error"]
-        proposal.reasons = ["しきい値を読めません"]
-      }
-      state.rows[id] = TriageExecution.Row()
-      guard
-        apply(
-          .classify(id, verdict, verified: verified, flagged: !proposal.reasons.isEmpty),
-          updated: proposal)
-      else { return }
-      if keep, verdict != .filler, verdict != .kind(.selfTask), verdict != .kind(.writeText) {
-        memo(proposal)
-      }
-      if let action = simulation?.action {
-        switch action {
-        case .send: send(id, routeIndex: simulation?.routeIndex)
-        case .cancel: dismiss(id)
-        case .switch: switchDestination(id, to: simulation?.routeIndex ?? 1)
-        }
-      }
     }
 
-    private func probabilities(for proposal: TriageProposal, context: TriageRequest.State) async
-      -> (answers: [String: Double]?, hash: String?, off: Bool)
-    {
-      guard let questions, let request = TriageRequest.classification(questions, state: context),
-        let hash = try? TriageFiles.questionHash(request.questions)
-      else {
-        return (nil, nil, false)
-      }
-      if simulation == nil,
-        let cached = files.cached(proposal.id, at: proposal.createdAt, questionHash: hash)
-      {
-        return (cached.answers, hash, false)
-      }
-      switch await ask(request) {
-      case .off: return (nil, nil, true)
-      case .error: return (nil, nil, false)
-      case .answers(let reply):
-        guard let answers = TriageClassifier.probabilities(reply) else { return (nil, nil, false) }
-        if simulation == nil {
-          do {
-            try files.cache(answers, id: proposal.id, at: proposal.createdAt, questionHash: hash)
-          } catch { log("triage: \(proposal.id) cache write failed") }
+    private func probabilities(for proposal: TriageProposal, context: TriageRequest.State) async -> (answers: [String: Double]?, hash: String?, off: Bool) {
+        guard let questions, let request = TriageRequest.classification(questions, state: context),
+              let hash = try? TriageFiles.questionHash(request.questions) else {
+            return (nil, nil, false)
         }
-        return (answers, hash, false)
-      }
+        if simulation == nil,
+           let cached = files.cached(proposal.id, at: proposal.createdAt, questionHash: hash) {
+            return (cached.answers, hash, false)
+        }
+        switch await ask(request) {
+        case .off: return (nil, nil, true)
+        case .error: return (nil, nil, false)
+        case .answers(let reply):
+            guard let answers = TriageClassifier.probabilities(reply) else { return (nil, nil, false) }
+            if simulation == nil {
+                do { try files.cache(answers, id: proposal.id, at: proposal.createdAt, questionHash: hash) }
+                catch { log("triage: \(proposal.id) cache write failed") }
+            }
+            return (answers, hash, false)
+        }
     }
 
-    private func verify(_ kind: TriageKind, destination: String, context: TriageRequest.State) async
-      -> Double?
-    {
-      let route = TriageRequest.Route(kind: kind, destination: destination)
-      guard let questions,
-        let request = TriageRequest.verification(questions, state: context, route: route),
-        case .answers(let answers) = await ask(request),
-        let probability = answers["verify_route"]?.noul, (0...1).contains(probability)
-      else { return nil }
-      return probability
+    private func verify(_ kind: TriageKind, destination: String, context: TriageRequest.State) async -> Double? {
+        let route = TriageRequest.Route(kind: kind, destination: destination)
+        guard let questions, let request = TriageRequest.verification(questions, state: context, route: route),
+              case .answers(let answers) = await ask(request),
+              let probability = answers["verify_route"]?.noul, (0...1).contains(probability) else { return nil }
+        return probability
     }
 
     private func reason(for destination: String?) -> String {
-      switch destination {
-      case "unjudged:intent": return "依頼かどうか迷い"
-      case "unjudged:content": return "内容の判定に迷い"
-      case "unjudged:kind": return "種類が迷い"
-      case "unjudged:no-jev": return "Jev のキーなし"
-      default: return "振り分けに失敗"
-      }
+        switch destination {
+        case "unjudged:intent": return "依頼かどうか迷い"
+        case "unjudged:content": return "内容の判定に迷い"
+        case "unjudged:kind": return "種類が迷い"
+        case "unjudged:no-jev": return "Jev のキーなし"
+        default: return "振り分けに失敗"
+        }
     }
 
     private func identity(_ route: TriageSettings.Route) -> String {
-      let action = route.action
-      let values: [String]
-      switch action.delivery {
-      case .open(let url): values = ["open", url.rawValue, action.inputParam ?? "input"]
-      case .post(let url):
-        let fields = (action.fields ?? WakeAction.defaultPostFields).sorted { $0.key < $1.key }
-        values =
-          ["post", url.rawValue, action.tokenEnv ?? ""] + fields.flatMap { [$0.key, $0.value] }
-      case .command(let command): values = ["command", command]
-      }
-      return TriageFiles.hash((try? JSONEncoder().encode(values)) ?? Data())
+        let action = route.action
+        let values: [String]
+        switch action.delivery {
+        case .open(let url): values = ["open", url.rawValue, action.inputParam ?? "input"]
+        case .post(let url):
+            let fields = (action.fields ?? WakeAction.defaultPostFields).sorted { $0.key < $1.key }
+            values = ["post", url.rawValue, action.tokenEnv ?? ""] + fields.flatMap { [$0.key, $0.value] }
+        case .command(let command): values = ["command", command]
+        }
+        return TriageFiles.hash((try? JSONEncoder().encode(values)) ?? Data())
     }
 
-    private func select(
-      _ route: TriageSettings.Route, kind: TriageKind, index: Int,
-      for proposal: inout TriageProposal
-    ) {
-      let id = identity(route)
-      if proposal.kind != kind || proposal.routeID != id || (proposal.routeIndex ?? 0) != index {
-        proposal.verified = nil
-      }
-      proposal.kind = kind
-      proposal.routeIndex = index
-      proposal.routeID = id
-      proposal.routeName = routeName(route) ?? kind.rawValue
+    private func select(_ route: TriageSettings.Route, kind: TriageKind, index: Int, for proposal: inout TriageProposal) {
+        let id = identity(route)
+        if proposal.kind != kind || proposal.routeID != id || (proposal.routeIndex ?? 0) != index {
+            proposal.verified = nil
+        }
+        proposal.kind = kind
+        proposal.routeIndex = index
+        proposal.routeID = id
+        proposal.routeName = routeName(route) ?? kind.rawValue
     }
 
     private func savedRoute(_ proposal: TriageProposal) -> TriageSettings.Route? {
-      guard let kind = proposal.kind, let route = route(kind, at: proposal.routeIndex ?? 0),
-        isSaved(route, kind: kind, of: proposal)
-      else { return nil }
-      return route
+        guard let kind = proposal.kind, let route = route(kind, at: proposal.routeIndex ?? 0),
+              isSaved(route, kind: kind, of: proposal) else { return nil }
+        return route
     }
 
     /// Where the saved destination sits now: the config may have reordered its candidates since the row was saved.
     private func savedIndex(_ proposal: TriageProposal) -> Int? {
-      if savedRoute(proposal) != nil { return proposal.routeIndex ?? 0 }
-      guard let kind = proposal.kind else { return nil }
-      return routes[kind]?.firstIndex { isSaved($0, kind: kind, of: proposal) }
+        if savedRoute(proposal) != nil { return proposal.routeIndex ?? 0 }
+        guard let kind = proposal.kind else { return nil }
+        return routes[kind]?.firstIndex { isSaved($0, kind: kind, of: proposal) }
     }
 
-    private func isSaved(
-      _ route: TriageSettings.Route, kind: TriageKind, of proposal: TriageProposal
-    ) -> Bool {
-      proposal.routeID == identity(route)
-        && (proposal.routeName == nil || proposal.routeName == (routeName(route) ?? kind.rawValue))
+    private func isSaved(_ route: TriageSettings.Route, kind: TriageKind, of proposal: TriageProposal) -> Bool {
+        proposal.routeID == identity(route)
+            && (proposal.routeName == nil || proposal.routeName == (routeName(route) ?? kind.rawValue))
     }
 
     private func canAutoSend(_ proposal: TriageProposal) -> Bool {
-      guard let route = savedRoute(proposal), proposal.deadline != nil else { return false }
-      return !route.heavy || proposal.verified == true
+        guard let route = savedRoute(proposal), proposal.deadline != nil else { return false }
+        return !route.heavy || proposal.verified == true
     }
 
     @discardableResult
     private func apply(_ event: TriageExecution.Event, updated: TriageProposal? = nil) -> Bool {
-      guard !storeError, let transition = TriageExecution.reduce(state, event, rules: rules) else {
-        return false
-      }
-      for effect in transition.effects {
-        guard case .persist(let id, let stage) = effect, var proposal = updated ?? proposals[id]
-        else { continue }
-        proposal.stage = stage
-        proposal.updatedAt = Date()
-        if stage == .executing {
-          proposal.outcome = nil
-          proposal.failureReason = nil
+        guard !storeError, let transition = TriageExecution.reduce(state, event, rules: rules) else { return false }
+        for effect in transition.effects {
+            guard case .persist(let id, let stage) = effect, var proposal = updated ?? proposals[id] else { continue }
+            proposal.stage = stage
+            proposal.updatedAt = Date()
+            if stage == .executing {
+                proposal.outcome = nil
+                proposal.failureReason = nil
+            }
+            do { try files.append(proposal) }
+            catch {
+                storeError = true
+                log("triage: \(id) proposals write failed")
+                onChange?()
+                return false
+            }
+            proposals[id] = proposal
+            switch stage {
+            case .pending:
+                if let kind = proposal.kind, let deadline = proposal.deadline {
+                    log("triage: \(id) pending \(kind.rawValue) until \(deadline.formatted(.iso8601))")
+                }
+            case .review:
+                log("triage: \(id) exception \(proposal.reasons.joined(separator: ", "))")
+            case .failed:
+                if let kind = proposal.kind, let reason = proposal.failureReason {
+                    log("triage: \(id) failed \(kind.rawValue) \(reason)")
+                }
+            default: break
+            }
         }
-        do { try files.append(proposal) } catch {
-          storeError = true
-          log("triage: \(id) proposals write failed")
-          onChange?()
-          return false
+        if let updated, !transition.effects.contains(where: { if case .persist = $0 { return true }; return false }) {
+            proposals[updated.id] = updated
         }
-        proposals[id] = proposal
-        switch stage {
-        case .pending:
-          if let kind = proposal.kind, let deadline = proposal.deadline {
-            log("triage: \(id) pending \(kind.rawValue) until \(deadline.formatted(.iso8601))")
-          }
-        case .review:
-          log("triage: \(id) exception \(proposal.reasons.joined(separator: ", "))")
-        case .failed:
-          if let kind = proposal.kind, let reason = proposal.failureReason {
-            log("triage: \(id) failed \(kind.rawValue) \(reason)")
-          }
-        default: break
+        state = transition.state
+        for effect in transition.effects {
+            switch effect {
+            case .persist, .schedule: break
+            case .start(let id): _ = apply(.start(id))
+            case .execute(let id, let kind, let index): execute(id, kind: kind, routeIndex: index)
+            case .record(let id): _ = apply(.record(id))
+            case .restoredUnknown(let id): log("triage: \(id) restored unknown")
+            }
         }
-      }
-      if let updated,
-        !transition.effects.contains(where: {
-          if case .persist = $0 { return true }
-          return false
-        })
-      {
-        proposals[updated.id] = updated
-      }
-      state = transition.state
-      for effect in transition.effects {
-        switch effect {
-        case .persist, .schedule: break
-        case .start(let id): _ = apply(.start(id))
-        case .execute(let id, let kind, let index): execute(id, kind: kind, routeIndex: index)
-        case .record(let id): _ = apply(.record(id))
-        case .restoredUnknown(let id): log("triage: \(id) restored unknown")
-        }
-      }
-      armTimer()
-      onChange?()
-      return true
+        armTimer()
+        onChange?()
+        return true
     }
 
     private func execute(_ id: String, kind: TriageKind, routeIndex: Int) {
-      guard let proposal = proposals[id], (proposal.routeIndex ?? 0) == routeIndex,
-        let route = savedRoute(proposal)
-      else { return }
-      log("triage: \(id) sending \(kind.rawValue)")
-      Task {
-        var finished = proposal
-        let text = TriageClassifier.withoutStopWords(proposal.text, stopWords: stopWords)
-        let sent = await runAction(route.action, text, proposal.focusBundleID) {
-          finished.failureReason = $0
+        guard let proposal = proposals[id], (proposal.routeIndex ?? 0) == routeIndex,
+              let route = savedRoute(proposal) else { return }
+        log("triage: \(id) sending \(kind.rawValue)")
+        Task {
+            var finished = proposal
+            let text = TriageClassifier.withoutStopWords(proposal.text, stopWords: stopWords)
+            let sent = await runAction(route.action, text, proposal.focusBundleID) { finished.failureReason = $0 }
+            finished.outcome = sent ? .sent : .failed
+            _ = apply(sent ? .run(id) : .fail(id), updated: finished)
         }
-        finished.outcome = sent ? .sent : .failed
-        _ = apply(sent ? .run(id) : .fail(id), updated: finished)
-      }
     }
 
     /// Appends the text to the memo route at once. No proposal row: a memo is a record, not a send to review.
     private func memo(_ proposal: TriageProposal) {
-      guard let route = settings.memo else { return }
-      Task {
-        var reason: String?
-        let ok = await runAction(
-          route.action, TriageClassifier.withoutStopWords(proposal.text, stopWords: stopWords),
-          proposal.focusBundleID
-        ) { reason = $0 }
-        log(
-          ok
-            ? "triage: \(proposal.id) memo"
-            : "triage: \(proposal.id) memo failed \(reason ?? "unknown")")
-      }
+        guard let route = settings.memo else { return }
+        Task {
+            var reason: String?
+            let ok = await runAction(route.action, TriageClassifier.withoutStopWords(proposal.text, stopWords: stopWords),
+                                     proposal.focusBundleID) { reason = $0 }
+            log(ok ? "triage: \(proposal.id) memo" : "triage: \(proposal.id) memo failed \(reason ?? "unknown")")
+        }
     }
 
     private func armTimer() {
-      timer?.invalidate()
-      guard !paused, !storeError, let proposal = pending.first, let deadline = proposal.deadline
-      else { return }
-      let delay = max(0.001, min(deadline.timeIntervalSinceNow, 3600))
-      let id = proposal.id
-      timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
-        Task { @MainActor [weak self] in
-          guard let self, !self.paused else { return }
-          if deadline <= Date(),
-            self.pending.contains(where: { $0.id == id && $0.deadline == deadline })
-          {
-            _ = self.apply(.graceExpire(id))
-          } else {
-            self.armTimer()
-          }
+        timer?.invalidate()
+        guard !paused, !storeError, let proposal = pending.first, let deadline = proposal.deadline else { return }
+        let delay = max(0.001, min(deadline.timeIntervalSinceNow, 3600))
+        let id = proposal.id
+        timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, !self.paused else { return }
+                if deadline <= Date(), self.pending.contains(where: { $0.id == id && $0.deadline == deadline }) {
+                    _ = self.apply(.graceExpire(id))
+                } else { self.armTimer() }
+            }
         }
-      }
     }
-  }
+}
 #endif

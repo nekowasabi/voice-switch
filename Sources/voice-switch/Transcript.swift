@@ -4,90 +4,85 @@ import Foundation
 let punctuation = Set("、。,.!?！？「」")
 
 public func normalize(_ s: String) -> String {
-  // Recognizers capitalize Latin words ("ST") while configs are typed in lowercase.
-  String(s.filter { !$0.isWhitespace && !punctuation.contains($0) }).lowercased()
+    // Recognizers capitalize Latin words ("ST") while configs are typed in lowercase.
+    String(s.filter { !$0.isWhitespace && !punctuation.contains($0) }).lowercased()
 }
 
 /// Normalizes text for stop-word matching by folding full-width Katakana (ァ..ヶ) to Hiragana (ぁ..ゖ).
 private func normalizeStop(_ s: String) -> String {
-  let base = normalize(s)
-  var scalars = String.UnicodeScalarView()
-  scalars.reserveCapacity(base.unicodeScalars.count)
-  for u in base.unicodeScalars {
-    if (0x30A1...0x30F6).contains(u.value), let h = UnicodeScalar(u.value - 0x60) {
-      scalars.append(h)
-    } else {
-      scalars.append(u)
+    let base = normalize(s)
+    var scalars = String.UnicodeScalarView()
+    scalars.reserveCapacity(base.unicodeScalars.count)
+    for u in base.unicodeScalars {
+        if (0x30A1...0x30F6).contains(u.value), let h = UnicodeScalar(u.value - 0x60) {
+            scalars.append(h)
+        } else {
+            scalars.append(u)
+        }
     }
-  }
-  return String(scalars)
+    return String(scalars)
 }
 
 public struct Transcript: Sendable {
-  /// Runs of recognized text (about one character each for ja_JP) with seconds from the start of the audio.
-  public var runs: [(text: String, start: Double?, end: Double?)]
-  public init(runs: [(text: String, start: Double?, end: Double?)]) {
-    self.runs = runs
-  }
+    /// Runs of recognized text (about one character each for ja_JP) with seconds from the start of the audio.
+    public var runs: [(text: String, start: Double?, end: Double?)]
+    public init(runs: [(text: String, start: Double?, end: Double?)]) {
+        self.runs = runs
+    }
 
-  public var text: String { normalize(runs.map(\.text).joined()) }
+    public var text: String { normalize(runs.map(\.text).joined()) }
 }
 
 /// Seconds into the audio where a trailing stop word starts, or nil when the transcript does not end with one.
 /// "…思っています入力ストップ" stops; "入力ストップです" does not.
 public func stopWordStart(_ t: Transcript, stopWords: [String]) -> Double? {
-  let words = Set(stopWords.map(normalizeStop).filter { !$0.isEmpty })
-  var suffix = ""
-  for (i, run) in t.runs.enumerated().reversed() {
-    suffix = normalizeStop(run.text) + suffix
-    if words.contains(suffix) { return i == 0 ? 0 : run.start }
-    if !words.contains(where: { $0.hasSuffix(suffix) }) { return nil }
-  }
-  return nil
+    let words = Set(stopWords.map(normalizeStop).filter { !$0.isEmpty })
+    var suffix = ""
+    for (i, run) in t.runs.enumerated().reversed() {
+        suffix = normalizeStop(run.text) + suffix
+        if words.contains(suffix) { return i == 0 ? 0 : run.start }
+        if !words.contains(where: { $0.hasSuffix(suffix) }) { return nil }
+    }
+    return nil
 }
 
 /// Where to cut the audio so it starts after any leading wake words, plus the normalized text heard after them.
 /// nil if the transcript does not start with a wake word or has nothing after it.
 /// longerWords is every configured wake word: a word that starts any of them needs a pause before the body.
-func dictationStart(_ t: Transcript, wakeWords: [String], longerWords: [String]) -> (
-  cutAt: Double, rest: String
-)? {
-  let targets = Set(wakeWords.map(normalize))
-  let longer = Set(longerWords.map(normalize))
-  let longest = targets.map(\.count).max() ?? 0
-  var next = 0  // first run not yet consumed by a wake word
-  var wakeEnd: Double?
-  var lastWord = ""
-  while true {
-    var acc = ""
-    var matched: Int?
-    var word = ""
-    var i = next
-    while i < t.runs.count, acc.count <= longest {
-      acc += normalize(t.runs[i].text)
-      i += 1
-      if targets.contains(acc) {
-        matched = i
-        word = acc
-      }
+func dictationStart(_ t: Transcript, wakeWords: [String], longerWords: [String]) -> (cutAt: Double, rest: String)? {
+    let targets = Set(wakeWords.map(normalize))
+    let longer = Set(longerWords.map(normalize))
+    let longest = targets.map(\.count).max() ?? 0
+    var next = 0 // first run not yet consumed by a wake word
+    var wakeEnd: Double?
+    var lastWord = ""
+    while true {
+        var acc = ""
+        var matched: Int?
+        var word = ""
+        var i = next
+        while i < t.runs.count, acc.count <= longest {
+            acc += normalize(t.runs[i].text)
+            i += 1
+            if targets.contains(acc) { matched = i; word = acc }
+        }
+        guard let matched else { break }
+        wakeEnd = t.runs[matched - 1].end ?? wakeEnd
+        next = matched
+        lastWord = word
     }
-    guard let matched else { break }
-    wakeEnd = t.runs[matched - 1].end ?? wakeEnd
-    next = matched
-    lastWord = word
-  }
-  guard next > 0 else { return nil }
-  let rest = normalize(t.runs[next...].map(\.text).joined())
-  guard !rest.isEmpty else { return nil }
-  // A wake word that also starts a longer one ("音声" / "音声入力") is an ordinary noun too: "音声認識" is not a wake.
-  // Read it as a wake only when a pause follows it: a "、" run, or a gap of 150 ms or more before the next run.
-  if longer.contains(where: { $0.count > lastWord.count && $0.hasPrefix(lastWord) }) {
-    let after = t.runs[next]
-    let comma = after.text.contains(where: punctuation.contains)
-    let gap = (after.start ?? 0) - (wakeEnd ?? .infinity)
-    guard comma || gap >= 0.15 else { return nil }
-  }
-  // The run right after the wake word is often the pause ("、"), so cutting at its start keeps the first syllable whole.
-  guard let cutAt = t.runs[next].start ?? wakeEnd.map({ $0 + 0.05 }) else { return nil }
-  return (cutAt, rest)
+    guard next > 0 else { return nil }
+    let rest = normalize(t.runs[next...].map(\.text).joined())
+    guard !rest.isEmpty else { return nil }
+    // A wake word that also starts a longer one ("音声" / "音声入力") is an ordinary noun too: "音声認識" is not a wake.
+    // Read it as a wake only when a pause follows it: a "、" run, or a gap of 150 ms or more before the next run.
+    if longer.contains(where: { $0.count > lastWord.count && $0.hasPrefix(lastWord) }) {
+        let after = t.runs[next]
+        let comma = after.text.contains(where: punctuation.contains)
+        let gap = (after.start ?? 0) - (wakeEnd ?? .infinity)
+        guard comma || gap >= 0.15 else { return nil }
+    }
+    // The run right after the wake word is often the pause ("、"), so cutting at its start keeps the first syllable whole.
+    guard let cutAt = t.runs[next].start ?? wakeEnd.map({ $0 + 0.05 }) else { return nil }
+    return (cutAt, rest)
 }
