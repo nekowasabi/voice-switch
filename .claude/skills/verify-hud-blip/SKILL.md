@@ -74,7 +74,7 @@ Sync commit: `cf89a2f` の作業ツリー（未コミット）。A 案の表示�
 
 `relaxedD2` の本文待ちは `dict = "wake"` に対応させる。`heardSpeech` と `stopHeard` の組合せはモデル外。実コードでは、本文後の未確認セッションは停止語を聞いても `.idle`、本文待ちでは従来の `.waiting` / `.stopping` を維持する。後者の停止語表示は Windows の待機表示と異なり、このモデルは両実装の全時系列の一致を保証しない。
 
-Bounds (`HudBlip-*.cfg`): `MinSpeech = 1`, `BlipMax = 2`, `MinVoice = 3`, `Recent = 3`, `EndSilence = 2`, `MaxAge = 4` frames. They keep the code's order (`minSpeechMs` 300 ms < measured blips 725-1236 ms < `minVoiceSeconds` 1.5 s), not its sizes.
+Bounds (`HudBlip-*.cfg`): `MinSpeech = 1`, `BlipMax = 2`, `MinVoice = 1`, `Recent = 3`, `EndSilence = 2`, `MaxAge = 4` frames. They keep the code's order (`minSpeechMs` 300 ms, `minVoiceSeconds` 0.09 s since f4bf3e9, both below the measured blips 725-1236 ms; before it the gate was 1.5 s, above them), not its sizes.
 
 Assumptions: `dictation.echoCancellation` is not `false` (the user's config), so the voice activity gate is on and the detector exists; `noWakeWord` is on; `lastAutomaticBlock` is nil or `noVoiceActivity` (no app holds the mic); the detector is on for every voice frame and never on in silence; a blip on noise lasts less than `minVoiceSeconds`; the agreement recognizers work and agree on no words for noise (a recognizer that throws confirms the session on both platforms, which would show the HUD on noise); on Windows `agreedCharacters != null`; a wake word needs a voice.
 
