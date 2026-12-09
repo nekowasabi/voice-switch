@@ -1,6 +1,6 @@
 # HUD glyphs
 
-A 64x40 HUD at the top center of the focused display shows the dictation from the wake word until superwhisper has finished with it, then closes. Superwhisper's own HUD is meant to be off, so this is the only one. The HUD draws vector glyphs (`HUDLabel` + `HUDGlyphView` in `MacApp.swift`, `HudGlyph` in `DictationHud.cs`), not emoji: emoji rendered differently on each OS and read as decoration. The two platforms share one 24x24 design space and one set of glyph names.
+A 64x40 HUD at the top center of the focused display shows the dictation from the wake word until superwhisper has finished with it, then closes. Superwhisper's own HUD is meant to be off, so this is the only one. The HUD draws vector glyphs (`HUDLabel` in `HudView.swift`, `HUDGlyphView` in `MacApp.swift`, `HudGlyph` in `DictationHud.cs`), not emoji: emoji rendered differently on each OS and read as decoration. The two platforms share one 24x24 design space and one set of glyph names.
 
 ## Sub-features
 
@@ -16,7 +16,7 @@ A 64x40 HUD at the top center of the focused display shows the dictation from th
 
 Acceptance, checked by `$V hud`:
 
-1. The 9 glyphs are distinct, each is centered in the 64x40 HUD, and none is larger than the HUD.
+1. The 10 glyphs are distinct, each is centered in the 64x40 HUD, and none is larger than the HUD.
 2. Sequences on the real HUD hold: `ended-then-done`, `failed-hides`, `new-dictation-wins`, `saved-survives-done`, `dropped-ended-hides`, `notice-then-phase`.
 3. `direct=polished|heard-nothing|esc-deleted|esc-empty ok`, each within 2.5 s: `awaitDirectRun` waits on superwhisper's placeholder meta.json and ends on the judged one (done, failed), and treats a run folder that is deleted or stays empty 1.5 s after the mic closes as Esc (cancelled, HUD closes without the failed glyph). Measured on real superwhisper 2026-10-17: a stop writes meta.json within 0.2 s of the mic closing; Esc deletes the folder at the same moment, and once left it empty.
 4. The Mac `HUDLabel` names equal the Windows `HudGlyph` names (`parity.diff` is empty), so neither platform can grow a state the other lacks.
@@ -37,7 +37,7 @@ Preconditions:
 - `$V build` on the tree you are proving. `$V doctor` built-from matches HEAD and dirty count.
 
 - **Glyphs and sequences.** `VS_RUN_ID=<id> $V hud`. Proof is the ten `phase=... glyph=... centered=yes` lines, six `sequence=<name> ok` lines, four `direct=<name> ok` lines, `PASS: every HUD glyph is distinct, centered, and fits the HUD; every sequence holds`, and the two `ok` source lines.
-- **Listener drives delivery.** Copy `config.stop-auto.json` to your scratchpad with `"superwhisperMode": "vs-verify-missing"`, then `$V say busy-speech "[[slnc 1500]] 今日の会議は三時からです [[slnc 3000]]"` and `SIMULATE_REALTIME=1 VS_RUN_ID=<id> $V run busy-speech <config>`. `stdout.txt` must show `phase: recording`, `phase: idle`, `delivery: processing`, `dictation recognition: complete`, `delivery: done`, in that order. Proven 2026-10-17 (run `hud-delivery2`). No superwhisper is touched.
+- **Listener drives delivery.** Copy `config.stop-auto.json` to your scratchpad with `"superwhisperMode": "vs-verify-missing"`, then `$V say busy-speech "[[slnc 1500]] 今日の会議は三時からです [[slnc 3000]]"` and `SIMULATE_REALTIME=1 VS_RUN_ID=<id> $V run busy-speech <config>`. `stdout.txt` must show `phase: autoRecording` (it was `phase: recording` before 8316b74), `phase: idle`, `delivery: processing`, `dictation recognition: complete`, `delivery: done`, in that order. Proven 2026-10-17 (run `hud-delivery2`). No superwhisper is touched.
 - Evidence: `evidence/<id>/hud/glyphs.txt`, `mac-glyphs.txt`, `windows-glyphs.txt`, `parity.diff`.
 
 ## Gotchas
