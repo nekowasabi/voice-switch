@@ -8,12 +8,12 @@
 stateDiagram-v2
     [*] --> Idle
     state "Idle（HUD なし）" as Idle
-    state "Phrase（声らしい音が続く、マイク HUD なし）" as Phrase
+    state "Phrase（声らしい音が続く。Silero と HAL が 300 ms 声と判定したら灰色のマイク waiting）" as Phrase
     state "Recog（発話の文字起こし）" as Recog
     state "WakeWaiting（HUD waiting、アクションならアイコン）" as WakeWaiting
     state "WakeRecording（HUD recording）" as WakeRec
-    state "AutoUnconfirmed（本文後の自動セッション未確認、HUD なし）" as AutoU
-    state "AutoConfirmed（HUD recording）" as AutoC
+    state "AutoUnconfirmed（本文後の自動セッション未確認、灰色のマイク waiting）" as AutoU
+    state "AutoConfirmed（HUD autoRecording、青）" as AutoC
     state "Handoff（superwhisper または POST）" as Handoff
 
     Idle --> Phrase: T1 isSpeech
@@ -34,7 +34,7 @@ stateDiagram-v2
 
 | 遷移 | 条件 | ログ |
 |---|---|---|
-| T1 | `Segmenter.isSpeech`（rms がしきい値超え、または HAL） | なし。待機中のフレーズだけではマイク HUD を表示しない |
+| T1 | `Segmenter.isSpeech`（rms がしきい値超え、または HAL） | なし。待機中のフレーズは、声と判定した 300 ms 後（`MacDictationSession.heardVoice`）に灰色のマイクだけを出す |
 | T2 | `hangoverMs` の無音 | `voice: phrase ... -> shorter than minSpeechMs` / `automatic wake blocked: no voice activity` |
 | T3 | `longEnough`、`NoWakePolicy.onSpeech`、`automaticWakeAllowed()`（HAL が 1.5 s 以上、またはその終了後 1.5 s 以内） | `dictation session: automatic`、`-> session opened` |
 | T4 | Segmenter が `.utterance` を出す | `dictation recognition: complete` |
@@ -71,6 +71,6 @@ stateDiagram-v2
 ## 修正した点滅の 2 つの経路（Mac）
 
 1. Idle で雑音が HAL を鳴らして `phraseHAL > 0` になっても、Phrase では `.idle` のままでマイク HUD は表示しない。追従待機の既存条件を満たす場合の `.followup` は変更していない。
-2. 1.5 s 以上話した直後の 1.5 s は `voiceRecentlyActive()` が真なので、雑音で T3 の自動セッションが開くことはある。ただし AutoUnconfirmed は `.idle` のままで、T10 の語の一致確認後にマイク HUD を表示する。確認後の `.recording` / `.stopping` は維持する。
+2. 1.5 s 以上話した直後の 1.5 s は `voiceRecentlyActive()` が真なので、雑音で T3 の自動セッションが開くことはある。ただし AutoUnconfirmed は灰色のマイク（`.waiting`）だけを出し、T10 の語の一致確認後に青の `.autoRecording` を表示する。確認後の `.stopping` は維持する。
 
 Windows はどちらの場合も Idle のままで、HUD は出ない。ただし `agreedCharacters` が null の構成では、自動セッションがすぐ Confirmed 扱いになる。
