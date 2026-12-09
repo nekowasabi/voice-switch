@@ -29,6 +29,7 @@ Shared core (same IDs and pass conditions on both OSes):
 - `SG6` accuracy report: own accept rate and other reject rate at ~1 s and 3 s+, over at least 3 thresholds. The 2026-10-16 measurement above is the first one; it ran on sherpa-onnx, not the app.
 - `SG7` fail-open: with no enrollment or a missing or failing model, behavior is exactly today's, and stdout says the gate is unavailable.
 - `SG8` kept audio is the original: every kept sample is bit-identical to the recording, and only whole cut segments are missing.
+- `SG9` live cancel (source only, not run here): since f4bf3e9 an open automatic session re-scores the audio so far (first at 1.5 s, then every further 1.2 s). A reject logs `dictation cancelled: automatic audio was another speaker` and blocks automatic start for 1500 ms (`armOtherSpeakerCooldown`, `automatic wake blocked: other speaker cooldown`). The enrollment needed to run it is missing on this Mac.
 - `SG9` automatic sessions: an automatic recording under 3 s logs `speaker gate: skipped, <ms> ms is under 3000 ms` and goes on. One of 3 s+ logs `speaker gate: score=<s> ms=<t>`, and below the threshold it logs `dictation dropped: automatic audio was another speaker` and never reaches Superwhisper.
 - `SG10` enrollment and matching use the same path: enrollment audio goes through the same capture and processing as live matching.
 
