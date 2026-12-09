@@ -251,9 +251,9 @@ LaunchServices、実マイク、Superwhisper の録音・文字起こし・貼�
 
 自動録音は、Superwhisper を開く前に次の 3 つの確認を通ります。ウェイクワードと Ctrl+Shift+F10 の録音には適用しません。
 
-1. 長さが `noWakeWord.minHandoffMs`（既定 1000 ms）以上あること。短ければ `dictation dropped: automatic audio shorter than minHandoffMs` と記録して捨てます。
+1. 有声区間（前後の無音・微弱雑音を除いた区間）が `noWakeWord.minHandoffMs`（既定 500 ms）以上あること。短ければ `dictation dropped: automatic audio shorter than minHandoffMs` と記録して捨てます。
 2. Silero VAD が、32 ms の窓のうち 1 つ以上で声を検出すること。打鍵音や物音はここで `dictation dropped: automatic audio had no speech` として捨てます。Mac と Windows で同じモデルを使います。
-3. 2 つの認識器の書き起こしに、順序どおり共通する文字が 3 文字以上あること。Mac は Apple Speech と Whisper large-v3-turbo、Windows は [speech.cpp](https://github.com/nyosegawa/speech.cpp) の parakeet-tdt_ctc-0.6b-ja と Qwen3-ASR 0.6B を使います（BUILD.md を参照）。咳払いからは認識器ごとに別の言葉が出ますが、話した言葉はどちらでも同じになります。咳払いは `dictation agreement: shared=<n>` に続けて `dictation dropped: automatic audio had no agreed words` と記録して捨てます。この確認で、Superwhisper が開くまでが約 0.4 秒延びます。一致するまで HUD は録音中を出さないので、咳払いで HUD が点滅しません。録音中に一致した録音は、渡す前の確認を省きます。
+3. 2 つの認識器の書き起こしから単独のフィラー・息・咳・相づちだけの発話を除いたうえで、順序どおり共通する文字が 3 文字以上あること。Mac は Apple Speech と `speech.cpp` の `parakeet-tdt_ctc-0.6b-ja-dialogue`（未導入時は Whisper large-v3-turbo へフォールバック）、Windows は [speech.cpp](https://github.com/nyosegawa/speech.cpp) の `parakeet-tdt_ctc-0.6b-ja-dialogue` と Qwen3-ASR 0.6B を使います（BUILD.md を参照）。咳払いからは認識器ごとに別の言葉が出ますが、話した言葉はどちらでも同じになります。咳払いやフィラーは `dictation agreement: shared=<n>` に続けて `dictation dropped: automatic audio had no agreed words` と記録して捨てます。録音中に一致した録音は、渡す前の確認を省きます。
 
 「うん」「はい」のような短い相づちは、3 つ目の確認で捨てられることがあります。Silero のモデルや認識器（Mac は Whisper、Windows は speech.cpp）を読み込めないときは、その旨を記録し、その確認を飛ばして渡します。`voice-switch --check a.wav` は、標準エラーに `voiced=` と `agreed=`、2 つの書き起こしを出します。ファイルが残る理由と捨てられる理由を確かめるときに使えます。
 

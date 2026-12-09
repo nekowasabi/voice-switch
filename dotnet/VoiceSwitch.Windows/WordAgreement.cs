@@ -14,7 +14,9 @@ namespace VoiceSwitch.Windows;
 public static class WordAgreement
 {
     // Qwen3-ASR left on auto writes short Japanese in Chinese (うん as 嗯), so it is held to Japanese.
-    public static readonly (string Name, string[] Flags)[] Models = [("parakeet-tdt_ctc-0.6b-ja", []), ("qwen3-asr-0.6b", ["--language=ja"])];
+    private const string DialogueModel = "parakeet-tdt_ctc-0.6b-ja-dialogue";
+    private const string LegacyParakeetModel = "parakeet-tdt_ctc-0.6b-ja";
+    public static readonly (string Name, string[] Flags)[] Models = [(DialogueModel, []), ("qwen3-asr-0.6b", ["--language=ja"])];
     private static readonly SpeechWorker[] Workers = Models.Select(model => new SpeechWorker(model.Name, model.Flags)).ToArray();
 
     // Loading the models, and fetching 1.3 GB of them on the first run, takes far longer than a recording; pay it at launch.
@@ -24,7 +26,7 @@ public static class WordAgreement
     public static async Task<int> CountAsync(ImmutableArray<short> samples)
     {
         var texts = await TranscribeAsync(samples);
-        return NoWakePolicy.AgreedCharacters(texts[0], texts[1]);
+        return NoWakePolicy.AgreedForGate(texts[0], texts[1]);
     }
 
     // One transcript per model, in the order of Models.
@@ -108,39 +110,23 @@ public static class WordAgreement
 
         private async Task<Process> StartAsync()
         {
+            var executable = Executable() ?? throw new FileNotFoundException("speech.cpp is not installed (speech.exe not found)");
             try
             {
-                var psi = new ProcessStartInfo(Executable() ?? throw new FileNotFoundException("speech.cpp is not installed (speech.exe not found)"))
+                return await StartModelAsync(executable, model);
+            }
+            catch (InvalidOperationException ex) when (model == DialogueModel)
+            {
+                Log.Info($"word agreement: {model} unsupported by installed speech.cpp (run 'speech update'), falling back to {LegacyParakeetModel}: {ex.Message}");
+                try
                 {
-                    RedirectStandardInput = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
-                    StandardOutputEncoding = Encoding.UTF8,
-                    StandardErrorEncoding = Encoding.UTF8,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                };
-                foreach (var argument in (string[])["worker", model, .. flags]) psi.ArgumentList.Add(argument);
-                var process = ChildProcessJob.Start(psi);
-                // Drained from the start: a worker blocked on a full stderr pipe (model download progress) would never answer.
-                var stderr = process.StandardError.ReadToEndAsync();
-                while (true)
+                    return await StartModelAsync(executable, LegacyParakeetModel);
+                }
+                catch (Exception fallbackEx)
                 {
-                    var line = await process.StandardOutput.ReadLineAsync();
-                    if (line is null)
-                    {
-                        await process.WaitForExitAsync();
-                        throw new InvalidOperationException($"exited {process.ExitCode}: {(await stderr).Trim()}");
-                    }
-                    using var message = JsonDocument.Parse(line);
-                    var type = message.RootElement.GetProperty("type").GetString();
-                    if (type == "ready")
-                    {
-                        Log.Info($"word agreement: {model} ready pid={process.Id}");
-                        return process;
-                    }
-                    if (type == "fatal") throw new InvalidOperationException(message.RootElement.GetProperty("error").GetProperty("message").GetString());
+                    lock (sync) failedAt = DateTime.UtcNow;
+                    Log.Info($"word agreement: {LegacyParakeetModel} unavailable, automatic recordings skip word agreement: {fallbackEx.Message}");
+                    throw;
                 }
             }
             catch (Exception ex)
@@ -148,6 +134,47 @@ public static class WordAgreement
                 lock (sync) failedAt = DateTime.UtcNow;
                 Log.Info($"word agreement: {model} unavailable, automatic recordings skip word agreement: {ex.Message}");
                 throw;
+            }
+        }
+
+        private async Task<Process> StartModelAsync(string executable, string targetModel)
+        {
+            var psi = new ProcessStartInfo(executable)
+            {
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardInputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (var argument in (string[])["worker", targetModel, .. flags]) psi.ArgumentList.Add(argument);
+            var process = ChildProcessJob.Start(psi);
+            // Drained from the start: a worker blocked on a full stderr pipe (model download progress) would never answer.
+            var stderr = process.StandardError.ReadToEndAsync();
+            while (true)
+            {
+                var line = await process.StandardOutput.ReadLineAsync();
+                if (line is null)
+                {
+                    await process.WaitForExitAsync();
+                    throw new InvalidOperationException($"exited {process.ExitCode}: {(await stderr).Trim()}");
+                }
+                using var message = JsonDocument.Parse(line);
+                var type = message.RootElement.GetProperty("type").GetString();
+                if (type == "ready")
+                {
+                    Log.Info($"word agreement: {targetModel} ready pid={process.Id}");
+                    return process;
+                }
+                if (type == "fatal")
+                {
+                    var error = message.RootElement.GetProperty("error").GetProperty("message").GetString();
+                    try { process.Kill(); } catch (InvalidOperationException) { }
+                    throw new InvalidOperationException(error);
+                }
             }
         }
 

@@ -6,7 +6,7 @@ A 64x40 HUD at the top center of the focused display shows the dictation from th
 
 - `waiting` (microphone): the wake word was heard, speak now.
 - `recording` (red dot with a pulse ring): recording is confirmed, or superwhisper holds the mic after its own toggle key.
-- `autoRecording` (blue dot with a pulse ring): an automatic recording with no wake word, shown once its words are agreed.
+- `autoRecording` (blue dot with a pulse ring): an automatic (no wake word) recording is confirmed (`Ink.blue`; `MacApp.swift` shows `origin.isAutomatic ? .autoRecording : .recording`). The blue is read from source, not from a screenshot.
 - `processing` (spinning arc): superwhisper works on the recording. A stop-word end shows it at once; a short recording dropped before handoff hides it after 1.5 s.
 - `done` (green check): superwhisper's run is judged (`delivery: done`, `superwhisper direct: done`); shown 1 s, then the HUD closes.
 - `failed` (red cross): no result within 30 s or no words; shown 3 s, then hidden.
