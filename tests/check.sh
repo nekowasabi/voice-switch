@@ -55,6 +55,8 @@ model "tla+ sticky delivery" sh .claude/skills/verify-sticky-mode/check.sh
 model "tla+ sticky breaks" sh .claude/skills/verify-sticky-mode/break.sh
 model "tla+ sticky finding F1" sh .claude/skills/verify-sticky-mode/finding.sh
 model "tla+ hud blip break" sh .claude/skills/verify-hud-blip/break.sh
+model "tla+ boundary (mac utterance)" sh .claude/skills/verify-voice-switch-mac/boundary/check.sh
+model "tla+ boundary break" sh .claude/skills/verify-voice-switch-mac/boundary/break.sh
 
 # Why: run one after another these steps took 124-134 s (2026-11-30), over the budget; each compiles its own harness
 # into its own temp dir, so from here on step starts them side by side. Each keeps its output in its own log, printed

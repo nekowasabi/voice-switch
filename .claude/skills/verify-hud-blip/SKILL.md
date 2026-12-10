@@ -18,7 +18,7 @@ Users saw the mic HUD flash again and again with nobody talking to the app (2026
 
 ## Status
 
-**A 案を採用済み。macOS は 198 状態、Windows は 194 状態を探索し、両性質を満たした**（2026-10-31 に再実行、終了コードはともに 0）。修正した点滅経路は次の 2 つ。
+**A 案を採用済み。macOS・Windows とも両性質を満たす**。修正した点滅経路は次の 2 つ。
 
 1. **待機中のフレーズ。** 雑音で `speechFrames > 0` と `phraseHAL > 0` になっても、`dictation == nil` なら `.idle`（`MacDictationSession.inFollowupWindow` と設定が追従待機を許す場合は `.followup`）。旧規則の `.hearing` は削除した。2026-12-03 から、Silero と HAL がともに 90 ms（#141 で 300 ms から短縮）声と判定したフレーズは灰色のマイク（`.waiting`）を出す（`MacDictationSession.heardVoice`）。有声の咳では出うることを利用者が認めた。録音の点（赤・青）はこの性質の対象のまま。
 2. **発声直後の自動セッション。** `voiceRecentlyActive()` により物音でセッションが開く経路は残るが、本文を聞いた自動セッションは `confirmed == false` の間、灰色のマイク（`.waiting`）だけを出す（2026-12-03 まで `.idle`）。確認後は青の `.autoRecording` / `.stopping` になる。ウェイクワードとアクションの本文待ちは `.waiting` を保つ。
@@ -33,7 +33,7 @@ sh .claude/skills/verify-hud-blip/check.sh windows
 sh .claude/skills/verify-hud-blip/break.sh
 ```
 
-Pinned TLC v1.7.4 (`tla2tools.jar`, sha256 checked by the script, fetched with an authenticated `gh` into `~/.cache/tla2tools-v1.7.4/` on first run, shared with `verify-hud-noise` and `verify-meet-pause`). Needs Java 11+ (`brew install openjdk` on the Mac). 合格時の出力は `Model checking completed. No error has been found.`。今回の実測は macOS 198 状態、Windows 194 状態。`sh check.sh <platform> <other.tla>` で写しを検査できる。`break.sh` は旧規則の写しだけを検査し、検査の非 0 終了と `Invariant NoiseNeverShowsHud is violated` の両方を確認したときだけ終了コード 0 を返す。今回も終了コード 0。
+Pinned TLC v1.7.4 (`tla2tools.jar`, sha256 checked by the script, fetched with an authenticated `gh` into `~/.cache/tla2tools-v1.7.4/` on first run, shared with `verify-hud-noise` and `verify-meet-pause`). Needs Java 11+ (`brew install openjdk` on the Mac). 合格時の出力は `Model checking completed. No error has been found.`。`sh check.sh <platform> <other.tla>` で写しを検査できる。`break.sh` は旧規則の写しだけを検査し、検査の非 0 終了と `Invariant NoiseNeverShowsHud is violated` の両方を確認したときだけ終了コード 0 を返す。今回も終了コード 0。
 
 Read every result, pass or fail, with the `/statechart` skill: a violation as its shortest path in plain words, a pass as a chart of the states. `statechart.md` next to this file is a hand-drawn chart of the real code path from sound to judgement on both platforms; keep it in step with the model.
 
@@ -76,7 +76,7 @@ Sync commit: `cf89a2f` の作業ツリー（未コミット）。A 案の表示�
 
 Bounds (`HudBlip-*.cfg`): `MinSpeech = 1`, `BlipMax = 2`, `MinVoice = 1`, `Recent = 3`, `EndSilence = 2`, `MaxAge = 4` frames. They keep the code's order (`minSpeechMs` 300 ms, `minVoiceSeconds` 0.09 s since f4bf3e9, both below the measured blips 725-1236 ms; before it the gate was 1.5 s, above them), not its sizes. Since #141 the blip rejection moved to Silero via `MacDictationSession.readyForAutomaticStart` / `heardVoice`, which the model does not have; `NoiseNeverShowsHud` still rests on `confirmed`.
 
-Assumptions: `dictation.echoCancellation` is not `false` (the user's config), so the voice activity gate is on and the detector exists; `noWakeWord` is on; `lastAutomaticBlock` is nil or `noVoiceActivity` (no app holds the mic); the detector is on for every voice frame and never on in silence; a blip on noise lasts less than `minVoiceSeconds`; the agreement recognizers work and agree on no words for noise (a recognizer that throws confirms the session on both platforms, which would show the HUD on noise); on Windows `agreedCharacters != null`; a wake word needs a voice; no speaker gate is configured or the voice is the enrolled speaker (since #141 a rejected speaker ends the automatic session with a cooldown, a path the model does not have).
+Assumptions: `dictation.echoCancellation` is not `false` (the user's config), so the voice activity gate is on and the detector exists; `noWakeWord` is on; `lastAutomaticBlock` is nil or `noVoiceActivity` (no app holds the mic); the detector is on for every voice frame and never on in silence; a blip on noise lasts less than `minVoiceSeconds`; the agreement recognizers work and agree on no words for noise, and a voice says more than fillers (since #143 a filler-only transcript counts as no words and never confirms) (a recognizer that throws confirms the session on both platforms, which would show the HUD on noise); on Windows `agreedCharacters != null`; a wake word needs a voice; no speaker gate is configured or the voice is the enrolled speaker (since #141 a rejected speaker ends the automatic session with a cooldown, a path the model does not have).
 
 Windows で一致認識器がない場合は `Confirmed(session)` が自動セッション開始時から真となり、物音でも表示され得る。この構成はモデルの仮定外。
 
@@ -96,7 +96,7 @@ Mirror the code change in `HudMac` / `HudWindows` or `Frame`, run both platforms
 
 Variants（2026-10-31。A 案は採用済み、旧規則への退行は今回実行、その他は過去の試行）:
 
-- **Fix A 採用済み**（`HudMac == dict = "wake" \/ (dict = "auto" /\ confirmed)`）：今回の検査で両性質に合格、198 状態。確認前の自動セッションでもマイクを出し続ける旧挙動を廃止した。
+- **Fix A 採用済み**（`HudMac == dict = "wake" \/ (dict = "auto" /\ confirmed)`）：両性質に合格。確認前の自動セッションでもマイクを出し続ける旧挙動を廃止した。
 - **旧 Mac 規則への退行**：今回の `break.sh` が `NoiseNeverShowsHud` 違反を検出し、終了コード 0。元モデルは書き換えない。
 - **Fix B、待機中の `.hearing` だけを声活動条件で制限**（`... (speechFrames > 0 /\ phraseHAL /\ (halRun >= MinVoice \/ sinceVoice < Recent))`）：過去の試行では、未確認の自動セッションによる経路 2 が残って失敗した。今回の採用案ではない。
 - **Break, Windows shows an unconfirmed session** (`HudWindows == dict # "none"`, i.e. `Confirmed` always true at DictationRuntime.cs:978): fails `NoiseNeverShowsHud` in 2 states.

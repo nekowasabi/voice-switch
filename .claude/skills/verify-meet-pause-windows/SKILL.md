@@ -39,7 +39,7 @@ These rules come out of the model. Each one has a broken variant below that fail
 sh .claude/skills/verify-meet-pause-windows/check.sh
 ```
 
-Pinned TLC v1.7.4 (`tla2tools.jar`, sha256 checked by the script, fetched with an authenticated `gh` into `~/.cache/tla2tools-v1.7.4/` on first run). Needs Java 11+ (on this WSL: `mise use -g java@temurin-21`). About 2 s. A pass ends with `Model checking completed. No error has been found.` (35160 distinct states at the sync commit). `sh check.sh <other.tla>` checks a copy, which is how broken variants are tried.
+Pinned TLC v1.7.4 (`tla2tools.jar`, sha256 checked by the script, fetched with an authenticated `gh` into `~/.cache/tla2tools-v1.7.4/` on first run). Needs Java 11+ (on this WSL: `mise use -g java@temurin-21`). About 2 s. A pass ends with `Model checking completed. No error has been found.`. `sh check.sh <other.tla>` checks a copy, which is how broken variants are tried.
 
 Read every result, pass or fail, with the `/statechart` skill. It shows a violation as its shortest path in plain words, and a pass as a chart of the states.
 

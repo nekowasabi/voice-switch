@@ -34,7 +34,7 @@ Override the root with `VS_VERIFY_ROOT=<dir>`.
 $V doctor
 ```
 
-It checks that the binary exists, that the Japanese voice `Kyoko` is installed, and that `--vad-selftest` exits 0. The self-test also fails when the bundled Silero model is missing or the Whisper model is not at `~/Library/Application Support/voice-switch/models/ggml-large-v3-turbo-q5_0.bin`. `make model` downloads the Whisper model (550 MB) without installing the app. The FAIL line quotes the self-test's reason. Doctor also prints the commit and dirty-file count of the build next to the repo's current values. If they differ from what you are proving, rebuild. It also warns about runs that never finished.
+It checks that the binary exists, that the Japanese voice `Kyoko` is installed, and that `--vad-selftest` exits 0. The self-test also fails when the bundled Silero model is missing or when neither speech.cpp's `speech` nor the Whisper model (`~/Library/Application Support/voice-switch/models/ggml-large-v3-turbo-q5_0.bin`) is installed. `make model` downloads the Whisper model (550 MB) without installing the app. The FAIL line quotes the self-test's reason. Doctor also prints the commit and dirty-file count of the build next to the repo's current values. If they differ from what you are proving, rebuild. It also warns about runs that never finished.
 
 ## Drive
 
@@ -78,7 +78,7 @@ The last line compares the user's real `proposals.jsonl`, triage cache, changelo
 
 ## Formal checks and the state machine
 
-[features/README.md](features/README.md) has a "Formal check" column that names, for each feature, the `verify-*` skill that model-checks or exhaustively checks its ordering or inputs. Run that skill for the order of events and this skill for what the built binary does. `boundary/` holds a state machine of one utterance crossing config, Superwhisper, the journal, the tmux pane, triage and send; read its results with the `/statechart` skill. Its rule `DeliveredNotListed` is adopted and the wake path holds it since #99; `tests/macos/PaneTriage/run.sh` in `tests/check.sh` is its regression check. The model itself still writes `null` before routing (the pre-#99 order) and still breaks the rule; it has not been updated or rerun since #99. [features/pane-triage.md](features/pane-triage.md) is the runtime journey for it, expected to pass, and says what blocks driving it on the real app here.
+[features/README.md](features/README.md) has a "Formal check" column that names, for each feature, the `verify-*` skill that model-checks or exhaustively checks its ordering or inputs. Run that skill for the order of events and this skill for what the built binary does. `boundary/` holds a state machine of one utterance crossing config, Superwhisper, the journal, the tmux pane, triage and send; read its results with the `/statechart` skill. Its rule `DeliveredNotListed` is adopted and the wake path holds it since #99; `tests/macos/PaneTriage/run.sh` in `tests/check.sh` is its regression check. `boundary/check.sh` checks the model and `boundary/break.sh` checks that it still fails when a delivered text is journaled as history. [features/pane-triage.md](features/pane-triage.md) is the runtime journey for it, expected to pass, and says what blocks driving it on the real app here.
 
 ## Evidence
 
