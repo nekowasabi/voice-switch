@@ -37,7 +37,7 @@ Users reported the mic HUD staying on screen for good after dictating (2026-10-2
 sh .claude/skills/verify-hud-noise/check.sh
 ```
 
-Pinned TLC v1.7.4 (`tla2tools.jar`, sha256 checked by the script, fetched with an authenticated `gh` into `~/.cache/tla2tools-v1.7.4/` on first run, shared with `verify-meet-pause`). Needs Java 11+. 合格出力は `Model checking completed. No error has been found.`。今回の実測は 60 状態、終了コード 0。`sh check.sh <other.tla>` で写しを検査できる。
+Pinned TLC v1.7.4 (`tla2tools.jar`, sha256 checked by the script, fetched with an authenticated `gh` into `~/.cache/tla2tools-v1.7.4/` on first run, shared with `verify-meet-pause`). Needs Java 11+. 合格出力は `Model checking completed. No error has been found.`。`sh check.sh <other.tla>` で写しを検査できる。
 
 Read every result, pass or fail, with the `/statechart` skill: a violation as its shortest path in plain words, a pass as a chart of the states.
 
