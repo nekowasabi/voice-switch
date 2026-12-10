@@ -7,7 +7,7 @@ The delay is serial: the segmenter closes the utterance `hangoverMs` after the l
 ## Sub-features
 
 - **AL1 real-mic breakdown (`$V latency log`).** Every action launch in `~/Library/Logs/voice-switch.log` with the `voice: phrase` line that opened it: `voiced`, `energy`, `hal`, and `hal_only = voiced - energy` (frames only the HAL detector called voice), plus `est_word_end_to_hud = hal_only + hangoverMs (+ stt)`. Read-only; this is the only item that sees the user's real mic and HAL detector.
-- **AL2 synthetic floor and hangover sweep (`$V latency sim [word]`).** The lone word through `--simulate` (energy VAD only, no HAL) at `hangoverMs` 300 / 150 / 60 (`VS_HANGOVERS` overrides). Per row: what Apple Speech heard, `stt_ms`, whether `phase: waiting` fired, and `est_word_end_to_hud = hangoverMs + 30 + stt`. A row whose `heard` is not the word, or `phase_waiting=0`, means that hangover splits the word and the action misses.
+- **AL2 synthetic floor and hangover sweep (`$V latency sim [word]`).** The lone word through `--simulate` (energy VAD only, no HAL) at `hangoverMs` 300 / 150 / 60 (`VS_HANGOVERS` overrides). Per row: what Apple Speech heard, `stt_ms`, whether `phase: waiting` fired, and `est_word_end_to_hud = hangoverMs + 30 + stt`. When the early probe opened the action there is no `heard:` line; `heard` then comes from the `early:` line and the estimate is the probe's `energySilentMs + sttMs`. A row whose `heard` is not the word, or `phase_waiting=0`, means that hangover splits the word and the action misses.
 
 Proven 2026-11-03 on HEAD 808d9f4 (dirty=2: this skill only):
 

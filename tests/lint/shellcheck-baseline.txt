@@ -1380,8 +1380,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:swift build -c release --package-path "$REPO" --build-path "$BUILD" > "$ROOT/build.log" 2>&1 || { tail -n 20 "$ROOT/build.log"; exit 1; }
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:table=$EVID/$lrun/latency.tsv
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:table=$EVID/$lrun/latency.tsv
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:total=-; [ -n "$stt" ] && [ "$waiting" -gt 0 ] && total=$((h + 30 + stt))
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:total=-; [ -n "$stt" ] && [ "$waiting" -gt 0 ] && total=$((h + 30 + stt))
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:voiced=$(printf '%s' "$phrase" | sed -n 's/.*voicedMs=\([0-9]*\).*/\1/p')
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:waiting=$(grep -c 'phase: waiting' "$out/stdout.txt" || true)
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:wav=$FIX/$fixture.aiff
