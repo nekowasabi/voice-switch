@@ -4,9 +4,6 @@
 # Heavier checks (mutants, the real binary in --simulate) run before a PR only: see .claude/skills/verify-triage-execution.
 set -eu
 cd "$(dirname "$0")/.."
-# Why: scripts must run on Python 3.11 (9efd038 removed 3.12-only syntax); an older python3 fails later with a bare TypeError.
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || {
-  echo "FAIL python3 is $(python3 --version 2>&1); tests/ and scripts/ need 3.11+ first on PATH (CI pins 3.11 in .github/workflows/macos.yml)"; exit 1; }
 start=$(date +%s); slow=""; slowest=0; side=false
 note() { # note <name> <seconds>: print a step's duration and keep the slowest for the budget message
   printf -- '-- %s: %s s\n' "$1" "$2"; if [ "$2" -gt "${slowest}" ]; then slowest=$2; slow=$1; fi
@@ -22,6 +19,12 @@ full=false; if [ "${CHECK_FULL:-}" = 1 ]; then full=true; fi
 model() {
   if [ "${full}" = true ]; then step "$@"; else printf '== %s: SKIP, run CHECK_FULL=1 sh tests/check.sh (pre-push does)\n' "$1"; fi
 }
+# Why: the scripts use 3.11 features (datetime.UTC); on macOS's 3.9 every Python step died with an unrelated traceback.
+if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
+  pyver=$(python3 --version 2>&1)
+  echo "FAIL python3 is ${pyver}; tests need 3.11+ (macOS CI uses 3.11): put a newer python3 first on PATH" >&2
+  exit 1
+fi
 step "budget (model size)" sh tests/budget.sh
 step "diff rules" sh tests/diff_rules.sh
 step "verification coverage" sh tests/coverage_gate.sh
@@ -75,6 +78,7 @@ step "swift macOS dictation session" sh tests/macos/MacDictationSession/run.sh
 step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
 step "swift HUD view" sh tests/macos/HudView/run.sh
 step "swift pane triage (DeliveredNotListed)" sh tests/macos/PaneTriage/run.sh
+step "swift wake action triage (unsent action reopened)" sh tests/macos/WakeActionTriage/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh

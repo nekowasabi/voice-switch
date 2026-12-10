@@ -208,6 +208,15 @@ public func trimQuietHead(_ samples: [Float], rate: Double) -> ArraySlice<Float>
     return samples.dropFirst(max(0, first - keep))
 }
 
+/// Drops trailing silence and faint room breath beyond 150 ms after the last speech-level sample.
+public func trimQuietTail(_ samples: ArraySlice<Float>, rate: Double) -> ArraySlice<Float> {
+    let speech: Float = 300 / 32768
+    let keep = Int(rate * 150 / 1000)
+    guard let last = samples.lastIndex(where: { abs($0) >= speech }) else { return samples }
+    let end = min(samples.endIndex, last + 1 + keep)
+    return samples[samples.startIndex..<end]
+}
+
 /// Synthetic tones through the Segmenter — no Speech/AVFoundation required.
 public func vadSelftest() {
     // RESEARCH hyp 2: deadline helper matches Windows TranscribeDeadline (no Apple Speech needed).

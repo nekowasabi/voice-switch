@@ -220,7 +220,8 @@ func check(_ paths: [String], cfg: Config) async throws {
         FileHandle.standardError.write(Data("\(path)\tvoiced=\(try SpeechGate.voicedWindows(samples))\n".utf8))
         let apple = try await transcribe(samples, locale: locale).text
         let whisper = (try? WhisperGate.transcribe(samples)) ?? "<unavailable>"
-        FileHandle.standardError.write(Data("\(path)\tagreed=\(NoWakePolicy.agreedCharacters(apple, whisper))\tapple=\(apple)\twhisper=\(whisper)\n".utf8))
+        let agreed = whisper == "<unavailable>" ? 0 : NoWakePolicy.agreedWithWhisper(apple: apple, whisper: whisper)
+        FileHandle.standardError.write(Data("\(path)\tagreed=\(agreed)\tapple=\(apple)\twhisper=\(whisper)\n".utf8))
     }
 }
 
@@ -918,7 +919,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     }
     var result: String?
     var launched = false
-    let trimmedForHandoff = Array(trimQuietHead(samples, rate: rate))
+    let trimmedForHandoff = Array(trimQuietTail(trimQuietHead(samples, rate: rate), rate: rate))
     do {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try writeWAV(trimmedForHandoff, to: wav)
@@ -973,9 +974,11 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     }
     if let action {
         // Journaled before it runs: an action row never reaches triage, so a POST the receiver already processed is not resent.
+        // Only a failure before anything left the machine reopens it for triage.
         DictationJournal.note(sessionID, delivery: .action)
         guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }
-        _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier)
+        _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier,
+                                    onNotSent: { DictationHistory.shared.reopenForTriage(sessionID) })
         return .delivered
     }
     guard let route = await deliverWakeDictation(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration,
@@ -988,7 +991,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
 }
 
 func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: Bool = false, quiet: Bool = false,
-                       onFailure: ((String) -> Void)? = nil) async -> Bool {
+                       onFailure: ((String) -> Void)? = nil, onNotSent: (() -> Void)? = nil) async -> Bool {
     switch action.delivery {
     case .post(let url):
         do {
@@ -999,6 +1002,8 @@ func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: B
             if !quiet { log("dictation action \(action.name) failed: \(error.localizedDescription)") }
             let failure = error as? PostActionError
             onFailure?(failure?.reason ?? "POST 通信失敗")
+            // Only a missing token stops the POST before URLSession runs; any URLSession error may follow a sent request.
+            if case .missingToken? = failure { onNotSent?() }
             return false
         }
     case .open(let url):
@@ -1007,10 +1012,10 @@ func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: B
         }
         let process = Platform.urlProcess(url)
         process.arguments = action.openArguments(input: text)
-        return Platform.runURLProcess(process, wait: wait, quiet: quiet, onFailure: onFailure)
+        return Platform.runURLProcess(process, wait: wait, quiet: quiet, onFailure: onFailure, onNotLaunched: onNotSent)
     case .command(let command):
         let sent = Platform.runCommand(command, stdin: text, environment: ["VOICE_SWITCH_APP": app ?? ""],
-                                       wait: wait, quiet: quiet, onFailure: onFailure)
+                                       wait: wait, quiet: quiet, onFailure: onFailure, onNotLaunched: onNotSent)
         if !quiet { log("dictation delivered: command \(action.name)") }
         return sent
     }
@@ -2332,8 +2337,9 @@ final class Listener {
             return
         }
         if d.origin.isAutomatic {
-            if NoWakePolicy.belowMinHandoff(sampleCount: d.samples.count, rate: rate, options: cfg.noWakeWord) {
-                log("dictation dropped: automatic audio shorter than minHandoffMs (\(d.samples.count * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
+            let activeSamples = NoWakePolicy.activeSampleCount(d.samples)
+            if NoWakePolicy.belowMinHandoff(sampleCount: activeSamples, rate: rate, options: cfg.noWakeWord) {
+                log("dictation dropped: automatic audio shorter than minHandoffMs (\(activeSamples * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
                 return
             }
             Task {

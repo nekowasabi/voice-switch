@@ -8,13 +8,13 @@ EXTENDS Naturals
 CONSTANTS
     Platform,   \* "mac" or "windows"
     MinSpeech,  \* cfg.minSpeechMs in frames: voiced frames before an automatic session may open
-    MinVoice,   \* Listener.minVoiceSeconds (1.5 s) in frames: HAL voice run that opens the voice activity gate
-    BlipMax,    \* longest HAL run a non-voice sound produces (725-1236 ms measured 2026-10-28), < MinVoice
+    MinVoice,   \* Listener.minVoiceSeconds (0.09 s since f4bf3e9, was 1.5 s) in frames: HAL voice run that opens the voice activity gate
+    BlipMax,    \* longest HAL run a non-voice sound produces (725-1236 ms measured 2026-10-28), now > MinVoice (halRun caps at MinVoice, so a blip is unbounded: a superset)
     Recent,     \* the 1.5 s after a MinVoice run ends during which voiceRecentlyActive() stays true
     EndSilence, \* dictation.noWakeWord.endSilenceMs in frames
     MaxAge      \* dictation.maxSeconds in frames
 
-ASSUME MinSpeech >= 1 /\ BlipMax < MinVoice /\ Platform \in {"mac", "windows"}
+ASSUME MinSpeech >= 1 /\ BlipMax >= 1 /\ MinVoice >= 1 /\ Platform \in {"mac", "windows"}
 
 Sounds == {"quiet", "noise", "voice"}
 Min(a, b) == IF a < b THEN a ELSE b
