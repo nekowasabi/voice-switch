@@ -122,8 +122,6 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 
 The behavior suite prints one `PASS` or `FAIL` line per check. On this host the baseline is 211 `PASS` lines, 0 `FAIL` lines, and 11 `SKIP` lines for Windows-only tray IPC and the registry. Parity prints `SUMMARY pass=118 allow=23 fail=0`.
 
-`python3 tests/url-actions/run.py` already fails on this tree: `AssertionError` on the Swift source string `guard modeRequested, superwhisperAutoPasteDisabled`. Leave that failure as it is.
-
 ## Maintenance
 
 When the CLI surface or the test csproj links change, run `/maintain-verification-skill` so this map stays honest.

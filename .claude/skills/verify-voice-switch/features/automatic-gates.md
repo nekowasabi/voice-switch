@@ -1,6 +1,6 @@
 # Automatic-recording gates (issue #35)
 
-An automatic recording (`noWakeWord.autoIdle`) passes three checks before Superwhisper opens: at least `minHandoffMs` long, Silero VAD hears a voice, and two speech.cpp recognizers (parakeet-tdt_ctc-0.6b-ja, qwen3-asr-0.6b with `--language=ja`) share at least 3 characters. The HUD shows recording only once the recognizers agree. One ended by the stop word is handed off like a wake-word dictation, so Superwhisper pastes it. A recognizer that is missing or fails lets the recording through.
+An automatic recording (`noWakeWord.autoIdle`) passes three checks before Superwhisper opens: an active span of at least `minHandoffMs` (default 500), Silero VAD hears a voice, and two speech.cpp recognizers (parakeet-tdt_ctc-0.6b-ja-dialogue, falling back to parakeet-tdt_ctc-0.6b-ja; qwen3-asr-0.6b with `--language=ja`) share at least 3 characters, after a transcript that is only fillers, breaths or coughs is emptied. The HUD shows recording only once the recognizers agree. One ended by the stop word is handed off like a wake-word dictation, so Superwhisper pastes it. A recognizer that is missing or fails lets the recording through.
 
 ## Sub-features
 
@@ -21,7 +21,7 @@ Preconditions: baseline from the index. `$V fixtures` writes `auto-hiss`, `auto-
 - `AG1` `auto-hiss`: `automatic rule=auto_b` → `end reason=Silence` → `had no speech`, `handoff_wavs=0`.
 - `AG2` and `AG4` `auto-speech`: `automatic rule=auto_b` → `automatic confirmed by ...` → `dictation phase: Recording` → `end reason=Silence` → one handoff. With speech.cpp installed the line says `agreed words`. Without it you get AG4.
 - `AG5` `auto-stop`: `standalone-stop trimExcluded=<a>..<b>` → `end reason=StandaloneStop range=<x>..<a>` → `automatic ended by StandaloneStop, pasting like a wake-word dictation` → one handoff. The handoff range ends where the stop word starts.
-- `AG3` `auto-backchannel` (needs speech.cpp): `automatic rule=auto_b` → `end reason=Silence` → `dictation agreement: shared=2` → `had no agreed words`, `handoff_wavs=0`, and no `dictation phase: Recording` line. A real cough is not in the repo because it is the user's voice. Check one with `voice-switch.exe --check <wav>` from the build folder. stderr has `<file>\tvoiced=<n>` and `<file>\tagreed=<n>\tparakeet=<text>\tqwen=<text>`.
+- `AG3` `auto-backchannel` (needs speech.cpp): `automatic rule=auto_b` → `end reason=Silence` → `dictation agreement: shared=<n>` with n < 3 (2 before #143, which also empties a pure filler; not rerun on Windows since) → `had no agreed words`, `handoff_wavs=0`, and no `dictation phase: Recording` line. A real cough is not in the repo because it is the user's voice. Check one with `voice-switch.exe --check <wav>` from the build folder. stderr has `<file>\tvoiced=<n>` and `<file>\tagreed=<n>\tparakeet=<text>\tqwen=<text>`.
 
 ## Gotchas
 
