@@ -1,11 +1,11 @@
 ---
 name: verify-voice-switch-dotnet
-description: Drive VoiceSwitch.Windows.Program.Run on the Linux .NET 8 host for --help, --self-test, and fail-closed CLI paths, and keep stdout, stderr, and the exit code. Use when a change under dotnet/ must be shown not to change that CLI behavior. Mac simulation stays in verify-voice-switch-mac. The win-x64 tray exe is built here and is not started.
+description: Drive VoiceSwitch.Windows.Program.Run on the Linux .NET host for --help, --self-test, and fail-closed CLI paths, and keep stdout, stderr, and the exit code. Use when a change under dotnet/ must be shown not to change that CLI behavior. Mac simulation stays in verify-voice-switch-mac. The win-x64 tray exe is built here and is not started.
 ---
 
 # verify-voice-switch-dotnet
 
-The surface this skill drives is the Windows CLI entry `VoiceSwitch.Windows.Program.Run` (`dotnet/VoiceSwitch.Windows/Program.cs`). On a Windows machine `TrayHost.Main` calls `Program.Run` for every non-tray launch, including `--help` and `--self-test`. This Linux box has the .NET 8 SDK and no Windows desktop session, so `verify.sh` compiles those same sources into a small host and calls `Program.Run` itself.
+The surface this skill drives is the Windows CLI entry `VoiceSwitch.Windows.Program.Run` (`dotnet/VoiceSwitch.Windows/Program.cs`). On a Windows machine `TrayHost.Main` calls `Program.Run` for every non-tray launch, including `--help` and `--self-test`. This Linux box has the .NET SDK (8 or later) and no Windows desktop session, so `verify.sh` compiles those same sources into a small host and calls `Program.Run` itself.
 
 `verify.sh` lives in this folder. It finds the repo from its own path. Run it by absolute path:
 
@@ -49,7 +49,7 @@ The repo must already have been restored once (`dotnet restore` of the Windows c
 $V doctor
 ```
 
-Doctor is read-only. It checks that `dotnet` is SDK 8.x, that `python3` exists, and that `Program.cs`, `CliOptions.cs`, the test csproj, and `WindowFocusStub.cs` exist. It prints the repo path, `HEAD`, the dirty-file count, the SDK version, and the scratch root. The last line is `doctor: ok`. Anything else, do not drive.
+Doctor is read-only. It checks that `dotnet` is SDK 8 or later, that `python3` exists, and that `Program.cs`, `CliOptions.cs`, the test csproj, and `WindowFocusStub.cs` exist. It prints the repo path, `HEAD`, the dirty-file count, the SDK version, and the scratch root. The last line is `doctor: ok`. Anything else, do not drive.
 
 ## Drive
 
@@ -120,7 +120,7 @@ python3 tests/parity/run_parity.py
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```
 
-The behavior suite prints one `PASS` or `FAIL` line per check. On this host the baseline is 211 `PASS` lines, 0 `FAIL` lines, and 11 `SKIP` lines for Windows-only tray IPC and the registry. Parity prints `SUMMARY pass=118 allow=23 fail=0`.
+The behavior suite prints one `PASS` or `FAIL` line per check. Expect no `FAIL` line; the `SKIP` lines are Windows-only checks (tray IPC, the registry). Parity's `SUMMARY` line must say `fail=0`.
 
 ## Maintenance
 

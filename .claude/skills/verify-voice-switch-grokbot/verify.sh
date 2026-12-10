@@ -43,7 +43,7 @@ build() {
 doctor() {
   local ok=1
   command -v "$DOTNET" >/dev/null || { echo "FAIL dotnet missing"; ok=0; }
-  "$DOTNET" --version | grep -q '^8\.' || { echo "FAIL dotnet is not 8.x ($("$DOTNET" --version))"; ok=0; }
+  "${DOTNET}" --version | grep -qE '^([89]|[1-9][0-9])\.' || { echo "FAIL dotnet is older than 8"; ok=0; }
   [ -f "$PROBE_DLL" ] || { echo "FAIL probe missing: run '$0 build'"; ok=0; }
   if [ "$ok" = 1 ]; then
     local cfg

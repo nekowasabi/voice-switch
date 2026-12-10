@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive VoiceSwitch.Windows.Program.Run on this Linux .NET 8 host.
+# Drive VoiceSwitch.Windows.Program.Run on this Linux .NET host.
 # Evidence stays under ${VS_VERIFY_ROOT}/evidence. Cleanup removes the driver build only.
 set -euo pipefail
 
@@ -12,6 +12,7 @@ DLL="$DRIVER/bin/Release/net8.0-windows/voice-switch-verify-cli.dll"
 
 export PATH="${HOME}/.dotnet:${PATH}"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_CLI_UI_LANGUAGE=en  # the build logs are matched on English lines
 
 # Wall clock in whole milliseconds. date +%s%3N is GNU only; macOS date prints a literal "3N".
 now_ms() {
@@ -31,9 +32,9 @@ need_dotnet() {
   local version
   version=$(dotnet --version)
   case "$version" in
-    8.*) ;;
+    [89].*|[1-9][0-9].*) ;;
     *)
-      echo "dotnet SDK $version is not 8.x" >&2
+      echo "dotnet SDK ${version} is older than 8" >&2
       exit 1
       ;;
   esac

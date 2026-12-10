@@ -25,7 +25,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 This host is a stand-in. A run on a real microphone, a Mac, or a Windows desktop will not do these steps, and they stay unverified until one does:
 
-- Build `wake-corpus` and `VoiceSwitch.WakeReplay` with the .NET 8 SDK and call `DictationBoundaries` on JSON rows and on `tests/fixtures/wake_log_replay_sample.log`. No WAV is decoded and no recognizer runs.
+- Build `wake-corpus` and `VoiceSwitch.WakeReplay` with the .NET SDK (8 or later) and call `DictationBoundaries` on JSON rows and on `tests/fixtures/wake_log_replay_sample.log`. No WAV is decoded and no recognizer runs.
 - Score `scripts/wake_acceptance.py` on `fixtures/pass-manifest.json`. That file is verification scaffolding, not a product log.
 - Run three existing `VoiceSwitch.Windows.Tests` checks with `--only`. The win-x64 tray executable is not started.
 - Leave Swift unbuilt. `swiftc` is not on this box. Mac wake matching stays exact normalized text and is not driven here.
@@ -58,7 +58,7 @@ The Windows and test projects must already have been restored once. `$V` does no
 $V doctor
 ```
 
-Doctor is read-only. It checks that `dotnet` is SDK 8.x, that `python3` exists, and that the corpus, the WakeReplay project, `DictationCore.cs`, `TextMatching.cs`, `NoWakePolicy.cs`, the fixture log, `scripts/wake_acceptance.py`, and the pass manifest exist. It prints the repo path, `HEAD`, the SDK version, and the scratch root. The last line is `doctor: ok`. Anything else, do not drive.
+Doctor is read-only. It checks that `dotnet` is SDK 8 or later, that `python3` exists, and that the corpus, the WakeReplay project, `DictationCore.cs`, `TextMatching.cs`, `NoWakePolicy.cs`, the fixture log, `scripts/wake_acceptance.py`, and the pass manifest exist. It prints the repo path, `HEAD`, the SDK version, and the scratch root. The last line is `doctor: ok`. Anything else, do not drive.
 
 ## Drive
 

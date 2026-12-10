@@ -6,7 +6,7 @@ This directory is the maintained source for the Linux-runnable CLI behavior of `
 
 - Repo root is the worktree that contains `dotnet/VoiceSwitch.Windows/Program.cs`.
 - `export PATH="$HOME/.dotnet:$PATH"` and `export DOTNET_CLI_TELEMETRY_OPTOUT=1`.
-- `dotnet` is SDK 8.x. The Windows csproj has been restored with `-r win-x64`, and the test csproj has been restored.
+- `dotnet` is SDK 8 or later. The Windows csproj has been restored with `-r win-x64`, and the test csproj has been restored.
 - `$V doctor` prints `doctor: ok`.
 - `VS_VERIFY_ROOT` is unset, so evidence lands in `/tmp/voice-switch-dotnet-verify/evidence`. Set it only when two runs must stay apart.
 - The driver output directory contains no `config.json`. `$V cli` does not copy one.

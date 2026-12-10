@@ -5,6 +5,7 @@ set -euo pipefail
 export PATH="${HOME}/.dotnet:${HOME}/.local/bin:${PATH}"
 export DOTNET_ROOT="${DOTNET_ROOT:-${HOME}/.dotnet}"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
+export DOTNET_CLI_UI_LANGUAGE=en  # the build logs are matched on English lines
 
 REPO="$(cd "$(dirname "$0")/../../.." && pwd)"
 SKILL="$(cd "$(dirname "$0")" && pwd)"
@@ -75,8 +76,8 @@ doctor() {
   if ! command -v dotnet >/dev/null; then
     echo "FAIL dotnet missing"
     ok=0
-  elif ! dotnet --version | grep -Eq '^8\.'; then
-    echo "FAIL dotnet is not 8.x ($(dotnet --version))"
+  elif ! dotnet --version | grep -Eq '^([89]|[1-9][0-9])\.'; then
+    echo "FAIL dotnet is older than 8"
     ok=0
   fi
   if ! command -v python3 >/dev/null; then

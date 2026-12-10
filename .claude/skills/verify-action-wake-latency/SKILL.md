@@ -25,7 +25,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1
 
 This host is a stand-in. A run on a Mac or a Windows desktop will not do these steps, and they stay unverified until one does:
 
-- Run `VoiceSwitch.Windows.Tests` with the .NET 8 SDK. No SAPI recognizer and no microphone.
+- Run `VoiceSwitch.Windows.Tests` with the .NET SDK (8 or later). No SAPI recognizer and no microphone.
 - Read `wakeVerdict` and `wakeSets` in Segmenter.swift, the Mac listener's early-wake block, and the two README sentences. `swiftc` on this box exits 127 (`libncurses.so.6`). The script does not install that library and does not compile the Mac target.
 - Run `tests/url-actions/run.py` without `--require-swift`, and `tests/parity/run_parity.py`.
 
@@ -47,7 +47,7 @@ Ready means `doctor` prints `doctor: ok`. The Windows test project must already 
 $V doctor
 ```
 
-Doctor is read-only. It checks that `dotnet` is SDK 8.x, that `python3` exists, and that `items.md`, the Windows test project, `DictationCore.cs`, `DictationRuntime.cs`, `Program.cs`, `Segmenter.swift`, `MacApp.swift`, `Transcript.swift`, both READMEs, `tests/url-actions/run.py`, and `tests/parity/run_parity.py` exist. It prints the repo path, `HEAD`, the SDK version, the scratch root, and either `swiftc: ok` or `swiftc: unavailable`. The last line is `doctor: ok`. Anything else, do not drive.
+Doctor is read-only. It checks that `dotnet` is SDK 8 or later, that `python3` exists, and that `items.md`, the Windows test project, `DictationCore.cs`, `DictationRuntime.cs`, `Program.cs`, `Segmenter.swift`, `MacApp.swift`, `Transcript.swift`, both READMEs, `tests/url-actions/run.py`, and `tests/parity/run_parity.py` exist. It prints the repo path, `HEAD`, the SDK version, the scratch root, and either `swiftc: ok` or `swiftc: unavailable`. The last line is `doctor: ok`. Anything else, do not drive.
 
 ## Drive
 
