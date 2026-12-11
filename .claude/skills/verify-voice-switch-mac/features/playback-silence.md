@@ -1,11 +1,6 @@
 # Only the user's voice starts a recording
 
-An automatic recording should start only when the user speaks into the microphone. Sound from the speakers (a video, music, a call) must not start one, because a recording that sits in 録音中 blocks the user's own dictation. The microphone stays raw, so other apps still record it. When `dictation.echoCancellation` is absent or true, two things hold back the speakers:
-
-1. `SystemAudioTap` (since #150) captures what every app plays through a CoreAudio process tap, and `PlaybackEchoCanceller` subtracts it from each microphone frame. While something plays, recognition hears the subtracted audio, and a frame that holds only echo opens nothing (`automatic wake blocked: playback echo suppressed`).
-2. While nothing plays, or when the tap is unavailable, the input's HAL voice activity detector must hear a voice (`automatic wake blocked: no voice activity`, `mic-switch.md` MS11).
-
-The IDs and pass conditions match the Windows file `verify-voice-switch/features/playback-silence.md` (`VO1` to `VO10`). Keep the two in step.
+An automatic recording should start only when the user speaks into the microphone. Sound from the speakers (a video, music, a call) must not start one, because a recording that sits in 録音中 blocks the user's own dictation. The microphone stays raw, so other apps still record it. When `dictation.echoCancellation` is absent or true, two things hold back the speakers. First, `SystemAudioTap` (since #150) captures what every app plays through a CoreAudio process tap, and `PlaybackEchoCanceller` subtracts it from each microphone frame. While something plays, recognition hears the subtracted audio, and a frame that holds only echo opens nothing (`automatic wake blocked: playback echo suppressed`). Second, while nothing plays, or when the tap is unavailable, the input's HAL voice activity detector must hear a voice (`automatic wake blocked: no voice activity`, `mic-switch.md` MS11). The IDs and pass conditions match the Windows file `verify-voice-switch/features/playback-silence.md` (`VO1` to `VO10`). Keep the two in step.
 
 ## Sub-features
 
@@ -34,5 +29,5 @@ The IDs and pass conditions match the Windows file `verify-voice-switch/features
 
 - `playback tap: unavailable (...)` names the CoreAudio step that failed. The app then relies on the HAL detector alone.
 - `playback tap: default output changed, restarting` follows a change of output device.
-- While something plays, the HAL detector is ignored. A voice passes only when the canceller calls it double talk, so a very quiet voice (under 0.008 RMS after subtraction) is treated as echo until playback stops.
+- While something plays, the HAL detector is ignored. A voice passes only when the canceller calls it double talk, and the bar depends on whether the canceller has locked the playback's delay. Before the lock only a mic 1.5 times the playback's power passes, and recognition hears the rest at a tenth of its level. After it, a voice under 0.008 RMS is still treated as echo. Headphones leave no echo to lock on: on synthetic audio (music 0.115 RMS, voice 0.044 RMS, no echo) the first 4 s of speech were treated as echo. Not confirmed with a live mic; `VO12` decides it.
 - `"echoCancellation": false` turns off both the tap and the gate.
