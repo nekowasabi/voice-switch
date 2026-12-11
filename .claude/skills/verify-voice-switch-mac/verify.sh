@@ -161,13 +161,20 @@ cmd_latency_sim() {
     stt=$(printf '%s' "$line" | sed -n 's/.*stt \([0-9]*\) ms\].*/\1/p')
     phrase=$(grep -m 1 'voice: phrase' "$out/stdout.txt" || true)
     voiced=$(printf '%s' "$phrase" | sed -n 's/.*voicedMs=\([0-9]*\).*/\1/p')
+    # An early wake (the probe at the first silence) opens the action before the utterance closes and logs no heard: line.
+    boundary=$((h + 30))
+    if [ -z "${line}" ]; then
+      heard=$(sed -n 's/.* early: \(.*\) action=.*/\1/p' "${out}/stdout.txt")
+      probe=$(sed -n 's/.*wake probe: sttMs=\([0-9]*\) energySilentMs=\([0-9]*\).*hit=true/\1 \2/p' "${out}/stdout.txt")
+      stt=${probe% *}; boundary=${probe#* }
+    fi
     hal=$(printf '%s' "$phrase" | sed -n 's/.*halMs=\([0-9]*\).*/\1/p')
     waiting=$(grep -c 'phase: waiting' "$out/stdout.txt" || true)
     marker=no; [ -f "$out/action.marker" ] && marker=yes
     # The utterance closes hangoverMs after the last voiced frame, the frame loop adds at most one 30 ms frame, then
     # STT. HUD dispatch to the main thread is not measured (log time is whole seconds). With no HAL detector here the
     # VAD tail past the word is about one frame, so this is the floor of the real app's delay.
-    total=-; [ -n "$stt" ] && [ "$waiting" -gt 0 ] && total=$((h + 30 + stt))
+    total=-; [ -n "${stt}" ] && [ "${waiting}" -gt 0 ] && total=$((boundary + stt))
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$h" "${heard:--}" "${voiced:--}" "${hal:--}" "${stt:--}" "$total" "$waiting" "$marker" >> "$table"
     printf '%s\n' "${line:-h=$h: no heard line}" > "$out/heard.txt"
   done

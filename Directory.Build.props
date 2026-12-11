@@ -1,0 +1,6 @@
+<Project>
+  <!-- Why: without it a net8.0 check exits 150 on a machine that has only a newer .NET. dotnet/ has its own copy. -->
+  <PropertyGroup>
+    <RollForward>LatestMajor</RollForward>
+  </PropertyGroup>
+</Project>

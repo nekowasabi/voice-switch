@@ -48,7 +48,7 @@ Each property was seen failing on a scratch break of the real code, then the bre
 sh .claude/skills/verify-wake-allowances/check.sh
 ```
 
-Uses `dotnet` from `PATH`, else `$HOME/.dotnet/dotnet` (or set `DOTNET=`). .NET 8 SDK (8.0.424 at the sync commit). Core must have been restored once (`dotnet restore dotnet/VoiceSwitch.Windows.Core/VoiceSwitch.Windows.Core.csproj`, needs network the first time). About 10 s with the build. Exit 0 and last line `wake-allowances: ok` is a pass. Each failing property prints up to 5 `FAIL <property> <case>` lines and the last line counts all failures.
+Uses `dotnet` from `PATH`, else `$HOME/.dotnet/dotnet` (or set `DOTNET=`). .NET SDK 8 or later. Core must have been restored once (`dotnet restore dotnet/VoiceSwitch.Windows.Core/VoiceSwitch.Windows.Core.csproj`, needs network the first time). About 10 s with the build. Exit 0 and last line `wake-allowances: ok` is a pass. Each failing property prints up to 5 `FAIL <property> <case>` lines and the last line counts all failures.
 
 ## Coverage record
 

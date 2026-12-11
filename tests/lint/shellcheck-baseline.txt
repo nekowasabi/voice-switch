@@ -199,7 +199,6 @@
 .claude/skills/verify-action-wake-latency/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
 .claude/skills/verify-action-wake-latency/verify.sh:SC2310:This function is invoked in an 'if' condition so set -e will be disabled. Invoke separately if failures should cause the script to exit.:if source_checks "$id" >"$RUN_DIR/$id/stdout.txt" 2>"$RUN_DIR/$id/stderr.txt"; then
 .claude/skills/verify-action-wake-latency/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:done < <(item_rows)
-.claude/skills/verify-action-wake-latency/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "FAIL dotnet is not 8.x ($(dotnet --version))"
 .claude/skills/verify-action-wake-latency/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "head $(git -C "$REPO" rev-parse HEAD)"
 .claude/skills/verify-action-wake-latency/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "sdk $(dotnet --version)"
 .claude/skills/verify-audit-fixes/check.sh:SC2248:Prefer double quoting even when variables don't contain special characters.:baseline|2|3|10|11|13|all) "cmd_$1"; code=$?; echo "evidence $RUN"; exit $code ;;
@@ -812,7 +811,6 @@
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "build log: $EVIDENCE_ROOT/win-x64-build.log"
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "build: $ROOT/win-x64/voice-switch.dll"
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "dirty files: $dirty"
-.claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "dotnet SDK $version is not 8.x" >&2
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "dotnet: $version"
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "driver build did not produce $DLL" >&2
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "driver build failed; log: $ROOT/driver-build.log" >&2
@@ -889,8 +887,6 @@
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -r "/proc/$pid/cmdline" ]; then
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2310:This function is invoked in an || condition so set -e will be disabled. Invoke separately if failures should cause the script to exit.:cmd=$(cmdline_of "$pid" || true)
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "python3: $(python3 --version)"
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$DOTNET" --version | grep -q '^8\.' || { echo "FAIL dotnet is not 8.x ($("$DOTNET" --version))"; ok=0; }
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$DOTNET" --version | grep -q '^8\.' || { echo "FAIL dotnet is not 8.x ($("$DOTNET" --version))"; ok=0; }
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$DOTNET" build "$CORE" -c Release --no-restore >/dev/null
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$DOTNET" build "$CORE" -c Release --no-restore >/dev/null
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$DOTNET" build "$TESTS" -c Release --no-restore >/dev/null
@@ -1033,7 +1029,6 @@
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -d "$BUILD" ]; then
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -n "$only" ]; then
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2310:This function is invoked in an 'if' condition so set -e will be disabled. Invoke separately if failures should cause the script to exit.:if probe load-config --config "$cfg" >/dev/null; then
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:"$DOTNET" --version | grep -q '^8\.' || { echo "FAIL dotnet is not 8.x ($("$DOTNET" --version))"; ok=0; }
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "built $PROBE_DLL ($(tr '\n' ' ' < "$BUILD/built-from.txt"))"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "ok build $(tr '\n' ' ' < "$BUILD/built-from.txt")"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "repo head $(git -C "$REPO" rev-parse HEAD)"
@@ -1385,8 +1380,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:swift build -c release --package-path "$REPO" --build-path "$BUILD" > "$ROOT/build.log" 2>&1 || { tail -n 20 "$ROOT/build.log"; exit 1; }
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:table=$EVID/$lrun/latency.tsv
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:table=$EVID/$lrun/latency.tsv
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:total=-; [ -n "$stt" ] && [ "$waiting" -gt 0 ] && total=$((h + 30 + stt))
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:total=-; [ -n "$stt" ] && [ "$waiting" -gt 0 ] && total=$((h + 30 + stt))
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:voiced=$(printf '%s' "$phrase" | sed -n 's/.*voicedMs=\([0-9]*\).*/\1/p')
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:waiting=$(grep -c 'phase: waiting' "$out/stdout.txt" || true)
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:wav=$FIX/$fixture.aiff
@@ -1534,7 +1527,6 @@
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -f "$ROOT/active.pid" ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -r "/proc/$pid/cmdline" ]; then
-.claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "FAIL dotnet is not 8.x ($(dotnet --version))"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "head $(git -C "$REPO" rev-parse HEAD)"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "note swiftc=$(command -v swiftc)"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "sdk $(dotnet --version)"

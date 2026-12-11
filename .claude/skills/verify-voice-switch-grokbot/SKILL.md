@@ -34,7 +34,7 @@ Ready means `$V doctor` prints `ok probe` and `ok build` with a commit that matc
 $V doctor
 ```
 
-Checks: `dotnet` 8.x on PATH, the probe binary exists, the probe can `ConfigLoader.Load` a `windows.actions` JSON, and it prints the build commit next to `git rev-parse HEAD`. A mismatch means rebuild. `swiftc` missing is a note, not a failure.
+Checks: `dotnet` 8 or later on PATH, the probe binary exists, the probe can `ConfigLoader.Load` a `windows.actions` JSON, and it prints the build commit next to `git rev-parse HEAD`. A mismatch means rebuild. `swiftc` missing is a note, not a failure.
 
 ## Drive
 
