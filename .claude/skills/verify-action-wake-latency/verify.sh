@@ -217,7 +217,7 @@ drive() {
 
   local suite_out="" suite_code=0
   if [ "$want_full" = 1 ]; then
-    run_logged suite dotnet run --project "$TESTS_PROJ" -c Release --no-restore
+    run_logged suite dotnet run --project "${TESTS_PROJ}" -c Release
     suite_code=$LAST_CODE
     suite_out="$LAST_OUT/stdout.txt"
     local pass_lines fail_lines
@@ -246,7 +246,7 @@ drive() {
           echo "$code" > "$RUN_DIR/$id/exitcode.txt"
         else
           local only_text="${needle#PASS }"
-          run_logged "$id" dotnet run --project "$TESTS_PROJ" -c Release --no-restore -- --only "$only_text"
+          run_logged "${id}" dotnet run --project "${TESTS_PROJ}" -c Release -- --only "${only_text}"
           code=$LAST_CODE
           out_file="$LAST_OUT/stdout.txt"
         fi

@@ -50,7 +50,7 @@ dotnet build dotnet/VoiceSwitch.WakeReplay/VoiceSwitch.WakeReplay.csproj -c Rele
 
 Ready means both logs contain `0 Error(s)`, `$VS_WAKE_VERIFY_ROOT/build/wake-corpus.dll` exists, and `dotnet/VoiceSwitch.WakeReplay/bin/Release/net8.0/VoiceSwitch.WakeReplay.dll` exists. The logs are `$VS_WAKE_VERIFY_ROOT/evidence/build-corpus.log` and `build-replay.log`. Both commands use `-t:Rebuild`. A DLL left from an earlier matcher is not treated as ready.
 
-The Windows and test projects must already have been restored once. `$V` does not pass `--no-restore` for these two projects. Do not pass `-p:BaseIntermediateOutputPath`; it makes Core compile twice and fail with duplicate assembly attributes.
+Do not pass `-p:BaseIntermediateOutputPath`; it makes Core compile twice and fail with duplicate assembly attributes.
 
 ## Doctor
 

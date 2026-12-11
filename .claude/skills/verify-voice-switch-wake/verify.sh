@@ -176,7 +176,7 @@ drive() {
         "automatic delivery tries Superwhisper first and keeps only history; wake delivery skips history"
       do
         slug="$(printf '%s' "$name" | tr ' ;' '--')"
-        capture "safety-$slug" dotnet run --project "$TESTS_PROJ" -c Release --no-restore -- --only "$name"
+        capture "safety-${slug}" dotnet run --project "${TESTS_PROJ}" -c Release -- --only "${name}"
         if ! grep -qxF -- "PASS $name" "$LAST_OUT/stdout.txt"; then
           echo "FAIL missing exact PASS line: $name" >&2
           exit 1
