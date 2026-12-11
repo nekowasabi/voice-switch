@@ -121,11 +121,10 @@ final class SystemAudioTap: Sendable {
             let frames = ch > 0 ? totalFloats / ch : 0
             guard frames > 0 else { return }
 
-            var mono = [Float](repeating: 0, count: frames)
-            for i in 0..<frames {
+            let mono: [Float] = (0..<frames).map { i in
                 var sum: Float = 0
                 for c in 0..<ch { sum += floats[i * ch + c] }
-                mono[i] = sum / Float(ch)
+                return sum / Float(ch)
             }
 
             self.state.withLock { s in
