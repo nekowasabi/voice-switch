@@ -1,0 +1,671 @@
+import Foundation
+
+public struct PlaybackEchoConfig: Equatable, Sendable {
+    public var blockSize: Int
+    public var fftSize: Int
+    public var partitions: Int
+    public var maxDelaySamples: Int
+    public var stepSize: Float
+    public var regularization: Float
+    public var leak: Float
+    public var dtdCorrThreshold: Float
+    public var dtdRatioThreshold: Float
+    public var dtdHangoverFrames: Int
+    public var resOverSub: Float
+    public var resMinGain: Float
+    public var silenceRefRms: Float
+    public var silenceHangoverFrames: Int
+    public var enabled: Bool
+
+    public init(
+        blockSize: Int = 256,
+        fftSize: Int = 512,
+        partitions: Int = 16,
+        maxDelaySamples: Int = 4800,
+        stepSize: Float = 0.35,
+        regularization: Float = 0.25,
+        leak: Float = 0.9985,
+        dtdCorrThreshold: Float = 0.45,
+        dtdRatioThreshold: Float = 1.6,
+        dtdHangoverFrames: Int = 10,
+        resOverSub: Float = 4.0,
+        resMinGain: Float = 0.01,
+        silenceRefRms: Float = 0.001,
+        silenceHangoverFrames: Int = 10,
+        enabled: Bool = true
+    ) {
+        self.blockSize = blockSize
+        self.fftSize = fftSize
+        self.partitions = partitions
+        self.maxDelaySamples = maxDelaySamples
+        self.stepSize = stepSize
+        self.regularization = regularization
+        self.leak = leak
+        self.dtdCorrThreshold = dtdCorrThreshold
+        self.dtdRatioThreshold = dtdRatioThreshold
+        self.dtdHangoverFrames = dtdHangoverFrames
+        self.resOverSub = resOverSub
+        self.resMinGain = resMinGain
+        self.silenceRefRms = silenceRefRms
+        self.silenceHangoverFrames = silenceHangoverFrames
+        self.enabled = enabled
+    }
+
+    public static let `default` = PlaybackEchoConfig()
+}
+
+public struct EchoFrameResult: Sendable {
+    public let cleaned: [Float]
+    public let vadAudio: [Float]
+    public let playbackActive: Bool
+    public let playbackSuppressed: Bool
+    public let doubleTalk: Bool
+    public let refRms: Float
+    public let micRms: Float
+    public let residualRms: Float
+    public let erleDb: Float
+    public let delaySamples: Int
+
+    public init(
+        cleaned: [Float],
+        vadAudio: [Float],
+        playbackActive: Bool,
+        playbackSuppressed: Bool,
+        doubleTalk: Bool,
+        refRms: Float,
+        micRms: Float,
+        residualRms: Float,
+        erleDb: Float,
+        delaySamples: Int
+    ) {
+        self.cleaned = cleaned
+        self.vadAudio = vadAudio
+        self.playbackActive = playbackActive
+        self.playbackSuppressed = playbackSuppressed
+        self.doubleTalk = doubleTalk
+        self.refRms = refRms
+        self.micRms = micRms
+        self.residualRms = residualRms
+        self.erleDb = erleDb
+        self.delaySamples = delaySamples
+    }
+}
+
+/// Partitioned Block Frequency-Domain Adaptive Filter (PBFDAF) with GCC delay tracking
+/// and 50% overlap-add spectral residual echo suppression, implemented in pure Swift.
+public struct PlaybackEchoCanceller: Sendable {
+    public var config: PlaybackEchoConfig
+
+    private let blockSize: Int
+    private let fftSize: Int
+    private let halfBins: Int
+    private let partitions: Int
+    private let historyCap = 12800 // 800 ms at 16 kHz
+    private let gccSize = 8192     // 512 ms FFT for linear cross-correlation
+
+    private var refHistory: [Float] = []
+    private var micHistory: [Float] = []
+    private var micPending: [Float] = []
+    private var refPending: [Float] = []
+    private var outCleaned: [Float] = []
+    private var outVad: [Float] = []
+
+    // Overlap-save / Overlap-add buffers
+    private var refDelayedOverlap: [Float]
+    private var resOverlap: [Float]
+    private var estOverlap: [Float]
+    private var olaTail: [Float]
+
+    // Frequency-domain state: [partition][bin]
+    private var xSpecRe: [[Float]]
+    private var xSpecIm: [[Float]]
+    private var wRe: [[Float]]
+    private var wIm: [[Float]]
+    private var totalPower: [Float]
+    private var echoSmoothPower: [Float]
+    private var xHead = 0
+
+    // Delay tracking
+    private var currentDelay = 0
+    private var delayLocked = false
+    private var candidateDelay = 0
+    private var candidateHits = 0
+    private var framesSinceGcc = 0
+
+    // Hangover / DTD state
+    private var activeHangover = 0
+    private var dtdHangover = 0
+    private var blocksSinceLock = 0
+    private var refEnvPow: Float = 0
+
+    private static let fft512 = Radix2FFT(size: 512)
+    private static let fft8192 = Radix2FFT(size: 8192)
+    private static let hann512: [Float] = (0..<512).map { i in
+        Float(0.5 - 0.5 * cos(2.0 * Double.pi * Double(i) / 512.0))
+    }
+
+    public init(config: PlaybackEchoConfig = .default) {
+        self.config = config
+        self.blockSize = config.blockSize
+        self.fftSize = config.fftSize
+        self.halfBins = config.fftSize / 2 + 1
+        self.partitions = config.partitions
+        self.refDelayedOverlap = [Float](repeating: 0, count: config.blockSize)
+        self.resOverlap = [Float](repeating: 0, count: config.blockSize)
+        self.estOverlap = [Float](repeating: 0, count: config.blockSize)
+        self.olaTail = [Float](repeating: 0, count: config.blockSize)
+        self.xSpecRe = [[Float]](repeating: [Float](repeating: 0, count: config.fftSize / 2 + 1), count: config.partitions)
+        self.xSpecIm = [[Float]](repeating: [Float](repeating: 0, count: config.fftSize / 2 + 1), count: config.partitions)
+        self.wRe = [[Float]](repeating: [Float](repeating: 0, count: config.fftSize / 2 + 1), count: config.partitions)
+        self.wIm = [[Float]](repeating: [Float](repeating: 0, count: config.fftSize / 2 + 1), count: config.partitions)
+        self.totalPower = [Float](repeating: 1e-4, count: config.fftSize / 2 + 1)
+        self.echoSmoothPower = [Float](repeating: 0, count: config.fftSize / 2 + 1)
+    }
+
+    public mutating func reset() {
+        refHistory.removeAll(keepingCapacity: true)
+        micHistory.removeAll(keepingCapacity: true)
+        micPending.removeAll(keepingCapacity: true)
+        refPending.removeAll(keepingCapacity: true)
+        outCleaned.removeAll(keepingCapacity: true)
+        outVad.removeAll(keepingCapacity: true)
+        refDelayedOverlap = [Float](repeating: 0, count: blockSize)
+        resOverlap = [Float](repeating: 0, count: blockSize)
+        estOverlap = [Float](repeating: 0, count: blockSize)
+        olaTail = [Float](repeating: 0, count: blockSize)
+        for p in 0..<partitions {
+            for k in 0..<halfBins {
+                xSpecRe[p][k] = 0
+                xSpecIm[p][k] = 0
+                wRe[p][k] = 0
+                wIm[p][k] = 0
+            }
+        }
+        totalPower = [Float](repeating: 1e-4, count: halfBins)
+        echoSmoothPower = [Float](repeating: 0, count: halfBins)
+        xHead = 0
+        currentDelay = 0
+        delayLocked = false
+        candidateDelay = 0
+        candidateHits = 0
+        framesSinceGcc = 0
+        activeHangover = 0
+        dtdHangover = 0
+        blocksSinceLock = 0
+        refEnvPow = 0
+    }
+
+    public mutating func process(mic: [Float], ref: [Float]) -> EchoFrameResult {
+        let count = mic.count
+        let micRms = Self.rms(mic)
+        let refRms = Self.rms(ref)
+        guard config.enabled, count > 0, ref.count == count else {
+            return EchoFrameResult(
+                cleaned: mic, vadAudio: mic, playbackActive: false, playbackSuppressed: false,
+                doubleTalk: false, refRms: refRms, micRms: micRms, residualRms: micRms, erleDb: 0, delaySamples: 0
+            )
+        }
+
+        refHistory.append(contentsOf: ref)
+        if refHistory.count > historyCap {
+            refHistory.removeFirst(refHistory.count - historyCap)
+        }
+        micHistory.append(contentsOf: mic)
+        if micHistory.count > historyCap {
+            micHistory.removeFirst(micHistory.count - historyCap)
+        }
+        let rPow = refRms * refRms
+        refEnvPow = max(rPow, refEnvPow * 0.96)
+
+        if refRms >= config.silenceRefRms {
+            activeHangover = config.silenceHangoverFrames
+        } else if activeHangover > 0 {
+            activeHangover -= 1
+        }
+
+        let playbackActive = activeHangover > 0
+        if !playbackActive {
+            micPending.removeAll(keepingCapacity: true)
+            refPending.removeAll(keepingCapacity: true)
+            outCleaned.removeAll(keepingCapacity: true)
+            outVad.removeAll(keepingCapacity: true)
+            resOverlap = [Float](repeating: 0, count: blockSize)
+            estOverlap = [Float](repeating: 0, count: blockSize)
+            olaTail = [Float](repeating: 0, count: blockSize)
+            dtdHangover = 0
+            return EchoFrameResult(
+                cleaned: mic, vadAudio: mic, playbackActive: false, playbackSuppressed: false,
+                doubleTalk: false, refRms: refRms, micRms: micRms, residualRms: micRms, erleDb: 0, delaySamples: currentDelay
+            )
+        }
+
+        framesSinceGcc += 1
+
+        let gccInterval = delayLocked ? 25 : 3
+        if refRms >= config.silenceRefRms, framesSinceGcc >= gccInterval,
+           micHistory.count >= 2400, refHistory.count >= 2400 + config.maxDelaySamples {
+            framesSinceGcc = 0
+            updateDelayWithGcc()
+        }
+
+        micPending.append(contentsOf: mic)
+        refPending.append(contentsOf: ref)
+
+        var anyDoubleTalk = false
+        while micPending.count >= blockSize && refPending.count >= blockSize {
+            let mBlock = Array(micPending.prefix(blockSize))
+            let rBlock = Array(refPending.prefix(blockSize))
+            micPending.removeFirst(blockSize)
+            refPending.removeFirst(blockSize)
+
+            let refOffsetFromEnd = refPending.count + blockSize + currentDelay
+            let dBlock: [Float]
+            if refHistory.count >= refOffsetFromEnd + blockSize {
+                let start = refHistory.count - refOffsetFromEnd
+                dBlock = Array(refHistory[start ..< start + blockSize])
+            } else {
+                dBlock = rBlock
+            }
+
+            let dt = processBlock(micBlock: mBlock, delayedRefBlock: dBlock)
+            if dt { anyDoubleTalk = true }
+        }
+
+        let cleaned: [Float]
+        let vadAudio: [Float]
+        if outCleaned.count >= count {
+            cleaned = Array(outCleaned.prefix(count))
+            vadAudio = Array(outVad.prefix(count))
+            outCleaned.removeFirst(count)
+            outVad.removeFirst(count)
+        } else {
+            let pad = count - outCleaned.count
+            cleaned = [Float](repeating: 0, count: pad) + outCleaned
+            vadAudio = [Float](repeating: 0, count: pad) + outVad
+            outCleaned.removeAll(keepingCapacity: true)
+            outVad.removeAll(keepingCapacity: true)
+        }
+
+        let resRms = Self.rms(cleaned)
+        let erle: Float = (micRms > 1e-6 && resRms > 1e-7)
+            ? max(-20, min(60, 20 * log10(micRms / resRms)))
+            : 0
+        let suppressed = !anyDoubleTalk
+
+        return EchoFrameResult(
+            cleaned: cleaned,
+            vadAudio: vadAudio,
+            playbackActive: true,
+            playbackSuppressed: suppressed,
+            doubleTalk: anyDoubleTalk,
+            refRms: refRms,
+            micRms: micRms,
+            residualRms: resRms,
+            erleDb: erle,
+            delaySamples: currentDelay
+        )
+    }
+
+    private mutating func updateDelayWithGcc() {
+        let win = 2400
+        let rLen = min(gccSize, min(refHistory.count, win + config.maxDelaySamples))
+        let mSlice = Array(micHistory.suffix(win))
+        let rSlice = Array(refHistory.suffix(rLen))
+
+        var mRe = [Float](repeating: 0, count: gccSize)
+        var mIm = [Float](repeating: 0, count: gccSize)
+        var rRe = [Float](repeating: 0, count: gccSize)
+        var rIm = [Float](repeating: 0, count: gccSize)
+
+        for i in 0..<win {
+            let prev = i > 0 ? mSlice[i - 1] : 0
+            mRe[i] = mSlice[i] - 0.95 * prev
+        }
+        for i in 0..<rLen {
+            let prev = i > 0 ? rSlice[i - 1] : 0
+            rRe[i] = rSlice[i] - 0.95 * prev
+        }
+
+        Self.fft8192.forward(re: &mRe, im: &mIm)
+        Self.fft8192.forward(re: &rRe, im: &rIm)
+
+        var pRe = [Float](repeating: 0, count: gccSize)
+        var pIm = [Float](repeating: 0, count: gccSize)
+        for k in 0..<gccSize {
+            let re = mRe[k] * rRe[k] + mIm[k] * rIm[k]
+            let im = mIm[k] * rRe[k] - mRe[k] * rIm[k]
+            let mag = sqrt(re * re + im * im)
+            let w = sqrt(mag) + 1e-6
+            pRe[k] = re / w
+            pIm[k] = im / w
+        }
+        Self.fft8192.inverse(re: &pRe, im: &pIm)
+
+        let baseShift = rLen - win
+        var bestLag = 0
+        var bestVal: Float = 0
+        var absSum: Double = 0
+        var count = 0
+        for lag in 0...config.maxDelaySamples {
+            let idx = (lag - baseShift + gccSize) % gccSize
+            let v = abs(pRe[idx])
+            absSum += Double(v)
+            count += 1
+            if v > bestVal {
+                bestVal = v
+                bestLag = lag
+            }
+        }
+        let meanAbs = Float(absSum / Double(max(1, count)))
+        let confidence = meanAbs > 0 ? bestVal / meanAbs : 0
+
+        guard confidence >= 3.5 else { return }
+        // Require 2 consistent GCC hits before initial lock (or re-lock) so startup noise never locks a bogus delay.
+        if !delayLocked {
+            if abs(bestLag - candidateDelay) <= 128 && candidateHits >= 1 {
+                currentDelay = max(0, bestLag - blockSize * 2)
+                delayLocked = true
+                candidateHits = 0
+                blocksSinceLock = 0
+                resetFilterOnRelock()
+            } else {
+                candidateDelay = bestLag
+                candidateHits = 1
+            }
+        } else if abs(bestLag - (currentDelay + blockSize * 2)) > 512 {
+            if abs(bestLag - candidateDelay) <= 128 {
+                candidateHits += 1
+                if candidateHits >= 2 {
+                    currentDelay = max(0, bestLag - blockSize * 2)
+                    candidateHits = 0
+                    blocksSinceLock = 0
+                    resetFilterOnRelock()
+                }
+            } else {
+                candidateDelay = bestLag
+                candidateHits = 1
+            }
+        } else {
+            // Keep locked delay fixed so PBFDAF weights stay aligned and track minor drift smoothly
+            candidateHits = 0
+        }
+    }
+
+    private mutating func resetFilterOnRelock() {
+        for p in 0..<partitions {
+            for k in 0..<halfBins { wRe[p][k] = 0; wIm[p][k] = 0 }
+        }
+        resOverlap = [Float](repeating: 0, count: blockSize)
+        estOverlap = [Float](repeating: 0, count: blockSize)
+        olaTail = [Float](repeating: 0, count: blockSize)
+        echoSmoothPower = [Float](repeating: 0, count: halfBins)
+        dtdHangover = 0
+    }
+
+    private mutating func processBlock(micBlock: [Float], delayedRefBlock: [Float]) -> Bool {
+        var refTime = [Float](repeating: 0, count: fftSize)
+        var refIm = [Float](repeating: 0, count: fftSize)
+        for i in 0..<blockSize {
+            refTime[i] = refDelayedOverlap[i]
+            refTime[blockSize + i] = delayedRefBlock[i]
+        }
+        refDelayedOverlap = delayedRefBlock
+
+        Self.fft512.forward(re: &refTime, im: &refIm)
+        for k in 0..<halfBins {
+            xSpecRe[xHead][k] = refTime[k]
+            xSpecIm[xHead][k] = refIm[k]
+        }
+
+        // Sum instantaneous power across all partitions for stable NLMS normalization
+        var instTotalPwr = [Float](repeating: 0, count: halfBins)
+        var estRe = [Float](repeating: 0, count: fftSize)
+        var estIm = [Float](repeating: 0, count: fftSize)
+        for p in 0..<partitions {
+            let slot = (xHead - p + partitions) % partitions
+            for k in 0..<halfBins {
+                let xr = xSpecRe[slot][k], xi = xSpecIm[slot][k]
+                let wr = wRe[p][k], wi = wIm[p][k]
+                estRe[k] += wr * xr - wi * xi
+                estIm[k] += wr * xi + wi * xr
+                instTotalPwr[k] += xr * xr + xi * xi
+            }
+        }
+        for k in 0..<halfBins {
+            totalPower[k] = 0.85 * totalPower[k] + 0.15 * instTotalPwr[k]
+        }
+        for k in 1..<(fftSize / 2) {
+            estRe[fftSize - k] = estRe[k]
+            estIm[fftSize - k] = -estIm[k]
+        }
+        var estTime = estRe
+        var estTimeIm = estIm
+        Self.fft512.inverse(re: &estTime, im: &estTimeIm)
+
+        var errBlock = [Float](repeating: 0, count: blockSize)
+        var micPow: Double = 0
+        var estPow: Double = 0
+        var errPow: Double = 0
+        var micEstDot: Double = 0
+        for i in 0..<blockSize {
+            let m = micBlock[i]
+            let yHat = estTime[blockSize + i]
+            let e = m - yHat
+            errBlock[i] = e
+            micPow += Double(m) * Double(m)
+            estPow += Double(yHat) * Double(yHat)
+            errPow += Double(e) * Double(e)
+            micEstDot += Double(m) * Double(yHat)
+        }
+        outCleaned.append(contentsOf: errBlock)
+
+        // 1) Adaptation protection (freezeAdapt): only freeze when mic clearly exceeds reference
+        // or when filter error starts exceeding input mic power.
+        let micMeanPow = Float(micPow / Double(blockSize))
+        let estMeanPow = Float(estPow / Double(blockSize))
+        let corr: Float = (micPow > 1e-10 && estPow > 1e-10)
+            ? Float(micEstDot / sqrt(micPow * estPow))
+            : 0
+        if delayLocked { blocksSinceLock += 1 }
+        let converged = delayLocked && blocksSinceLock >= 8 && estMeanPow > 1e-7
+        let freezeAdapt = (micMeanPow > refEnvPow * 0.50 && refEnvPow > 1e-7)
+            || (converged && errPow > micPow * 1.15 && corr < config.dtdCorrThreshold)
+
+        // 2) PBFDAF weight update
+        var errTime = [Float](repeating: 0, count: fftSize)
+        var errIm = [Float](repeating: 0, count: fftSize)
+        for i in 0..<blockSize {
+            errTime[blockSize + i] = errBlock[i]
+        }
+        Self.fft512.forward(re: &errTime, im: &errIm)
+
+        let effStep = freezeAdapt ? config.stepSize * 0.05 : config.stepSize
+        var meanTotalPwr: Float = 0
+        for k in 0..<halfBins { meanTotalPwr += totalPower[k] }
+        meanTotalPwr /= Float(halfBins)
+        let pwrFloor = max(config.regularization, meanTotalPwr * 0.05)
+
+        var gradTime = [Float](repeating: 0, count: fftSize)
+        var gradIm = [Float](repeating: 0, count: fftSize)
+        for p in 0..<partitions {
+            let slot = (xHead - p + partitions) % partitions
+            for k in 0..<halfBins {
+                let norm = effStep / (max(totalPower[k], pwrFloor) + config.regularization)
+                let xr = xSpecRe[slot][k], xi = xSpecIm[slot][k]
+                let er = errTime[k], ei = errIm[k]
+                gradTime[k] = norm * (xr * er + xi * ei)
+                gradIm[k] = norm * (xr * ei - xi * er)
+            }
+            for k in 1..<(fftSize / 2) {
+                gradTime[fftSize - k] = gradTime[k]
+                gradIm[fftSize - k] = -gradIm[k]
+            }
+            Self.fft512.inverse(re: &gradTime, im: &gradIm)
+            for i in blockSize..<fftSize { gradTime[i] = 0 }
+            for i in 0..<fftSize { gradIm[i] = 0 }
+            Self.fft512.forward(re: &gradTime, im: &gradIm)
+            for k in 0..<halfBins {
+                wRe[p][k] = wRe[p][k] * config.leak + gradTime[k]
+                wIm[p][k] = wIm[p][k] * config.leak + gradIm[k]
+            }
+        }
+        xHead = (xHead + 1) % partitions
+
+        // 3) 50% Overlap-Add (OLA) Residual Echo Suppression (RES) for VAD audio
+        var resTime = [Float](repeating: 0, count: fftSize)
+        var resIm = [Float](repeating: 0, count: fftSize)
+        var estWinTime = [Float](repeating: 0, count: fftSize)
+        var estWinIm = [Float](repeating: 0, count: fftSize)
+        for i in 0..<blockSize {
+            resTime[i] = resOverlap[i] * Self.hann512[i]
+            resTime[blockSize + i] = errBlock[i] * Self.hann512[blockSize + i]
+            estWinTime[i] = estOverlap[i] * Self.hann512[i]
+            estWinTime[blockSize + i] = estTime[blockSize + i] * Self.hann512[blockSize + i]
+        }
+        resOverlap = errBlock
+        for i in 0..<blockSize {
+            estOverlap[i] = estTime[blockSize + i]
+        }
+
+        Self.fft512.forward(re: &resTime, im: &resIm)
+        Self.fft512.forward(re: &estWinTime, im: &estWinIm)
+
+        let alpha = freezeAdapt ? config.resOverSub * 0.30 : config.resOverSub
+        let minG = freezeAdapt ? max(config.resMinGain, 0.25) : config.resMinGain
+        for k in 0..<halfBins {
+            let ePwr = resTime[k] * resTime[k] + resIm[k] * resIm[k]
+            let echoPwr = estWinTime[k] * estWinTime[k] + estWinIm[k] * estWinIm[k]
+            echoSmoothPower[k] = max(echoPwr, echoSmoothPower[k] * 0.80)
+            let effEcho = max(echoPwr, echoSmoothPower[k] * 0.90)
+            let gain: Float
+            if ePwr > 1e-12 {
+                let g = (ePwr - alpha * effEcho) / (ePwr + 1e-12)
+                gain = max(minG, min(1.0, g))
+            } else {
+                gain = minG
+            }
+            resTime[k] *= gain
+            resIm[k] *= gain
+        }
+        for k in 1..<(fftSize / 2) {
+            resTime[fftSize - k] = resTime[k]
+            resIm[fftSize - k] = -resIm[k]
+        }
+        Self.fft512.inverse(re: &resTime, im: &resIm)
+
+        var vadBlock = [Float](repeating: 0, count: blockSize)
+        var vadPow: Double = 0
+        // Before delay lock, attenuate vadAudio unless strong near-end speech is present so Silero does not accumulate speaker onset
+        let preLockGain: Float = (!delayLocked && !freezeAdapt) ? 0.1 : 1.0
+        for i in 0..<blockSize {
+            let v = (olaTail[i] + resTime[i]) * preLockGain
+            vadBlock[i] = v
+            vadPow += Double(v) * Double(v)
+            olaTail[i] = resTime[blockSize + i]
+        }
+        outVad.append(contentsOf: vadBlock)
+
+        // 4) Double-talk detection for playbackSuppressed gate:
+        // Before delay lock or convergence, only allow strong near-end speech (Geigel);
+        // after convergence, allow when mic jumps above predicted echo or RES preserves >55% of mic RMS.
+        let vadRms = Float(sqrt(vadPow / Double(blockSize)))
+        let micRmsBlock = Float(sqrt(micMeanPow))
+        let strongNearEnd = refEnvPow > 1e-6 && micMeanPow > refEnvPow * 1.5
+        let nearJump = delayLocked && converged && (micMeanPow > estMeanPow * 2.0) && (vadRms >= 0.008)
+        let resSurvived = delayLocked && converged && (vadRms >= 0.015) && (vadRms >= micRmsBlock * 0.65)
+        let rawDt = strongNearEnd || nearJump || resSurvived
+        if rawDt {
+            dtdHangover = config.dtdHangoverFrames
+        } else if dtdHangover > 0 {
+            dtdHangover -= 1
+        }
+        return dtdHangover > 0
+    }
+
+    static func rms(_ xs: [Float]) -> Float {
+        guard !xs.isEmpty else { return 0 }
+        var sum = 0.0
+        for x in xs { sum += Double(x) * Double(x) }
+        return Float(sqrt(sum / Double(xs.count)))
+    }
+}
+
+private struct Radix2FFT: Sendable {
+    let size: Int
+    let log2Size: Int
+    let bitRev: [Int]
+    let twiddles: [[(cos: Float, sin: Float)]]
+
+    init(size: Int) {
+        self.size = size
+        var lg = 0
+        var s = size
+        while s > 1 { s >>= 1; lg += 1 }
+        self.log2Size = lg
+
+        var rev = [Int](repeating: 0, count: size)
+        for i in 0..<size {
+            var x = i, r = 0
+            for _ in 0..<lg { r = (r << 1) | (x & 1); x >>= 1 }
+            rev[i] = r
+        }
+        self.bitRev = rev
+
+        var stages: [[(cos: Float, sin: Float)]] = []
+        var len = 2
+        while len <= size {
+            let angle = -2.0 * Double.pi / Double(len)
+            stages.append((0..<(len / 2)).map { k in
+                (Float(cos(angle * Double(k))), Float(sin(angle * Double(k))))
+            })
+            len *= 2
+        }
+        self.twiddles = stages
+    }
+
+    func forward(re: inout [Float], im: inout [Float]) {
+        transform(re: &re, im: &im, inverse: false)
+    }
+
+    func inverse(re: inout [Float], im: inout [Float]) {
+        transform(re: &re, im: &im, inverse: true)
+        let invN = 1.0 / Float(size)
+        for i in 0..<size {
+            re[i] *= invN
+            im[i] *= invN
+        }
+    }
+
+    private func transform(re: inout [Float], im: inout [Float], inverse: Bool) {
+        for i in 0..<size {
+            let j = bitRev[i]
+            if i < j {
+                re.swapAt(i, j)
+                im.swapAt(i, j)
+            }
+        }
+        let sign: Float = inverse ? -1.0 : 1.0
+        var len = 2
+        var stage = 0
+        while len <= size {
+            let half = len / 2
+            let tw = twiddles[stage]
+            for start in stride(from: 0, to: size, by: len) {
+                for k in 0..<half {
+                    let c = tw[k].cos
+                    let s = tw[k].sin * sign
+                    let a = start + k
+                    let b = a + half
+                    let tr = re[b] * c - im[b] * s
+                    let ti = re[b] * s + im[b] * c
+                    re[b] = re[a] - tr
+                    im[b] = im[a] - ti
+                    re[a] += tr
+                    im[a] += ti
+                }
+            }
+            len *= 2
+            stage += 1
+        }
+    }
+}

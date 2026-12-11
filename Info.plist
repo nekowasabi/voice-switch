@@ -18,6 +18,8 @@
 	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>ウェイクワードを聞き取って設定したコマンドを実行するために使います。</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>スピーカー再生音声をエコー除去して誤認識を防ぐために使います。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>ウェイクワードを端末内で文字に起こすために使います。</string>
 </dict>

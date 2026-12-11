@@ -1416,6 +1416,11 @@ final class Listener {
     var ignoredMicrophones: [String] = []
     private var candidates: [String] { configuredMicrophones ?? deviceUID.map { [$0] + fallbackUIDs } ?? [] }
     private var activeRoute: InputRoute?
+    private let echoResetNeeded = OSAllocatedUnfairLock(initialState: false)
+    private lazy var systemAudioTap = SystemAudioTap(
+        onReset: { [weak self] in self?.echoResetNeeded.withLock { $0 = true } },
+        onLog: { msg in log(msg) }
+    )
     /// The mic being recorded from, for the menu; nil while not listening.
     var activeDeviceName: String? { running ? activeRoute?.deviceID.map(audioDeviceName) : nil }
 
@@ -1632,6 +1637,11 @@ final class Listener {
         running = true
         wanted = true
         watchVoiceActivity(on: route.deviceID)
+        if config.cfg.dictation?.echoCancellation != false {
+            systemAudioTap.start()
+        } else {
+            systemAudioTap.stop()
+        }
         log("listening on \(deviceName) at \(fmt.sampleRate) Hz for \(config.cfg.wakeWords)")
         let detectorOn = voiceActivity.withLock { $0.device != 0 }
         let gateOn = detectorOn && config.cfg.dictation?.echoCancellation != false
@@ -1728,6 +1738,7 @@ final class Listener {
 
     private func halt() {
         let generation = localHistoryState.withLock { state in state.generation += 1; return state.generation }
+        systemAudioTap.stop()
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         running = false
@@ -1795,6 +1806,7 @@ final class Listener {
     private func consume(_ stream: AsyncStream<CaptureFrame>) async {
         var seg = Segmenter(cfg: config.cfg)
         var silero = SileroStream()
+        var echoCanceller = PlaybackEchoCanceller()
         var dictation: Dictation?
         var shown = Phase.idle
         // One stop chime per dictation: a later stop check can drop .stopping back to .recording before the cut ends it.
@@ -1821,7 +1833,7 @@ final class Listener {
         for await frame in stream {
             let currentGeneration = localHistoryState.withLock { $0.generation }
             if activeGeneration != currentGeneration {
-                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil; session.clearFollowup()
+                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); echoCanceller.reset(); dictation = nil; session.clearFollowup()
                 session.clearRecentSpeech(); Hotkeys.end()
                 activeGeneration = currentGeneration
                 phaseCont.yield((.idle, nil))
@@ -1830,6 +1842,14 @@ final class Listener {
             guard frame.generation == currentGeneration || wake else { continue }
             let f = frame.samples
             let generation = currentGeneration
+            if echoResetNeeded.withLock({ let v = $0; $0 = false; return v }) { echoCanceller.reset() }
+            let echo: EchoFrameResult? = (!wake && !f.isEmpty && config.cfg.dictation?.echoCancellation != false)
+                ? systemAudioTap.drain(count: f.count).map { echoCanceller.process(mic: f, ref: $0) }
+                : nil
+            let playbackActive = echo?.playbackActive == true
+            let playbackSuppressed = echo?.playbackSuppressed == true
+            let vadFrame = playbackActive ? echo!.vadAudio : f
+            let audioFrame = playbackActive ? echo!.cleaned : f
             session.advance(sampleCount: f.count)
             // Set where the user ended it on purpose (stop word or superwhisper's shortcut), so the HUD confirms it.
             var endedByUser = false
@@ -1839,9 +1859,10 @@ final class Listener {
                 // the gray mic only; the recording dot waits for agreed words, so a noise that blips the detector never shows it.
                 // A phrase that cannot open a session (another app holds the mic, a recording still transcribing) shows nothing.
                 let listening = dictation == nil && config.cfg.dictation != nil
+                    && !playbackSuppressed
                     && NoWakePolicy.onSpeech(config.cfg.dictation?.noWakeWord, idleSeconds: 0, inFollowupWindow: session.inFollowupWindow) != nil
                     && !session.phraseForOtherApp && (lastAutomaticBlock == nil || lastAutomaticBlock == Listener.noVoiceActivity)
-                    && session.heardVoice(halRequired: voiceActivity.withLock { $0.device != 0 })
+                    && session.heardVoice(halRequired: !playbackActive && voiceActivity.withLock { $0.device != 0 })
                 let phase: Phase = endedByUser ? .ended
                     : dictation.map { $0.heardSpeech && !$0.confirmed ? .waiting : $0.stopHeard ? .stopping : !$0.heardSpeech ? .waiting
                         : $0.origin.isAutomatic ? .autoRecording : .recording }
@@ -1879,9 +1900,9 @@ final class Listener {
             if f.isEmpty { seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil; session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end(); continue }
             seg.adaptFloor = dictation == nil
             let hal = voiceBeingHeard()
-            let event = seg.push(f, voice: hal)
+            let event = seg.push(vadFrame, voice: playbackActive ? false : hal)
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
-            let sileroProbs = silero.push(f)
+            let sileroProbs = silero.push(vadFrame)
             if dictation == nil {
                 for p in sileroProbs { seg.noteVoice(p) }
             }
@@ -1909,7 +1930,7 @@ final class Listener {
                     session.clearFollowup()
                     log("dictation cancelled \(sidField(d.sessionID))"); continue
                 }
-                d.samples += f
+                d.samples += audioFrame
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
                 for p in sileroProbs {
                     if p >= SpeechGate.threshold {
@@ -2005,7 +2026,7 @@ final class Listener {
                 submitAndArm(d, cfg: dc, reason: finishReasonToken(reason))
                 continue
             }
-            if speaking {
+            if speaking && !playbackSuppressed {
                 session.noteSpeech(energy: energy, hal: hal, voice: seg.voiceSilentMs == 0, rms: seg.lastRms)
             } else if session.hasSpeech {
                 session.noteGap(rms: seg.lastRms)
@@ -2014,7 +2035,7 @@ final class Listener {
                     session.finishIdlePhrase()
                 }
             }
-            session.appendRecent(f, prerollMs: config.cfg.prerollMs)
+            session.appendRecent(audioFrame, prerollMs: config.cfg.prerollMs)
             if Hotkeys.take() == .start {
                 if let name = Hotkeys.takeAction() {
                     if let action = config.cfg.action(named: name) {
@@ -2048,7 +2069,7 @@ final class Listener {
             let options = config.cfg.dictation?.noWakeWord
             // Starts even while the user types or moves the mouse; input idle no longer gates it.
             // Same short-circuit order as the single condition it replaces, so each clause can name itself in the phrase line.
-            let halRequired = voiceActivity.withLock { $0.device != 0 } && config.cfg.dictation?.echoCancellation != false
+            let halRequired = !playbackActive && voiceActivity.withLock { $0.device != 0 } && config.cfg.dictation?.echoCancellation != false
             let longEnough = session.readyForAutomaticStart(halRequired: halRequired, sileroAvailable: silero.isAvailable, minSpeechMs: config.cfg.minSpeechMs)
             let modeSet = !(config.cfg.dictation?.superwhisperMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let idle = speaking && longEnough && modeSet && !session.inOtherSpeakerCooldown ? MacInputActivity.idleSeconds() : nil
@@ -2062,7 +2083,7 @@ final class Listener {
             if let origin {
                 if session.phraseForOtherApp {
                     session.phraseOutcome = "automatic wake blocked: phrase began while another app held the microphone"
-                } else if !automaticWakeAllowed() {
+                } else if !automaticWakeAllowed(playbackActive: playbackActive, playbackSuppressed: playbackSuppressed) {
                     if lastAutomaticBlock == Listener.noVoiceActivity { session.holdPhraseForVoice() }
                     if let block = lastAutomaticBlock, (config.cfg.skipWhileMicInUseBy ?? []).contains(where: { block == Listener.micHeldBy($0) }) { session.phraseForOtherApp = true }
                     session.phraseOutcome = "automatic wake blocked: \(lastAutomaticBlock ?? "-")"
@@ -2197,7 +2218,8 @@ final class Listener {
                 Hotkeys.begin()
                 continue
             }
-            if !hit && start == nil && relaxed, recognitionOrigin.inputIdleSeconds != nil, automaticWakeAllowed() {
+            if !hit && start == nil && relaxed, recognitionOrigin.inputIdleSeconds != nil,
+               automaticWakeAllowed(playbackActive: playbackActive, playbackSuppressed: playbackSuppressed) {
                 dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, origin: recognitionOrigin)
                 Hotkeys.begin()
                 log("dictation session: wake-only \(recognitionOrigin.fields) \(sidField(dictation?.sessionID))")
@@ -2250,16 +2272,20 @@ final class Listener {
     /// Checked on every voiced frame, so only a change of reason is logged.
     private var lastAutomaticBlock: String?
 
-    private func automaticWakeAllowed() -> Bool {
-        let block = automaticWakeBlock()
+    private func automaticWakeAllowed(playbackActive: Bool = false, playbackSuppressed: Bool = false) -> Bool {
+        let block = automaticWakeBlock(playbackActive: playbackActive, playbackSuppressed: playbackSuppressed)
         if let block, block != lastAutomaticBlock { log("automatic wake blocked: \(block)") }
         lastAutomaticBlock = block
         return block == nil
     }
 
-    private func automaticWakeBlock() -> String? {
+    private func automaticWakeBlock(playbackActive: Bool = false, playbackSuppressed: Bool = false) -> String? {
         if localHistoryState.withLock({ $0.busy }) { return "previous recording still transcribing" }
-        if config.cfg.dictation?.echoCancellation != false && !voiceRecentlyActive() { return Listener.noVoiceActivity }
+        if playbackActive {
+            if playbackSuppressed { return "playback echo suppressed" }
+        } else if config.cfg.dictation?.echoCancellation != false && !voiceRecentlyActive() {
+            return Listener.noVoiceActivity
+        }
         if let busy = micInUse(by: config.cfg.skipWhileMicInUseBy ?? [], failClosed: true) { return Listener.micHeldBy(busy) }
         if let excluded = config.cfg.dictation?.excludeBundleIDs, !excluded.isEmpty {
             guard let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return "frontmost app unknown" }
