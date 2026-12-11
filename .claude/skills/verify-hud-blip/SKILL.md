@@ -56,13 +56,14 @@ A fix is done only when every row holds.
 
 ## Coverage record
 
-Sync commit: `cf89a2f` の作業ツリー（未コミット）。A 案の表示変更を反映し、同時に存在する `HUD.show` のアイコン修正はモデル外。コミットは作成していない。
+Sync commit: `28d8792`。A 案の表示変更と、#150 の再生音声のエコー除去（再生中の門の切り替え）を反映済み。`HUD.show` のアイコンはモデル外。
 
 | Model part | Code |
 |---|---|
 | `Frame` (one step) | one iteration of `for await frame in stream` in `Listener.consume` (MacApp.swift); one analysed frame in `DictationRuntime` (DictationRuntime.cs) |
 | `h`, `HalOK` | `voiceBeingHeard()` and the HAL listener in `watchVoiceActivity` (`kAudioDevicePropertyVoiceActivityDetectionState`) |
 | `halRun`, `sinceVoice`, `gate` | `voiceActivity.onSince` / `lastVoiceEnd` (set only after a run of `minVoiceSeconds`), `voiceRecentlyActive()`, `automaticWakeBlock()` -> `Listener.noVoiceActivity` |
+| `p`, `heard` | `playbackActive` / `playbackSuppressed` in `Listener.consume` (from `PlaybackEchoCanceller.process`, fed by `SystemAudioTap`). While playback is active the HAL flag is ignored and `automaticWakeBlock()` asks only `playbackSuppressed`; a suppressed frame reaches `noteGap`, not `noteSpeech`. Mac only |
 | `speech` | `Segmenter.isSpeech`: energy over threshold or the HAL flag; noise is assumed over the threshold |
 | `speechFrames`, `phraseHAL` | `MacDictationSession.noteSpeech()` counts `speechFrames` and `phraseHAL`, reset after `hangoverMs` of gap (modeled as one frame) |
 | idle path `dict' = "auto"` | `longEnough`, `NoWakePolicy.onSpeech`, `automaticWakeAllowed()`, `dictation = Dictation(... origin: origin)` |
@@ -76,13 +77,13 @@ Sync commit: `cf89a2f` の作業ツリー（未コミット）。A 案の表示�
 
 Bounds (`HudBlip-*.cfg`): `MinSpeech = 1`, `BlipMax = 2`, `MinVoice = 1`, `Recent = 3`, `EndSilence = 2`, `MaxAge = 4` frames. They keep the code's order (`minSpeechMs` 300 ms, `minVoiceSeconds` 0.09 s since f4bf3e9, both below the measured blips 725-1236 ms; before it the gate was 1.5 s, above them), not its sizes. Since #141 the blip rejection moved to Silero via `MacDictationSession.readyForAutomaticStart` / `heardVoice`, which the model does not have; `NoiseNeverShowsHud` still rests on `confirmed`.
 
-Assumptions: `dictation.echoCancellation` is not `false` (the user's config), so the voice activity gate is on and the detector exists; `noWakeWord` is on; `lastAutomaticBlock` is nil or `noVoiceActivity` (no app holds the mic); the detector is on for every voice frame and never on in silence; a blip on noise lasts less than `minVoiceSeconds`; the agreement recognizers work and agree on no words for noise, and a voice says more than fillers (since #143 a filler-only transcript counts as no words and never confirms) (a recognizer that throws confirms the session on both platforms, which would show the HUD on noise); on Windows `agreedCharacters != null`; a wake word needs a voice; no speaker gate is configured or the voice is the enrolled speaker (since #141 a rejected speaker ends the automatic session with a cooldown, a path the model does not have).
+Assumptions: `dictation.echoCancellation` is not `false` (the user's config), so the voice activity gate is on and the detector exists; `noWakeWord` is on; `lastAutomaticBlock` is nil or `noVoiceActivity` (no app holds the mic); the detector is on for every voice frame and never on in silence; a blip on noise lasts less than `minVoiceSeconds`; the agreement recognizers work and agree on no words for noise, and a voice says more than fillers (since #143 a filler-only transcript counts as no words and never confirms) (a recognizer that throws confirms the session on both platforms, which would show the HUD on noise); on Windows `agreedCharacters != null`; a wake word needs a voice; a voice over playback counts as double talk (`PlaybackEchoCanceller.processBlock`: `strongNearEnd`, `nearJump` or `resSurvived`; a voice too quiet for all three, with `vadRms` under 0.008, is suppressed and shows no HUD until playback stops, which breaks `VoiceShowsHud` without this assumption); no speaker gate is configured or the voice is the enrolled speaker (since #141 a rejected speaker ends the automatic session with a cooldown, a path the model does not have).
 
 Windows で一致認識器がない場合は `Confirmed(session)` が自動セッション開始時から真となり、物音でも表示され得る。この構成はモデルの仮定外。
 
 ## Does my change touch this?
 
-Run `git diff cf89a2f -- Sources/voice-switch/MacApp.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift dotnet/VoiceSwitch.Windows/DictationRuntime.cs` from the repo root and look for: the phase `defer` and `hudView`'s phase table (moved out of `HUD.render`; it is absent from cf89a2f's tree), `voiceRecentlyActive` / `automaticWakeBlock` / `minVoiceSeconds` / `watchVoiceActivity`, the idle path's `speechFrames` / `phraseHAL` / automatic opening, `Dictation.confirmed` / `wordCheck`, or Windows `PublishPhase` / `Confirmed` / `CheckWords`. Any of these needs the matching model part updated before trusting the result.
+Run `git diff 28d8792 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/PlaybackEchoCanceller.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift dotnet/VoiceSwitch.Windows/DictationRuntime.cs` from the repo root and look for: the phase `defer` and `hudView`'s phase table, `playbackActive` / `playbackSuppressed`, `voiceRecentlyActive` / `automaticWakeBlock` / `minVoiceSeconds` / `watchVoiceActivity`, the idle path's `speechFrames` / `phraseHAL` / automatic opening, `Dictation.confirmed` / `wordCheck`, or Windows `PublishPhase` / `Confirmed` / `CheckWords`. Any of these needs the matching model part updated before trusting the result.
 
 ## When it fails
 

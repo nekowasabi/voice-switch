@@ -1,6 +1,6 @@
 # 音を拾ってから判定までのステートチャート
 
-コード（`cf89a2f` の作業ツリー、A 案を反映・未コミット）から書き起こした。`HudBlip.tla` はこの図を縮めたもので、HUD に関わる部分だけを残している。各遷移のログ文字列は図の下の表にまとめた。
+コードから書き起こした。`HudBlip.tla` はこの図を縮めたもので、HUD に関わる部分だけを残している。各遷移のログ文字列は図の下の表にまとめた。
 
 ## macOS（`Listener.consume`, Sources/voice-switch/MacApp.swift）
 
@@ -8,7 +8,7 @@
 stateDiagram-v2
     [*] --> Idle
     state "Idle（HUD なし）" as Idle
-    state "Phrase（声らしい音が続く。Silero と HAL が 300 ms 声と判定したら灰色のマイク waiting）" as Phrase
+    state "Phrase（声らしい音が続く。Silero と HAL（再生中は Silero だけ）が 90 ms 声と判定したら灰色のマイク waiting）" as Phrase
     state "Recog（発話の文字起こし）" as Recog
     state "WakeWaiting（HUD waiting、アクションならアイコン）" as WakeWaiting
     state "WakeRecording（HUD recording）" as WakeRec
@@ -34,9 +34,9 @@ stateDiagram-v2
 
 | 遷移 | 条件 | ログ |
 |---|---|---|
-| T1 | `Segmenter.isSpeech`（rms がしきい値超え、または HAL） | なし。待機中のフレーズは、声と判定した 300 ms 後（`MacDictationSession.heardVoice`）に灰色のマイクだけを出す |
+| T1 | `Segmenter.isSpeech`（rms がしきい値超え、または HAL） | なし。待機中のフレーズは、声と判定した 90 ms 後（`MacDictationSession.heardVoice`）に灰色のマイクだけを出す |
 | T2 | `hangoverMs` の無音 | `voice: phrase ... -> shorter than minSpeechMs` / `automatic wake blocked: no voice activity` |
-| T3 | `longEnough`、`NoWakePolicy.onSpeech`、`automaticWakeAllowed()`（HAL が 1.5 s 以上、またはその終了後 1.5 s 以内） | `dictation session: automatic`、`-> session opened` |
+| T3 | `longEnough`、`NoWakePolicy.onSpeech`、`automaticWakeAllowed()`（HAL が 0.09 s 以上、またはその終了後 1.5 s 以内。再生中は HAL を見ず、エコーだけと判定したフレームを止める） | `dictation session: automatic`、`-> session opened` |
 | T4 | Segmenter が `.utterance` を出す | `dictation recognition: complete` |
 | T5 | `wakeWords` か `macOS.actions` に一致 | `dictation started ... -> action X` |
 | T8 | `startTimeoutMs` | `dictation cancelled: nothing said after the wake word` |
@@ -71,6 +71,6 @@ stateDiagram-v2
 ## 修正した点滅の 2 つの経路（Mac）
 
 1. Idle で雑音が HAL を鳴らして `phraseHAL > 0` になっても、Phrase では `.idle` のままでマイク HUD は表示しない。追従待機の既存条件を満たす場合の `.followup` は変更していない。
-2. 1.5 s 以上話した直後の 1.5 s は `voiceRecentlyActive()` が真なので、雑音で T3 の自動セッションが開くことはある。ただし AutoUnconfirmed は灰色のマイク（`.waiting`）だけを出し、T10 の語の一致確認後に青の `.autoRecording` を表示する。確認後の `.stopping` は維持する。
+2. 0.09 s 以上話した直後の 1.5 s は `voiceRecentlyActive()` が真なので、雑音で T3 の自動セッションが開くことはある。ただし AutoUnconfirmed は灰色のマイク（`.waiting`）だけを出し、T10 の語の一致確認後に青の `.autoRecording` を表示する。確認後の `.stopping` は維持する。
 
 Windows はどちらの場合も Idle のままで、HUD は出ない。ただし `agreedCharacters` が null の構成では、自動セッションがすぐ Confirmed 扱いになる。
