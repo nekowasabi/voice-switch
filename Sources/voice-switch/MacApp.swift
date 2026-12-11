@@ -1840,17 +1840,17 @@ final class Listener {
             }
             let wake = frame.generation == Self.stopWake
             guard frame.generation == currentGeneration || wake else { continue }
-            let f = frame.samples
+            let rawFrame = frame.samples
             let generation = currentGeneration
             if echoResetNeeded.withLock({ let v = $0; $0 = false; return v }) { echoCanceller.reset() }
-            let echo: EchoFrameResult? = (!wake && !f.isEmpty && config.cfg.dictation?.echoCancellation != false)
-                ? systemAudioTap.drain(count: f.count).map { echoCanceller.process(mic: f, ref: $0) }
+            let echo: EchoFrameResult? = (!wake && !rawFrame.isEmpty && config.cfg.dictation?.echoCancellation != false)
+                ? systemAudioTap.drain(count: rawFrame.count).map { echoCanceller.process(mic: rawFrame, ref: $0) }
                 : nil
             let playbackActive = echo?.playbackActive == true
             let playbackSuppressed = echo?.playbackSuppressed == true
-            let vadFrame = playbackActive ? echo!.vadAudio : f
-            let audioFrame = playbackActive ? echo!.cleaned : f
-            session.advance(sampleCount: f.count)
+            let f = playbackActive ? echo!.vadAudio : rawFrame
+            let audioFrame = playbackActive ? echo!.cleaned : rawFrame
+            session.advance(sampleCount: rawFrame.count)
             // Set where the user ended it on purpose (stop word or superwhisper's shortcut), so the HUD confirms it.
             var endedByUser = false
             // Derived from `dictation` after every frame (defer covers each `continue`) instead of at each place that sets it.
@@ -1899,10 +1899,10 @@ final class Listener {
             if wake { continue }
             if f.isEmpty { seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil; session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end(); continue }
             seg.adaptFloor = dictation == nil
-            let hal = voiceBeingHeard()
-            let event = seg.push(vadFrame, voice: playbackActive ? false : hal)
+            let hal = playbackActive ? false : voiceBeingHeard()
+            let event = seg.push(f, voice: hal)
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
-            let sileroProbs = silero.push(vadFrame)
+            let sileroProbs = silero.push(f)
             if dictation == nil {
                 for p in sileroProbs { seg.noteVoice(p) }
             }
@@ -1977,7 +1977,7 @@ final class Listener {
                     // A recognizer that fails confirms, as the handoff hands such a recording off.
                     wordCheck.submit { (session, (try? await agreedWordCount(samples, locale: locale)).map { $0 >= NoWakePolicy.minAgreedCharacters } ?? true) }
                 }
-                session.advanceStopCheck(sampleCount: f.count)
+                session.advanceStopCheck(sampleCount: rawFrame.count)
                 let stopInterval = d.stopHeard ? Int(rate) * 6 / 100 : Int(rate) / 10
                 let stopReady = seg.isSkipping || seg.tailSilentFrames >= 1 || d.sileroSilentMs >= 96 || d.stopHeard
                 let stopAudio: (u: [Float], heard: Transcript?, kind: String)? = switch event {
