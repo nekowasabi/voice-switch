@@ -1417,10 +1417,13 @@ final class Listener {
     private var candidates: [String] { configuredMicrophones ?? deviceUID.map { [$0] + fallbackUIDs } ?? [] }
     private var activeRoute: InputRoute?
     private let echoResetNeeded = OSAllocatedUnfairLock(initialState: false)
-    private lazy var systemAudioTap = SystemAudioTap(
-        onReset: { [weak self] in self?.echoResetNeeded.withLock { $0 = true } },
-        onLog: { msg in log(msg) }
-    )
+    private lazy var systemAudioTap: SystemAudioTap = {
+        let resetFlag = echoResetNeeded
+        return SystemAudioTap(
+            onReset: { resetFlag.withLock { $0 = true } },
+            onLog: { msg in log(msg) }
+        )
+    }()
     /// The mic being recorded from, for the menu; nil while not listening.
     var activeDeviceName: String? { running ? activeRoute?.deviceID.map(audioDeviceName) : nil }
 

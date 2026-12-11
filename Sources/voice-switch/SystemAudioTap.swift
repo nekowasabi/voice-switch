@@ -1,5 +1,4 @@
 #if os(macOS)
-import AVFoundation
 import CoreAudio
 import Foundation
 import os
@@ -15,10 +14,11 @@ final class SystemAudioTap: Sendable {
         var procID: AudioDeviceIOProcID?
         var outDeviceID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
         var watchingOutput = false
+        var resamplePhase: Double = 0
+        var prevSample: Float = 0
     }
 
     private let state = OSAllocatedUnfairLock(initialState: RingState())
-    private let workFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private let maxBufferedSamples = 4800 // 300 ms cap to prevent latency buildup
     private let onReset: @Sendable () -> Void
     private let onLog: @Sendable (String) -> Void
@@ -102,7 +102,7 @@ final class SystemAudioTap: Sendable {
             return
         }
 
-        guard let (monoFmt, conv) = makeTapConverter(aggID: aggID) else {
+        guard let inRate = makeTapConverter(aggID: aggID) else {
             AudioHardwareDestroyAggregateDevice(aggID)
             AudioHardwareDestroyProcessTap(tapID)
             onLog("playback tap: unavailable (invalid stream format)")
@@ -110,7 +110,7 @@ final class SystemAudioTap: Sendable {
         }
 
         var procID: AudioDeviceIOProcID?
-        let workFmt = workFormat
+        let step = inRate / 16000.0
         let ioStatus = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, nil) { [weak self] _, inInputData, _, _, _ in
             guard let self else { return }
             let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inInputData))
@@ -119,30 +119,41 @@ final class SystemAudioTap: Sendable {
             let floats = data.assumingMemoryBound(to: Float.self)
             let totalFloats = Int(first.mDataByteSize) / MemoryLayout<Float>.size
             let frames = ch > 0 ? totalFloats / ch : 0
-            guard frames > 0,
-                  let monoBuf = AVAudioPCMBuffer(pcmFormat: monoFmt, frameCapacity: AVAudioFrameCount(frames)) else { return }
-            monoBuf.frameLength = AVAudioFrameCount(frames)
-            guard let dst = monoBuf.floatChannelData?[0] else { return }
+            guard frames > 0 else { return }
+
+            var mono = [Float](repeating: 0, count: frames)
             for i in 0..<frames {
                 var sum: Float = 0
                 for c in 0..<ch { sum += floats[i * ch + c] }
-                dst[i] = sum / Float(ch)
+                mono[i] = sum / Float(ch)
             }
-            let ratio = 16000.0 / monoFmt.sampleRate
-            let cap = AVAudioFrameCount(ceil(Double(frames) * ratio)) + 32
-            guard let outBuf = AVAudioPCMBuffer(pcmFormat: workFmt, frameCapacity: cap) else { return }
-            var fed = false
-            var err: NSError?
-            let st = conv.convert(to: outBuf, error: &err) { _, status in
-                if fed { status.pointee = .noDataNow; return nil }
-                fed = true
-                status.pointee = .haveData
-                return monoBuf
-            }
-            guard st != .error, outBuf.frameLength > 0, let p = outBuf.floatChannelData?[0] else { return }
-            let chunk = Array(UnsafeBufferPointer(start: p, count: Int(outBuf.frameLength)))
+
             self.state.withLock { s in
-                s.samples.append(contentsOf: chunk)
+                if step <= 1.01 && step >= 0.99 {
+                    s.samples.append(contentsOf: mono)
+                } else {
+                    var pos = s.resamplePhase
+                    let ratio = Int(step.rounded())
+                    while pos < Double(frames) {
+                        let idx = Int(pos)
+                        // Box-average anti-aliasing across the decimation step when integer ratio >= 2
+                        if ratio >= 2 && idx + 1 < frames {
+                            let start = max(0, idx - ratio / 2)
+                            let end = min(frames, start + ratio)
+                            var acc: Float = 0
+                            for j in start..<end { acc += mono[j] }
+                            s.samples.append(acc / Float(end - start))
+                        } else {
+                            let frac = Float(pos - Double(idx))
+                            let a = idx == 0 ? s.prevSample : mono[idx - 1]
+                            let b = mono[idx]
+                            s.samples.append(a + frac * (b - a))
+                        }
+                        pos += step
+                    }
+                    s.resamplePhase = pos - Double(frames)
+                    s.prevSample = mono[frames - 1]
+                }
                 if s.samples.count > self.maxBufferedSamples * 2 {
                     s.samples.removeFirst(s.samples.count - self.maxBufferedSamples)
                 }
@@ -173,9 +184,11 @@ final class SystemAudioTap: Sendable {
             s.aggID = finalAggID
             s.procID = finalProcID
             s.outDeviceID = outID
+            s.resamplePhase = 0
+            s.prevSample = 0
             s.active = true
         }
-        onLog("playback tap: on rate=\(Int(monoFmt.sampleRate))Hz out=\(outUID ?? "default")")
+        onLog("playback tap: on rate=\(Int(inRate))Hz out=\(outUID ?? "default")")
     }
 
     private func stopTap() {
@@ -201,7 +214,7 @@ final class SystemAudioTap: Sendable {
         }
     }
 
-    private func makeTapConverter(aggID: AudioObjectID) -> (AVAudioFormat, AVAudioConverter)? {
+    private func makeTapConverter(aggID: AudioObjectID) -> Double? {
         var fmtAddr = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyStreamFormat,
             mScope: kAudioObjectPropertyScopeInput,
@@ -210,10 +223,8 @@ final class SystemAudioTap: Sendable {
         var asbd = AudioStreamBasicDescription()
         var asbdSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         guard AudioObjectGetPropertyData(aggID, &fmtAddr, 0, nil, &asbdSize, &asbd) == noErr,
-              asbd.mSampleRate > 0,
-              let monoFmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: asbd.mSampleRate, channels: 1, interleaved: false),
-              let conv = AVAudioConverter(from: monoFmt, to: workFormat) else { return nil }
-        return (monoFmt, conv)
+              asbd.mSampleRate > 0 else { return nil }
+        return asbd.mSampleRate
     }
 
     private func defaultOutputDeviceID() -> AudioObjectID {
