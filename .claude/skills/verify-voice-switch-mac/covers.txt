@@ -41,3 +41,5 @@ Sources/voice-switch/Config.swift ConfigFile.reloadIfChanged
 Sources/voice-switch/PaneRoute.swift dictationMayRouteToPane
 Sources/voice-switch/PaneRoute.swift routeDictation
 Sources/voice-switch/PaneRoute.swift waitForTmux
+Sources/voice-switch/PlaybackEchoCanceller.swift
+Sources/voice-switch/SystemAudioTap.swift

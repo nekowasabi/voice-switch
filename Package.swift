@@ -12,6 +12,7 @@ let coreSources = [
     "Macrowhisper.swift",
     "PaneRoute.swift",
     "Platform.swift",
+    "PlaybackEchoCanceller.swift",
     "SecretLog.swift",
     "Segmenter.swift",
     "SpeakerGate.swift",
@@ -52,7 +53,7 @@ let package = Package(
                 .target(name: "whisper", condition: .when(platforms: [.macOS])),
             ],
             path: "Sources/voice-switch",
-            exclude: ["MacApp.swift", "MacWakeUI.swift", "TriagePanel.swift", "main.swift", "Resources"],
+            exclude: ["MacApp.swift", "MacWakeUI.swift", "SystemAudioTap.swift", "TriagePanel.swift", "main.swift", "Resources"],
             sources: coreSources
         ),
         .executableTarget(

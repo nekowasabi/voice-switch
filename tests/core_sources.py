@@ -20,6 +20,7 @@ HARNESSES = {
     "journal": JOURNAL,
     "listening-policy": ("ListeningPolicy",),
     "mac-dictation-session": (*SEGMENTER, "MacDictationSession"),
+    "playback-echo": ("PlaybackEchoCanceller",),
     "recognition-slot": ("LatestRecognition",),
     "segmenter": SEGMENTER,
     "sticky": ("StickyMode",),
