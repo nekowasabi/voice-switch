@@ -283,6 +283,14 @@ func runCases() {
     }
     // The restored row's 自分の作業 button and send() find its destination by the route's id and name, not by its place
     // in the list: after a reorder it still goes there; removed or replaced, no button, and send() sends nowhere.
+    let unchanged = candidates(["A", "B"])
+    if let (home, id) = pendingRow("restore-missing-gate-choice", strip: true, answers: ownTask, kind: "self_task",
+                                  routes: unchanged, switchTo: 1),
+       let r = run("restore-missing-gate-choice", home: home, kind: "self_task", routes: unchanged) {
+        r.settle(id)
+        let choices = r.service.review.flatMap { r.service.sendChoices(for: $0) }
+        if choices.map(\.name) != ["B"] { fail("restore: only the user's saved 自分の作業 destination should be offered") }
+    }
     // press: the button, else send() with no candidate given.
     let cases: [(String, [String], Int?, [String], String?, Bool)] = [
         ("restore-self-task-reordered", ["A", "B"], 1, ["B", "A"], "B", true),
