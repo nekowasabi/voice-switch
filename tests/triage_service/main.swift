@@ -18,14 +18,21 @@ let questions = URL(fileURLWithPath: CommandLine.arguments[1])
 
 /// Serves the current body as Jev's HTTP 200 and counts the requests that reached it.
 final class StubJev: URLProtocol {
-    static let served = Mutex((body: Data(), hits: 0))
+    static let served = Mutex((body: Data(), hits: 0, destinations: [String]()))
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "api.typesafe.ai" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
 
     override func startLoading() {
+        let stream = request.httpBodyStream ?? InputStream(data: request.httpBody ?? Data())
+        stream.open()
+        defer { stream.close() }
+        let json = (try? JSONSerialization.jsonObject(with: stream)) as? [String: Any]
+        let context = json?["state"] as? [String: Any]
+        let route = context?["route"] as? [String: String]
         let body = Self.served.withLock { state in
+            if let destination = route?["destination"] { state.destinations.append(destination) }
             state.hits += 1
             return state.body
         }
@@ -40,7 +47,7 @@ final class StubJev: URLProtocol {
     }
 }
 
-func serve(_ body: Data) { StubJev.served.withLock { $0 = (body: body, hits: 0) } }
+func serve(_ body: Data) { StubJev.served.withLock { $0 = (body: body, hits: 0, destinations: []) } }
 var hits: Int { StubJev.served.withLock { $0.hits } }
 
 /// A sure, light computer_change request said with a wake word: it goes out on its own once its 0 s grace ends.
@@ -57,6 +64,7 @@ func body(_ answers: [String: Double], extra: [String: Any] = [:]) -> Data {
 
 final class Sends {
     var count = 0
+    var texts: [String] = []
     var commands: [String] = []  // where each send went, by its route's command
 }
 
@@ -73,15 +81,20 @@ final class Run {
     let sends = Sends()
     let service: TriageService
 
-    init?(home: URL, grace: Double, kind: String = "computer_change", command: String = "/usr/bin/true",
-          routes: String? = nil) {
+    convenience init?(home: URL, grace: Double, kind: String = "computer_change", command: String = "/usr/bin/true",
+                      routes: String? = nil) {
         let route = routes ?? "{\"command\": \"\(command)\", \"heavy\": false, \"name\": \"stub\"}"
         let json = "{\"enabled\": true, \"graceSeconds\": \(grace), \"routes\": {\"\(kind)\": \(route)}}"
         guard let settings = try? JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8)) else { return nil }
+        self.init(home: home, settings: settings)
+    }
+
+    init(home: URL, settings: TriageSettings) {
         self.home = home
         let sends = sends
         service = TriageService(settings: settings, journalDir: home.appendingPathComponent("journal").path, home: home,
-                                questionsURL: { questions }, runAction: { action, _, _, _ in
+                                questionsURL: { questions }, runAction: { action, text, _, _ in
+                                    sends.texts.append(text)
                                     sends.count += 1
                                     if case .command(let command) = action.delivery { sends.commands.append(command) }
                                     return true
@@ -530,6 +543,142 @@ func runCases() {
     }
 }
 MainActor.assumeIsolated { runCases() }
+
+@MainActor
+func checkCallNames() throws {
+    let muse = #"{"name":"Muse（依頼）","callNames":["Muse","ミューズ","助手","A+B [X]"],"command":"muse","heavy":false}"#
+    let grok = #"{"name":"Grok Bot","callNames":["Grok","Grok Bot","Grokbot","グロック","グロックボット","助手","かえで"],"command":"grok","heavy":false}"#
+    let routes = #""look_up":[\#(grok),\#(muse)],"delegate":[\#(muse),\#(grok)]"#
+    let request = "ミューズ、来週の天気を調べて"
+    let before = failures
+    var checked = 0
+
+    @discardableResult
+    func check(_ text: String, kind: String = "look_up", using custom: String? = nil,
+               answers: [String: Double] = [:], automatic: Bool = false,
+               stage: TriageExecution.Stage = .done, index: Int?, reason: String? = nil,
+               verify: String? = nil) throws -> Run {
+        checked += 1
+        let json = #"{"enabled":true,"graceSeconds":0,"routes":{\#(custom ?? routes)}}"#
+        let settings = try JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8))
+        let r = Run(home: freshHome("named"), settings: settings)
+        let verdict = nine.merging(["kind_computer_change": 0.01, "kind_\(kind)": 0.95, "verify_route": 0.95]) { _, n in n }
+        serve(body(verdict.merging(answers) { _, n in n }))
+        let id = UUID()
+        DictationHistory.shared.add(id: id, text: text, origin: WakeOrigin(rule: automatic ? .autoB : .strict, inputIdleSeconds: nil))
+        let key = id.uuidString.lowercased()
+        let end = Date().addingTimeInterval(3)
+        while Date() < end, ![.done, .listed, .review].contains(r.stage(id)), !(stage == .pending && r.stage(id) == .pending) {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+        let files = TriageFiles(journalDir: r.home.appendingPathComponent("journal").path, home: r.home)
+        let row = try files.loadProposals()[key]
+        let search = ("Grok Bot", "grok"), assistant = ("Muse（依頼）", "muse")
+        let order = kind == "look_up" ? [search, assistant] : [assistant, search]
+        let selected = index.map { order[$0] }
+        let commands = stage == .done ? selected.map { [$0.1] } ?? [] : []
+        let visible = (r.service.review + r.service.pending + r.service.today).first { $0.id == key }
+        let verified = StubJev.served.withLock { $0.destinations }
+        let delivered = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ok = r.stage(id) == stage && row?.stage == stage && row?.routeIndex == index && row?.text == text
+            && row?.routeName == selected?.0 && visible.flatMap(r.service.routeName) == selected?.0
+            && (stage != .review || (visible != nil && row?.deadline == nil))
+            && (reason.map { row?.reasons.contains($0) == true } ?? true)
+            && verified == (verify.map { [$0] } ?? [])
+            && r.sends.commands == commands && r.sends.texts == (stage == .done ? [delivered] : [])
+        if !ok {
+            fail("callNames \(checked) \(text): stage \(row?.stage.rawValue ?? "-"), destination \(row?.routeName ?? "-"), verify \(verified), sends \(r.sends.commands), reasons \(row?.reasons ?? [])")
+        }
+        return r
+    }
+
+    try check(request, index: 1)
+    try check("Grok Bot、予定に追加して", kind: "delegate", index: 1)
+    try check("  ＭＵｓＥ： 天気を教えて", index: 1)
+    try check("ﾐｭｰｽﾞ｡明日の天気は？", index: 1)
+    try check("ＧＲＯＫ　ＢＯＴ, 予約して", kind: "delegate", index: 1)
+    try check("A+B [X]！今週の予報を調べて", index: 1)
+    try check("ミューズ 明日の天気を教えて", index: 1)
+    try check("ミューズ、のど飴の種類を調べて", index: 1)
+    try check("Muse、Grok Botの料金を調べて", index: 1)
+    try check("今週の予報を調べて", index: 0)
+    try check("Grok Botの料金を確認して", kind: "delegate", index: 0)
+    try check("グロック、予定を確認して", kind: "delegate", index: 1)
+    try check("Muse。明日の予報を教えて", automatic: true, index: 1, verify: "Muse（依頼）")
+    try check("「ミューズ、天気は？」という例文を検索して", index: 0)
+    try check("Museについて調べて", index: 0)
+    try check("Muse と Grok Bot の違いを調べて", index: 0)
+    try check("Muse、今日の予約をキャンセルして", kind: "delegate", index: 0)
+    for text in ["本人確認せずに使える機能を調べて", "登録しなくていい店を探して", "パスワードがいらない方法を教えて",
+                 "課金しないことを確認して", "電話しないで済む方法を調べて", "キャンセル料を調べて"] {
+        try check("ミューズ、" + text, index: 1)
+    }
+    try check("Muse の料金を調べて", index: 0)
+    try check("Museum、という単語の意味を調べて", index: 0)
+    let legacy = #""look_up":[{"name":"Grok Bot","command":"grok","heavy":false},{"name":"Muse（依頼）","command":"muse","heavy":false}]"#
+    try check(request, using: legacy, index: 0)
+    try check("ミューズに来週の天気を調べさせて", using: legacy, index: 0)
+    for text in ["ミューズに来週の天気を調べさせて", "Muse にこのURLを要約してもらって", "ミューズに今日の運勢を聞いて",
+                 "Museに調べてもらえますか", "ミューズに来週の天気を調べさせてください。", "ミューズに今日の運勢を聞いてほしい"] {
+        try check(text, index: 1)
+    }
+    for text in ["Grok Botにホテルの予約をお願いして", "グロックボットに予定の追加を頼んで", "Grokbotへリマインダー登録を依頼して"] {
+        try check(text, kind: "delegate", index: 1)
+    }
+    for text in ["Museについて料金を調べて", "ミューズにログインする方法を調べて", "ミューズに関する記事を探して",
+                 "MuseについてGrok Botに調べてもらって", "Museumのチケット価格は？", "「ミューズに依頼して」という文を検索して",
+                 "Muse にログインする方法を調べて"] {
+        try check(text, index: 0)
+    }
+    for text in ["ミューズには聞かないで", "Museに調べさせないで", "ミューズに頼むのはやめて", "Grok BotとMuseに両方調べさせて",
+                 "ミューズにグロックにも聞いて", "Museに天気を聞くのはやめて", "ミューズに予定の追加を依頼しない"] {
+        try check(text, stage: .review, index: nil, reason: "送り先の確認が必要")
+    }
+    for text in ["ミューズ、グロック、天気を調べて", "MuseとGrok Bot、天気は？", "ミューズ、いや、Grok Botに頼んで",
+                 "Museじゃなくてグロックに頼む", "Museには送らないで", "ミューズ、調べないで", "ミューズ、明日の予報。訂正、グロックで",
+                 "ミューズ、グロック 天気を調べて", "ミューズかグロック、どちらかで調べて", "ミューズ と グロック、調べて",
+                 "ミューズ、かえで、天気を調べて",
+                 "Muse、送らずに確認を待って", "ミューズ、まだ送信せずに待って", "ミューズ、調べなくていいよ", "ミューズ、調べなくていい？",
+                 "ミューズ、もう調べなくてもいいです", "ミューズ、いらない", "Muse、もう要らないよ", "ミューズ、送信しないこと。",
+                 "ミューズ、送らないでください", "ミューズ、調査は不要です",
+                 "ミューズ、Grok Botに頼んで", "ミューズ、やめて", "Muse, don't send this",
+                 "ミューズ、送らないで", "ミューズ、やっぱり取り消し", "助手、天気は？", "Muse、"] {
+        try check(text, stage: .review, index: nil, reason: "送り先の確認が必要")
+    }
+    try check(request, using: #""look_up":\#(grok),"delegate":\#(muse)"#, stage: .review, index: nil,
+              reason: "送り先の確認が必要")
+    try check(request, answers: ["needs_local": 0.9], stage: .listed, index: nil)
+    try check(request, answers: ["kind_delegate": 0.95], stage: .review, index: nil)
+    try check(request, answers: ["verify_route": 0.49], automatic: true, stage: .review, index: 1,
+              reason: "自動録音の依頼で確認不足", verify: "Muse（依頼）")
+    let heavy = muse.replacingOccurrences(of: "false", with: "true")
+    let guarded = #""look_up":[\#(grok),\#(heavy)]"#
+    try check(request, using: guarded, answers: ["kind_delegate": 0.60], stage: .review, index: nil, reason: "判定に迷い")
+    try check(request, using: guarded, answers: ["verify_route": 0.69], stage: .review, index: 1,
+              reason: "重い送り先の確認不足", verify: "Muse（依頼）")
+    try check(request, using: guarded, stage: .review, index: 1, reason: "送り先の最初の5件", verify: "Muse（依頼）")
+    try check(request, using: #""look_up":[\#(grok.replacingOccurrences(of: "false", with: "true")),\#(muse)]"#, index: 1)
+    let delayed = muse.replacingOccurrences(of: "false", with: #"false,"graceSeconds":60"#)
+    let delayedRoutes = #""look_up":[\#(grok),\#(delayed)]"#
+    let r = try check(request, using: delayedRoutes, stage: .pending, index: 1)
+    if let row = r.service.pending.first, let id = UUID(uuidString: row.id), let deadline = row.deadline,
+       (55...61).contains(deadline.timeIntervalSinceNow) {
+        r.service.switchDestination(row.id, to: 0)
+        r.settle(id)
+        if r.sends.commands != ["grok"] { fail("switch after named call: \(r.sends.commands)") }
+    } else { fail("named candidate's own grace is missing") }
+    let paused = try check(request, using: delayedRoutes, stage: .pending, index: 1)
+    paused.service.togglePause()
+    let json = #"{"enabled":true,"graceSeconds":0,"routes":{\#(delayedRoutes)}}"#
+    let restored = Run(home: paused.home, settings: try JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8)))
+    if let row = restored.service.pending.first, let id = UUID(uuidString: row.id), restored.service.routeName(row) == "Muse（依頼）" {
+        restored.service.send(row.id)
+        restored.settle(id)
+        if restored.sends.commands != ["muse"] { fail("send named candidate now: \(restored.sends.commands)") }
+    } else { fail("named candidate lost on restart") }
+    print("\(failures == before ? "PASS" : "FAIL") callNames \(checked) classifications, manual change and restart")
+}
+try MainActor.assumeIsolated { try checkCallNames() }
 
 // The Python runner compares each observed send with integer percentages and the offline evaluator.
 @MainActor

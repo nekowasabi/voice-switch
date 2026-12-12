@@ -166,6 +166,66 @@ public final class TriageService {
         return candidates[index]
     }
 
+    /// An unaddressed request uses the default. An ambiguous call waits for review.
+    private func initialRouteIndex(_ kind: TriageKind, text: String) -> Int? {
+        // Why: a name registered only for another kind must not silently select this kind's default.
+        let names = Set(routes.values.flatMap { $0.flatMap(\.callNames) }).sorted { $0.count > $1.count }
+        guard !names.isEmpty else { return 0 }
+        let phrase = TriageSettings.Route.callForm(text)
+        guard let name = names.first(where: phrase.hasPrefix) else { return 0 }
+        let punctuation = "、,。.:!?"
+        let tail = phrase.dropFirst(name.count)
+        let gap = tail.prefix { $0.isWhitespace || punctuation.contains($0) }
+        let body = tail[gap.endIndex...]
+        guard !body.isEmpty else { return nil }
+        let punctuated = gap.contains(where: punctuation.contains)
+        let topics = ["の", "を", "について", "に関", "とは", "って"]
+        if !punctuated, topics.contains(where: body.hasPrefix) { return 0 }
+        let indirect = !punctuated && (body.hasPrefix("に") || body.hasPrefix("へ"))
+        let request = indirect ? body.dropFirst().drop(while: \.isWhitespace) : body
+        if body.range(of: #"^(?:じゃな|ではな|でなく|以外)"#, options: .regularExpression) != nil {
+            return nil
+        }
+        for clause in request.split(whereSeparator: punctuation.contains) {
+            let words = clause.drop(while: \.isWhitespace)
+            let join = names.contains(where: words.hasPrefix) ? nil
+                : ["と", "か", "や", "または", "or ", "and "].first(where: words.hasPrefix)
+            let next = words.dropFirst(join?.count ?? 0).drop(while: \.isWhitespace)
+            guard let other = names.first(where: next.hasPrefix) else { continue }
+            let after = next.dropFirst(other.count)
+            if topics.contains(where: after.drop(while: \.isWhitespace).hasPrefix) {
+                if !punctuated, join != nil { return 0 }
+                continue
+            }
+            if after.isEmpty || after.first?.isWhitespace == true || after.hasPrefix("に") || after.hasPrefix("へ") { return nil }
+        }
+        guard indirect || !gap.isEmpty else { return 0 }
+        guard !request.isEmpty, !Self.withdrawn(request) else { return nil }
+        if indirect, !Self.requestsAction(request) {
+            return request.range(of: #"^は?(?:送|頼|依頼|お願い)"#, options: .regularExpression) == nil ? 0 : nil
+        }
+        let candidates = routes[kind] ?? []
+        let matches = candidates.indices.filter { candidates[$0].callNames.contains(name) }
+        return matches.count == 1 ? matches[0] : nil
+    }
+
+    // Why: に alone also marks a product in a search, e.g. ミューズにログインする方法を調べて.
+    private static func requestsAction(_ body: Substring) -> Bool {
+        let ending = #"(?:させて|[てで]もら(?:う|って|いたい|える|えますか|えませんか)|聞いて|訊いて|頼んで|お願いして|依頼して)"#
+            + #"(?:ください|下さい|くれる|くれますか|ほしい|欲しい|おいて|ね)?[。.!? ]*$"#
+        return body.range(of: ending, options: .regularExpression) != nil
+    }
+
+    private static func withdrawn(_ body: Substring) -> Bool {
+        let correction = #"じゃなく|ではなく|訂正|やっぱり|取り消し|^(?:やめて|いや[、, ]|do not\b|don['’]t\b)"#
+        let noSend = #"(?:送ら|送信せ|転送せ)ず|(?:送ら|送信し|転送し)ないで"#
+        // Why: a negative inside a search term can be part of the request, e.g. 登録しなくていい店.
+        let withdrawal = #"(?:^キャンセル(?:して)?|(?:ないで|やめて)(?:ください|下さい|ほしい)?|なくても?(?:いい|良い|結構|大丈夫)"#
+            + #"|[い要]らない|不要|ないこと|(?:送ら|頼ま|依頼し|お願いし|聞か|させ)ない|送るな|送信するな)"#
+            + #"(?:ですか?|よね?|ね)? *(?:[、,。.!?]|$)"#
+        return [correction, noSend, withdrawal].contains { body.range(of: $0, options: .regularExpression) != nil }
+    }
+
     private func routeName(_ route: TriageSettings.Route) -> String? {
         if let name = route.name { return name }
         switch route.action.delivery {
@@ -316,16 +376,19 @@ public final class TriageService {
                 proposal.reasons = [kinds.isEmpty ? reason(for: proposal.destinations.first) : "種類が複数"]
             } else {
                 let kind = kinds[0]
-                let destination = route(kind, at: 0)
-                if let destination, let answers = result.answers,
+                let index = initialRouteIndex(kind, text: entry.text)
+                let destination = index.flatMap { route(kind, at: $0) }
+                if index == nil {
+                    verdict = .unjudged
+                    proposal.reasons = ["送り先の確認が必要"]
+                } else if let destination, let answers = result.answers,
                    TriageClassifier.hasCompetingUnsureAnswer(answers, chosen: kind, thresholds: bands, heavy: destination.heavy) {
                     verdict = .unjudged
                     proposal.reasons = ["判定に迷い"]
-                } else if let route = destination {
+                } else if let route = destination, let index {
                     verdict = .kind(kind)
-                    proposal.kind = kind
                     if result.off { proposal.reasons.append("Jev のキーなし") }
-                    select(route, kind: kind, index: 0, for: &proposal)
+                    select(route, kind: kind, index: index, for: &proposal)
                     let maybeSession = (kind == .lookUp || kind == .delegate) && TriageClassifier.maybeSessionTalk(result.answers)
                     let needsVerify = route.heavy || ((kind == .lookUp || kind == .delegate) && (isAutomatic || maybeSession))
                     var verifyProb: Double?
@@ -372,7 +435,8 @@ public final class TriageService {
             proposal.reasons = ["しきい値を読めません"]
         }
         state.rows[id] = TriageExecution.Row()
-        guard apply(.classify(id, verdict, verified: verified, flagged: !proposal.reasons.isEmpty), updated: proposal) else { return }
+        guard apply(.classify(id, verdict, routeIndex: proposal.routeIndex ?? 0, verified: verified,
+                              flagged: !proposal.reasons.isEmpty), updated: proposal) else { return }
         if keep, verdict != .filler, verdict != .kind(.selfTask), verdict != .kind(.writeText) { memo(proposal) }
         if let action = simulation?.action {
             switch action {

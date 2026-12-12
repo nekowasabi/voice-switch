@@ -5,6 +5,8 @@ description: Model-check (TLA+) the journal triage send path of plan A (docs/jou
 
 # Verify triage sending (TLA+)
 
+`TriageExec.tla` の初回判定は無指名の場合を扱う。`callNames` による指名の判定と送信は [verify-triage-call-names](../verify-triage-call-names/SKILL.md) で検査する。
+
 The triage classifier (`docs/journal-triage-design.md`) turns a dictation into a verdict. Plan A of the execution design (`docs/journal-triage-execution.md`) files a request either in まもなく送る (sent on its own when its grace period runs out, unless cancelled) or, when an exception rule fires, in 確認が要るもの (sent only when the user presses a button). `TriageExec.tla` explores every order of those steps for two utterances, with any verdict Jev could return (it can be wrong), any answer of the extra check for a heavy route, a kind with two candidate destinations (the first is the default; the user can pick the other on 確認が要るもの or switch to it in まもなく送る), a route that succeeds or fails, one app crash, and a restart.
 
 The macOS code implements the model as a pure reducer, `TriageExecution.reduce` in `Sources/voice-switch/TriageExecution.swift`, one case per model action. `tests/triage/run.sh` checks that the reducer takes the model's key steps, rule by rule (check item 5). `TriageService` (classification, exception rules, `proposals.jsonl`, the grace timer, the routes) drives the reducer; `verify-voice-switch-mac/triage.py` runs it in the built binary (check item 2).

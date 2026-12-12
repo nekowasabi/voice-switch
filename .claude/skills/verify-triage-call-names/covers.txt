@@ -1,0 +1,4 @@
+Sources/voice-switch/Config.swift TriageSettings
+Sources/voice-switch/TriageService.swift
+Sources/voice-switch/TriageExecution.swift
+Sources/voice-switch/TriagePanel.swift TriagePanel.render
