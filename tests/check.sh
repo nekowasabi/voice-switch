@@ -49,6 +49,7 @@ step "sticky anchors (model to code)" sh .claude/skills/verify-sticky-mode/ancho
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
 # side-by-side steps: verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
 model "tla+ send path" sh .claude/skills/verify-triage-execution/check.sh design
+model "tla+ named destination" sh .claude/skills/verify-triage-call-names/check.sh
 model "tla+ automatic routing" sh .claude/skills/verify-voice-input/verify.sh model
 model "tla+ hud blip (mac)" sh .claude/skills/verify-hud-blip/check.sh mac
 model "tla+ hud blip (windows)" sh .claude/skills/verify-hud-blip/check.sh windows

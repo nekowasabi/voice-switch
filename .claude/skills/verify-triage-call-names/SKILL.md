@@ -26,7 +26,7 @@ HOME="$out" VS_VERIFY_ROOT="$out" VS_BIN="$PWD/.build/release/voice-switch" \
 ```sh
 sh tests/macos/ConfigUnknownKeys/run.sh
 python3 tests/triage_service_cases.py
-(cd .claude/skills/verify-triage-call-names && everystate NamedRoute.tla)
+sh .claude/skills/verify-triage-call-names/check.sh
 ```
 
 `everystate` 0.4.6 で確認。結果は毎回 `/statechart` で読む。表示にはこのスキルの `view.mjs` を指定する。規則違反は実際の操作に置き換えて再現する。再現しない場合は、実装とモデルの手順の違いを先に調べる。
