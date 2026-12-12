@@ -57,6 +57,16 @@ sh "$v/verify.sh" doctor
 - `sh "$v/verify.sh" model` で検査し、/statechart では [counts-view.mjs](counts-view.mjs) を使う。コピーで `IF first[id] = "none"` を `IF TRUE` に変えると、送信中を記録したときに規則が破れる。
 - `full` の `evidence=` の値を `out` として、`python3 scripts/triage_gate_eval.py --proposals "$out/triage/clear/home/Library/Application Support/voice-switch/proposals.jsonl"` を実行する。完了後でも初回の自動候補は 1 件、初回確認率は 0、ラベルと正答率は `null` になる。
 
+## 送信開始の集計
+
+[SendStarts.tla](SendStarts.tla) の `EachStartOnce` は、送信を開始した試行だけを開始契機ごとに一度ずつ数える規則。再起動後の手動完了まで数えると、本人が送信を開始した回数を過大に見積もる。
+
+1. 初回と PR 前は `make build` と `sh "$v/verify.sh" doctor` の後、`python3 -B "$v/routes.py" "$(mktemp -d)/triage"` を実行する。分類の回答と猶予が同じでも、`clear` と `send-now` の開始契機が異なることを確認する。
+2. 変更ごとに `sh "$v/verify.sh" model` と `python3 tests/test_triage_coverage.py` を実行する。/statechart では [starts-view.mjs](starts-view.mjs) を使う。発話 1 件、やり直し 1 回まで。書き込み成功を仮定し、送信の成否や正解率は測らない。旧版や不明な値は集計試験で確認する。
+3. PR 前に `python3 tests/triage_service_cases.py` で復元、手動完了、やり直し、送り先変更後のタイマーと手動送信を確認する。コピーで `Start` の条件を `event # "sendNow"` に変えると、タイマー満了、失敗、やり直しの順で手動開始を取りこぼす。実装のコピーでもやり直しをタイマー扱いに変え、この試験が失敗することを確かめる。
+
+`Expire`、`Send`、`Retry` は `TriageExecution.rowTransition` が受理した操作から `TriageService.apply` の同期的な送信中の記録まで。`Persist` は `TriageFiles.append` と `scripts/triage_gate_eval.py` の `_proposals` に対応する。`Restart` は `TriageService.start` の成否不明への復元。`Finish` は送信成功と [送ったことにする] の両方を含む。
+
 ## Evidence と Cleanup
 
 `evidence=` に示す一時ディレクトリに各試験のログ、合成 WAV、録音の見本、隔離した送信記録が残る。長期保存時は作成済みの保存先を `TMPDIR` に指定する。実行ごとに新しいディレクトリを作る。常駐アプリを起動しない。子プロセスは終了し、証拠は残す。個人の設定や認証情報を試験へ持ち込まない。

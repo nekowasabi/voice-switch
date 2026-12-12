@@ -64,6 +64,7 @@ func body(_ answers: [String: Double], extra: [String: Any] = [:]) -> Data {
 
 final class Sends {
     var count = 0
+    var succeeds = true
     var texts: [String] = []
     var commands: [String] = []  // where each send went, by its route's command
 }
@@ -97,7 +98,7 @@ final class Run {
                                     sends.texts.append(text)
                                     sends.count += 1
                                     if case .command(let command) = action.delivery { sends.commands.append(command) }
-                                    return true
+                                    return sends.succeeds
                                 })
         service.start()
     }
@@ -141,6 +142,21 @@ func expect(_ name: String, _ run: Run, _ id: UUID, stage: TriageExecution.Stage
     }
 }
 
+@MainActor
+func expectStarts(_ run: Run, _ expected: [String]) {
+    let file = run.home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
+    do {
+        let rows = try Data(contentsOf: file).split(separator: 10).map {
+            try JSONSerialization.jsonObject(with: Data($0)) as? [String: Any] ?? [:]
+        }
+        let starts = rows.filter { $0["stage"] as? String == "executing" }
+        let triggers = starts.map { $0["sendTrigger"] as? String ?? "unknown" }
+        if triggers != expected || rows.contains(where: { $0["stage"] as? String != "executing" && $0["sendTrigger"] != nil }) {
+            fail("send starts: \(triggers), want \(expected) on executing rows only")
+        }
+    } catch { fail("send starts: \(error)") }
+}
+
 URLProtocol.registerClass(StubJev.self)
 setenv("TYPESAFE_API_KEY", "k-triage-service", 1)  // requestJev is off without a key; the stub answers before any network
 var runs: [Run] = []  // a service whose row is still pending keeps its timer; holding it keeps the cases apart
@@ -165,6 +181,19 @@ func runCases() {
         let id = r.say()
         r.settle(id)
         expect("nine Noul answers", r, id, stage: .done, sends: 1)
+        expectStarts(r, ["timer"])
+    }
+    if let r = run("retry-after-timer") {
+        serve(body(nine))
+        r.sends.succeeds = false
+        let id = r.say()
+        r.settle(id)
+        expect("timer failed", r, id, stage: .failed, sends: 1)
+        r.sends.succeeds = true
+        r.service.retry(id.uuidString.lowercased())
+        r.settle(id)
+        expect("retry", r, id, stage: .done, sends: 2)
+        expectStarts(r, ["timer", "manual"])
     }
     if let r = run("gate-choice") {
         serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))
@@ -209,8 +238,46 @@ func runCases() {
         return (first.home, id)
     }
     if let (home, id) = pendingRow("restore-complete", strip: false), let r = run("restore-complete", home: home) {
+        r.service.onChange = {
+            if r.stage(id) == .executing { r.service.send(id.uuidString.lowercased()) }
+        }
         r.settle(id)
         expect("a restored pending row with every answer", r, id, stage: .done, sends: 1)
+        expectStarts(r, ["timer"])
+    }
+    if let (home, id) = pendingRow("expired", strip: false), let r = run("expired", home: home) {
+        // The click wins even though the deadline passed before the timer could run.
+        r.service.send(id.uuidString.lowercased())
+        r.settle(id)
+        expect("click before timer", r, id, stage: .done, sends: 1)
+        expectStarts(r, ["manual"])
+    }
+    for trigger in [nil, "future", 42, "timer"] as [Any?] {
+        guard let (home, id) = pendingRow("interrupted", strip: false) else { continue }
+        let file = home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
+        do {
+            let pending = try Data(contentsOf: file)
+            guard var row = try JSONSerialization.jsonObject(with: pending) as? [String: Any] else {
+                fail("missing pending row")
+                continue
+            }
+            row["stage"] = "executing"
+            row["sendTrigger"] = trigger
+            try (pending + JSONSerialization.data(withJSONObject: row) + Data("\n".utf8)).write(to: file)
+            guard let r = run("interrupted", home: home) else { continue }
+            r.settle(id)
+            expect("interrupted send", r, id, stage: .unknown, sends: 0)
+            if trigger as? String == "timer" {
+                r.service.retry(id.uuidString.lowercased())
+                r.settle(id)
+                expect("retry after restart", r, id, stage: .done, sends: 1)
+                expectStarts(r, ["timer", "manual"])
+                continue
+            }
+            r.service.confirmDone(id.uuidString.lowercased())
+            expect("confirm after restart", r, id, stage: .done, sends: 0)
+            expectStarts(r, [trigger as? String ?? "unknown"])
+        } catch { fail("interrupted send: \(error)") }
     }
     if let (home, id) = pendingRow("restore-ambiguous", strip: false, oldRival: 0.95),
        let r = run("restore-ambiguous", home: home) {
@@ -467,6 +534,7 @@ func runCases() {
         r.settle(id)
         expect("\(name) confirmed", r, id, stage: .done, sends: 1)
         r.service.correct(row.id, to: .delegate)
+        expectStarts(r, ["manual"])
         let labels = r.home.appendingPathComponent(".triage/labels/journal-app.jsonl")
         let entries = (try? String(contentsOf: labels, encoding: .utf8))?.split(separator: "\n").compactMap {
             (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
@@ -666,6 +734,7 @@ func checkCallNames() throws {
         r.service.switchDestination(row.id, to: 0)
         r.settle(id)
         if r.sends.commands != ["grok"] { fail("switch after named call: \(r.sends.commands)") }
+        expectStarts(r, ["timer"])
     } else { fail("named candidate's own grace is missing") }
     let paused = try check(request, using: delayedRoutes, stage: .pending, index: 1)
     paused.service.togglePause()
@@ -675,6 +744,7 @@ func checkCallNames() throws {
         restored.service.send(row.id)
         restored.settle(id)
         if restored.sends.commands != ["muse"] { fail("send named candidate now: \(restored.sends.commands)") }
+        expectStarts(restored, ["manual"])
     } else { fail("named candidate lost on restart") }
     print("\(failures == before ? "PASS" : "FAIL") callNames \(checked) classifications, manual change and restart")
 }

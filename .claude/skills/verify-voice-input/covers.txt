@@ -32,6 +32,7 @@ dotnet/VoiceSwitch.Windows/Tray/HistoryWindow.cs HistoryWindow
 Sources/voice-switch/TriageClassifier.swift
 Sources/voice-switch/TriageService.swift classify
 Sources/voice-switch/TriageService.swift start
+Sources/voice-switch/TriageService.swift apply
 Sources/voice-switch/TriageService.swift sendChoices
 Sources/voice-switch/TriageExecution.swift TriageExecution
 Sources/voice-switch/main.swift
@@ -40,3 +41,4 @@ scripts/triage_gate_eval.py
 scripts/journal_triage.py outcome
 scripts/journal_triage.py triage_answers
 Sources/voice-switch/TriageFiles.swift cached
+Sources/voice-switch/TriageFiles.swift TriageProposal
