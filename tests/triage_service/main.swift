@@ -579,12 +579,13 @@ func checkCallNames() throws {
         let commands = stage == .done ? selected.map { [$0.1] } ?? [] : []
         let visible = (r.service.review + r.service.pending + r.service.today).first { $0.id == key }
         let verified = StubJev.served.withLock { $0.destinations }
-        let ok = r.stage(id) == stage && row?.stage == stage && row?.routeIndex == index
+        let delivered = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ok = r.stage(id) == stage && row?.stage == stage && row?.routeIndex == index && row?.text == text
             && row?.routeName == selected?.0 && visible.flatMap(r.service.routeName) == selected?.0
             && (stage != .review || (visible != nil && row?.deadline == nil))
             && (reason.map { row?.reasons.contains($0) == true } ?? true)
             && verified == (verify.map { [$0] } ?? [])
-            && r.sends.commands == commands && r.sends.texts == (stage == .done ? [text] : [])
+            && r.sends.commands == commands && r.sends.texts == (stage == .done ? [delivered] : [])
         if !ok {
             fail("callNames \(checked) \(text): stage \(row?.stage.rawValue ?? "-"), destination \(row?.routeName ?? "-"), verify \(verified), sends \(r.sends.commands), reasons \(row?.reasons ?? [])")
         }
@@ -605,12 +606,16 @@ func checkCallNames() throws {
     try check("Muse。明日の予報を教えて", automatic: true, index: 1, verify: "Muse（依頼）")
     try check("「ミューズ、天気は？」という例文を検索して", index: 0)
     try check("Museについて調べて", index: 0)
+    try check("Muse と Grok Bot の違いを調べて", index: 0)
+    try check("Muse、今日の予約をキャンセルして", kind: "delegate", index: 0)
     try check("Muse の料金を調べて", index: 0)
     try check("Museum、という単語の意味を調べて", index: 0)
     let legacy = #""look_up":[{"name":"Grok Bot","command":"grok","heavy":false},{"name":"Muse（依頼）","command":"muse","heavy":false}]"#
     try check(request, using: legacy, index: 0)
     for text in ["ミューズ、グロック、天気を調べて", "MuseとGrok Bot、天気は？", "ミューズ、いや、Grok Botに頼んで",
                  "Museじゃなくてグロックに頼む", "Museには送らないで", "ミューズ、調べないで", "ミューズ、明日の予報。訂正、グロックで",
+                 "ミューズ、グロック 天気を調べて", "ミューズかグロック、どちらかで調べて", "ミューズ と グロック、調べて",
+                 "ミューズ、Grok Botに頼んで", "ミューズ、やめて", "Muse, don't send this",
                  "ミューズ、送らないで", "ミューズ、やっぱり取り消し", "助手、天気は？", "Muse、"] {
         try check(text, stage: .review, index: nil, reason: "送り先の確認が必要")
     }
