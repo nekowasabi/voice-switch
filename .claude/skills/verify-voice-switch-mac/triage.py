@@ -248,9 +248,12 @@ def failed():
 
 
 def call_names():
-    for kind, said, want in [("look_up", "ミューズ、来週の天気を調べて", "Muse"),
-                             ("delegate", "Grok Bot、予定に追加して", "Grok Bot")]:
-        h = Home("call-" + kind)
+    examples = [("look_up", "ミューズ、来週の天気を調べて", "Muse"),
+                ("delegate", "Grok Bot、予定に追加して", "Grok Bot"),
+                ("look_up", "ミューズに来週の天気を調べさせて", "Muse"),
+                ("delegate", "Grok Botに予定の追加を頼んで", "Grok Bot")]
+    for i, (kind, said, want) in enumerate(examples):
+        h = Home(f"call-{kind}-{i}")
         names = {"Muse": ["Muse", "ミューズ"], "Grok Bot": ["Grok Bot", "グロック"]}
         order = ["Grok Bot", "Muse"] if kind == "look_up" else ["Muse", "Grok Bot"]
         h.config["dictation"]["triage"]["routes"] = {kind: [

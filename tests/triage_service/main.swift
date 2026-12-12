@@ -547,7 +547,7 @@ MainActor.assumeIsolated { runCases() }
 @MainActor
 func checkCallNames() throws {
     let muse = #"{"name":"Muse（依頼）","callNames":["Muse","ミューズ","助手","A+B [X]"],"command":"muse","heavy":false}"#
-    let grok = #"{"name":"Grok Bot","callNames":["Grok","Grok Bot","グロック","助手","かえで"],"command":"grok","heavy":false}"#
+    let grok = #"{"name":"Grok Bot","callNames":["Grok","Grok Bot","Grokbot","グロック","グロックボット","助手","かえで"],"command":"grok","heavy":false}"#
     let routes = #""look_up":[\#(grok),\#(muse)],"delegate":[\#(muse),\#(grok)]"#
     let request = "ミューズ、来週の天気を調べて"
     let before = failures
@@ -617,6 +617,23 @@ func checkCallNames() throws {
     try check("Museum、という単語の意味を調べて", index: 0)
     let legacy = #""look_up":[{"name":"Grok Bot","command":"grok","heavy":false},{"name":"Muse（依頼）","command":"muse","heavy":false}]"#
     try check(request, using: legacy, index: 0)
+    try check("ミューズに来週の天気を調べさせて", using: legacy, index: 0)
+    for text in ["ミューズに来週の天気を調べさせて", "Muse にこのURLを要約してもらって", "ミューズに今日の運勢を聞いて",
+                 "Museに調べてもらえますか", "ミューズに来週の天気を調べさせてください。"] {
+        try check(text, index: 1)
+    }
+    for text in ["Grok Botにホテルの予約をお願いして", "グロックボットに予定の追加を頼んで", "Grokbotへリマインダー登録を依頼して"] {
+        try check(text, kind: "delegate", index: 1)
+    }
+    for text in ["Museについて料金を調べて", "ミューズにログインする方法を調べて", "ミューズに関する記事を探して",
+                 "MuseについてGrok Botに調べてもらって", "Museumのチケット価格は？", "「ミューズに依頼して」という文を検索して",
+                 "Muse にログインする方法を調べて"] {
+        try check(text, index: 0)
+    }
+    for text in ["ミューズには聞かないで", "Museに調べさせないで", "ミューズに頼むのはやめて", "Grok BotとMuseに両方調べさせて",
+                 "ミューズにグロックにも聞いて"] {
+        try check(text, stage: .review, index: nil, reason: "送り先の確認が必要")
+    }
     for text in ["ミューズ、グロック、天気を調べて", "MuseとGrok Bot、天気は？", "ミューズ、いや、Grok Botに頼んで",
                  "Museじゃなくてグロックに頼む", "Museには送らないで", "ミューズ、調べないで", "ミューズ、明日の予報。訂正、グロックで",
                  "ミューズ、グロック 天気を調べて", "ミューズかグロック、どちらかで調べて", "ミューズ と グロック、調べて",

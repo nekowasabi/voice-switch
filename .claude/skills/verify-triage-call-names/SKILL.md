@@ -31,7 +31,15 @@ sh .claude/skills/verify-triage-call-names/check.sh
 
 `everystate` 0.4.6 で確認。結果は毎回 `/statechart` で読む。表示にはこのスキルの `view.mjs` を指定する。規則違反は実際の操作に置き換えて再現する。再現しない場合は、実装とモデルの手順の違いを先に調べる。
 
-PR 前に上の実物検査と `sh tests/check.sh` を実行する。検出力は `Sources/voice-switch` の一時コピーで試す。`TriageExecution.rowTransition` の初回候補を先頭に固定し、`TRIAGE_SOURCES=<コピー先> python3 tests/triage_service_cases.py` が指名の試験で失敗することを確かめる。元のソースで再実行して成功を確認する。
+PR 前に上の実物検査と `sh tests/check.sh` を実行する。次に一時コピーで `TriageExecution.rowTransition` の初回候補だけを先頭に固定する。指名の試験で `stage executing` のまま送信できずに失敗し、元のソースでは成功することを確かめる。
+
+```sh
+copy=$(mktemp -d)
+cp Sources/voice-switch/*.swift "$copy/"
+sed -i '' 's/{ next.row.routeIndex = index }/{ next.row.routeIndex = 0 }/' "$copy/TriageExecution.swift"
+TRIAGE_SOURCES="$copy" python3 tests/triage_service_cases.py
+python3 tests/triage_service_cases.py
+```
 
 ## 規則と範囲
 
@@ -42,4 +50,4 @@ PR 前に上の実物検査と `sh tests/check.sh` を実行する。検出力�
 - `GraceExpire` は `TriageService.armTimer` から `execute` が送信を開始するまで。
 - `Config.swift` の `TriageSettings.Route` と、`TriagePanel.render` が使う `routeName` は Swift 試験で照合する。
 
-照合元は `e68dcdc`。この時点では `Selected == 0` で規則違反。目標のモデルは `Selected == wanted` を使う。変更時は実装の対応箇所と検査を照合してから記録を更新する。
+照合元は `5c5d895`。`TriageService.initialRouteIndex` を経て選んだ候補が `Selected` に対応する。変更時は実装の対応箇所と検査を照合してから記録を更新する。
