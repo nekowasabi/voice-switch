@@ -7,7 +7,8 @@ export PATH="$HOME/swift/usr/bin:$HOME/.local/bin:$PATH"
 
 cmd_doctor() {
   ok=0
-  if command -v java >/dev/null 2>&1; then echo "ok   java"; else echo "FAIL java missing"; ok=1; fi
+  # Why: macOS ships a /usr/bin/java stub that exists without any Java, so only running it tells.
+  if java -version >/dev/null 2>&1; then echo "ok   java"; else echo "FAIL java missing"; ok=1; fi
   if command -v swiftc >/dev/null 2>&1; then echo "ok   swiftc"; else echo "FAIL swiftc missing"; ok=1; fi
   if command -v gh >/dev/null 2>&1; then echo "ok   gh"; else echo "FAIL gh missing (TLC download)"; ok=1; fi
   exit "$ok"

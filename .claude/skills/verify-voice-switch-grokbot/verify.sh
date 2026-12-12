@@ -31,10 +31,9 @@ evidence_dir() {
 
 build() {
   mkdir -p "$BUILD"
-  "$DOTNET" restore "$SKILL/url-probe/UrlProbe.csproj" >/dev/null
-  "$DOTNET" publish "$SKILL/url-probe/UrlProbe.csproj" -c Release -o "$BUILD" --no-restore >/dev/null
-  "$DOTNET" build "$CORE" -c Release --no-restore >/dev/null
-  "$DOTNET" build "$TESTS" -c Release --no-restore >/dev/null
+  "${DOTNET}" publish "${SKILL}/url-probe/UrlProbe.csproj" -c Release -o "${BUILD}" >/dev/null
+  "${DOTNET}" build "${CORE}" -c Release >/dev/null
+  "${DOTNET}" build "${TESTS}" -c Release >/dev/null
   git -C "$REPO" rev-parse HEAD > "$BUILD/built-from.txt"
   git -C "$REPO" status --porcelain --untracked-files=no | wc -l | sed 's/^/dirty-files=/' >> "$BUILD/built-from.txt"
   echo "built $PROBE_DLL ($(tr '\n' ' ' < "$BUILD/built-from.txt"))"
@@ -81,7 +80,7 @@ swift_mirror() {
 }
 
 win_build() {
-  "$DOTNET" build "$WIN" -c Release -r win-x64 --no-restore
+  "${DOTNET}" build "${WIN}" -c Release -r win-x64
 }
 
 drive_wake_action_url() {

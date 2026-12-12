@@ -25,6 +25,13 @@ if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
   echo "FAIL python3 is ${pyver}; tests need 3.11+ (macOS CI uses 3.11): put a newer python3 first on PATH" >&2
   exit 1
 fi
+# Why: macOS ships a /usr/bin/java stub that exists without any Java, so run each tool instead of looking for it.
+for tool in "java -version" "dotnet --version"; do
+  if ! sh -c "${tool}" >/dev/null 2>&1; then
+    echo "FAIL '${tool}' does not run; tests need ${tool%% *} on PATH (with mise: mise exec java dotnet -- sh tests/check.sh)" >&2
+    exit 1
+  fi
+done
 step "budget (model size)" sh tests/budget.sh
 step "diff rules" sh tests/diff_rules.sh
 step "verification coverage" sh tests/coverage_gate.sh

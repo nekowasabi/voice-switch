@@ -16,9 +16,10 @@ result() { # name exit-code fixed-text open-text
 }
 
 cmd_doctor() {
-  for t in swift swiftc java python3 git; do
+  for t in swift swiftc python3 git; do
     if command -v "$t" >/dev/null 2>&1; then echo "ok   $t"; else echo "FAIL $t missing"; fi
   done
+  if java -version >/dev/null 2>&1; then echo "ok   java"; else echo "FAIL java missing"; fi
   if command -v dotnet >/dev/null 2>&1; then echo "ok   dotnet"; else echo "SKIP dotnet missing: findings 1 6 7 16 (and the C# half of 8 18) cannot run here; run make win-test on the WSL machine"; fi
   pgrep -x voice-switch >/dev/null 2>&1 && echo "note the user's VoiceSwitch.app is running; this skill never starts, stops or installs it" || true
   echo "evidence root $ROOT"

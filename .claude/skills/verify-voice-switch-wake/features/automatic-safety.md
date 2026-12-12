@@ -21,7 +21,7 @@ Preconditions:
 - `dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj` has been restored.
 - No second test host is required. These three runs are sequential.
 
-- **No action URL.** The drive runs `dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release --no-restore -- --only "automatic session never opens an action URL"`. Evidence stdout contains `PASS automatic session never opens an action URL`. Exit of that process is 0.
+- **No action URL.** The drive runs `dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release -- --only "automatic session never opens an action URL"`. Evidence stdout contains `PASS automatic session never opens an action URL`. Exit of that process is 0.
 - **Manual paste.** The next process uses `--only "manual paste requires every safety observation"`. Evidence stdout contains `PASS manual paste requires every safety observation`.
 - **Delivery.** The next process uses `--only "automatic delivery tries Superwhisper first and keeps only history; wake delivery skips history"`. Evidence stdout contains that string as the entire `PASS` line, not a prefix of a longer name.
 - **All three.** `verify.sh drive safety` exits 0 only when all three PASS lines were captured. Run `VS_RUN_ID=safety verify.sh drive safety`.

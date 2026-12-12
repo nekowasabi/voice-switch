@@ -39,8 +39,7 @@ There is no resident process. Each drive starts one process at a time and waits 
 $V doctor
 ```
 
-Ready means `doctor` prints `doctor: ok`. The Windows test project must already have been restored. Drives pass `--no-restore`.
-
+Ready means `doctor` prints `doctor: ok`.
 ## Doctor
 
 ```sh
@@ -61,7 +60,7 @@ No id runs every item in [items.md](items.md). One id runs that item.
 A `dotnet-pass` item passes when its `needle:` line appears in the test stdout. `drive` of one such item runs:
 
 ```sh
-dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release --no-restore -- --only "<text after PASS >"
+dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release -- --only "<text after PASS >"
 ```
 
 `--only` that matches nothing exits 0 and prints no `PASS` line. That is a failed item. `drive` of every item runs the test project once, without `--only`, and checks every needle against that stdout. `awl-suite` passes only on that full run: exit 0, no line `FAIL `, at least 243 lines `PASS `.

@@ -2,7 +2,7 @@
 \* Whether a short sound that is not a voice (a cough, a keyboard, a door, speaker playback that blips the
 \* detector) can show the mic HUD. One Frame step is one pass of the frame loop: Listener.consume in
 \* Sources/voice-switch/MacApp.swift, DictationRuntime in dotnet/VoiceSwitch.Windows/DictationRuntime.cs.
-\* Only the HUD rule differs between the platforms (HudMac / HudWindows).
+\* The platforms differ in the HUD rule (HudMac / HudWindows), the gate, and playback (Mac only, SystemAudioTap).
 EXTENDS Naturals
 
 CONSTANTS
@@ -20,7 +20,7 @@ Sounds == {"quiet", "noise", "voice"}
 Min(a, b) == IF a < b THEN a ELSE b
 
 VARIABLES
-    sound,          \* what the mic hears this frame (the world)
+    sound, tick,    \* what the mic hears this frame; tick flips every frame, so fairness cannot skip one that changes nothing
     halRun,         \* frames the HAL voice detector has been on (voiceActivity.onSince), capped at MinVoice
     sinceVoice,     \* frames since a run of MinVoice or more ended (voiceActivity.lastVoiceEnd), capped at Recent
     speechFrames,   \* consume's speechFrames, capped at MinSpeech
@@ -31,16 +31,16 @@ VARIABLES
     dsilent,        \* Dictation.silentFrames
     voiceInEpisode  \* ghost: a voice frame was heard since the loop was last idle with no open phrase
 
-vars == <<sound, halRun, sinceVoice, speechFrames, phraseHAL, dict, confirmed, age, dsilent, voiceInEpisode>>
+vars == <<sound, tick, halRun, sinceVoice, speechFrames, phraseHAL, dict, confirmed, age, dsilent, voiceInEpisode>>
 
 TypeOK ==
-    /\ sound \in Sounds /\ halRun \in 0..MinVoice /\ sinceVoice \in 0..Recent
+    /\ sound \in Sounds /\ tick \in BOOLEAN /\ halRun \in 0..MinVoice /\ sinceVoice \in 0..Recent
     /\ speechFrames \in 0..MinSpeech /\ phraseHAL \in BOOLEAN /\ dict \in {"none", "auto", "wake"}
     /\ confirmed \in BOOLEAN /\ age \in 0..MaxAge /\ dsilent \in 0..EndSilence /\ voiceInEpisode \in BOOLEAN
 
 \* lastVoiceEnd starts at .distantPast, so the gate starts closed.
 Init ==
-    /\ sound = "quiet" /\ halRun = 0 /\ sinceVoice = Recent /\ speechFrames = 0 /\ phraseHAL = FALSE
+    /\ sound = "quiet" /\ tick = FALSE /\ halRun = 0 /\ sinceVoice = Recent /\ speechFrames = 0 /\ phraseHAL = FALSE
     /\ dict = "none" /\ confirmed = FALSE /\ age = 0 /\ dsilent = 0 /\ voiceInEpisode = FALSE
 
 \* The detector is on for a voice, off in a quiet room, and may blip on other sound for at most BlipMax frames.
@@ -49,17 +49,19 @@ HalOK(s, h) ==
     /\ s = "quiet" => ~h
     /\ (s = "noise" /\ h) => halRun < BlipMax
 
-\* s: the sound; h: the HAL detector this frame (voiceBeingHeard()); w: the recognizer matched a wake word.
-Frame(s, h, w) ==
+\* p: PlaybackEchoCanceller this frame: "no" playback, "passed" (playbackActive, double talk), "suppressed" (echo only).
+Playback == IF Platform = "mac" THEN {"no", "passed", "suppressed"} ELSE {"no"}
+\* s: the sound; h: the HAL detector this frame; w: the recognizer matched a wake word; p: playback.
+Frame(s, h, w, p) ==
     LET speech == s # "quiet"                       \* Segmenter.isSpeech: energy over threshold, or the HAL flag
+        heard  == speech /\ p # "suppressed"        \* what the idle path passes to noteSpeech
         hr1    == IF h THEN Min(halRun + 1, MinVoice) ELSE 0
         sv1    == IF ~h /\ halRun >= MinVoice THEN 0 ELSE Min(sinceVoice + 1, Recent)
-        \* automaticWakeAllowed() -> voiceRecentlyActive() on the Mac. The Windows opening gate (SpeechGate) is
-        \* not modeled: it may open on any long-enough phrase, which only adds behaviors.
-        gate   == Platform = "windows" \/ hr1 >= MinVoice \/ sv1 < Recent
+        \* automaticWakeBlock(): playback replaces voiceRecentlyActive(). Windows' SpeechGate is modeled as always open.
+        gate   == Platform = "windows" \/ p = "passed" \/ (p = "no" /\ (hr1 >= MinVoice \/ sv1 < Recent))
     IN
-    /\ HalOK(s, h)
-    /\ sound' = s /\ halRun' = hr1 /\ sinceVoice' = sv1
+    /\ HalOK(s, h) /\ (s = "voice" => p # "suppressed")  \* assumed: a voice over playback counts as double talk
+    /\ sound' = s /\ tick' = ~tick /\ halRun' = hr1 /\ sinceVoice' = sv1
     /\ IF dict # "none"
        \* Dictation branch: ends on endSilenceMs of non-speech or on maxSeconds. The agreement check (wordCheck /
        \* CheckWords) confirms only on a voice, modeled as confirming on the next voice frame.
@@ -70,28 +72,26 @@ Frame(s, h, w) ==
                     /\ speechFrames' = 0 /\ phraseHAL' = FALSE
                ELSE /\ dict' = dict /\ age' = a /\ dsilent' = ds /\ confirmed' = (confirmed \/ s = "voice")
                     /\ speechFrames' = speechFrames /\ phraseHAL' = phraseHAL
-       \* Idle path: speechFrames and phraseHAL follow the phrase; a long-enough phrase opens an automatic session
-       \* when the gate allows; a recognized wake word opens a wake dictation.
-       ELSE LET sf == IF speech THEN Min(speechFrames + 1, MinSpeech) ELSE 0
-                ph == IF ~speech THEN FALSE ELSE IF speechFrames = 0 THEN h ELSE phraseHAL \/ h
+       \* Idle path: a long-enough phrase opens an automatic session when the gate allows; a wake word opens a wake one.
+       ELSE LET sf == IF heard THEN Min(speechFrames + 1, MinSpeech) ELSE 0
+                hp == h /\ p = "no"                  \* consume ignores the HAL flag while playback is active
+                ph == IF ~heard THEN FALSE ELSE IF speechFrames = 0 THEN hp ELSE phraseHAL \/ hp
             IN /\ age' = 0 /\ dsilent' = 0 /\ confirmed' = FALSE
                /\ speechFrames' = sf /\ phraseHAL' = ph
                /\ dict' = IF w /\ s = "voice" THEN "wake"
-                          ELSE IF speech /\ sf >= MinSpeech /\ gate THEN "auto"
+                          ELSE IF heard /\ sf >= MinSpeech /\ gate THEN "auto"
                           ELSE "none"
     /\ voiceInEpisode' = IF dict' = "none" /\ speechFrames' = 0 THEN FALSE ELSE (voiceInEpisode \/ s = "voice")
 
-Next == \E s \in Sounds, h \in BOOLEAN, w \in BOOLEAN : Frame(s, h, w)
+Next == \E s \in Sounds, h \in BOOLEAN, w \in BOOLEAN, p \in Playback : Frame(s, h, w, p)
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
-\* Mac: the recording dot of the phase `defer` in Listener.consume (.recording red, .autoRecording blue) and wake waiting.
-\* The gray mic of an idle phrase heard as a voice (Silero and HAL for 300 ms) or an unconfirmed automatic session is
-\* outside it: a voiced cough may show that (accepted 2026-12-03). heardSpeech and stopHeard are outside this model.
+\* Mac: the recording dot of the phase `defer` (.recording, .autoRecording) and wake waiting. The gray mic of a voiced
+\* phrase (90 ms) or an unconfirmed session is outside: a voiced cough may show it (accepted 2026-12-03).
 HudMac == dict = "wake" \/ (dict = "auto" /\ confirmed)
 
-\* Windows: PublishPhase(session, ...). An active session shows only once Confirmed; an unconfirmed automatic
-\* session and an idle phrase are Idle.
+\* Windows: PublishPhase(session, ...). An unconfirmed automatic session and an idle phrase are Idle.
 HudWindows == dict = "wake" \/ (dict = "auto" /\ confirmed)
 
 HudVisible == IF Platform = "mac" THEN HudMac ELSE HudWindows

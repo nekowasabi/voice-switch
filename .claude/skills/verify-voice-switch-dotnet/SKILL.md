@@ -37,11 +37,9 @@ $V doctor
 $V build
 ```
 
-`$V build` runs `dotnet build dotnet/VoiceSwitch.Windows/VoiceSwitch.Windows.csproj -c Release -r win-x64 --no-restore -o $VS_VERIFY_ROOT/win-x64`. Ready means the log contains `0 Warning(s)` and `0 Error(s)` and `$VS_VERIFY_ROOT/win-x64/voice-switch.dll` exists. The log is copied to `$VS_VERIFY_ROOT/evidence/win-x64-build.log`. That dll is a Windows apphost output. This skill does not execute it.
+`$V build` runs `dotnet build dotnet/VoiceSwitch.Windows/VoiceSwitch.Windows.csproj -c Release -r win-x64 -o $VS_VERIFY_ROOT/win-x64`. Ready means the log contains `0 Warning(s)` and `0 Error(s)` and `$VS_VERIFY_ROOT/win-x64/voice-switch.dll` exists. The log is copied to `$VS_VERIFY_ROOT/evidence/win-x64-build.log`. That dll is a Windows apphost output. This skill does not execute it.
 
 `$V cli` is the launch that reaches a usable CLI. It restores and builds the Linux host (about 2 seconds warm; the first restore is longer), then runs one `dotnet exec` of `voice-switch-verify-cli.dll` and waits until that process exits. Ready means `exitcode.txt` exists in the evidence folder.
-
-The repo must already have been restored once (`dotnet restore` of the Windows csproj with `-r win-x64`, and of the test csproj). `$V build` passes `--no-restore`. `$V cli` restores only its own generated project.
 
 ## Doctor
 
@@ -114,8 +112,8 @@ $V cleanup
 These checks compile and run the same sources. They are the refactor gate in `plan/2026-10-28/SPEC.md`. They do not replace a `cli` drive.
 
 ```sh
-dotnet build dotnet/VoiceSwitch.Windows/VoiceSwitch.Windows.csproj -c Release -r win-x64 --no-restore
-dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release --no-restore
+dotnet build dotnet/VoiceSwitch.Windows/VoiceSwitch.Windows.csproj -c Release -r win-x64
+dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release
 python3 tests/parity/run_parity.py
 python3 -m unittest discover -s tests -p 'test_*.py'
 ```

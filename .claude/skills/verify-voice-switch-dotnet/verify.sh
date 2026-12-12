@@ -135,7 +135,7 @@ cmd_doctor() {
 cmd_build() {
   need_dotnet >/dev/null
   mkdir -p "$ROOT/win-x64"
-  if ! dotnet build "$REPO/dotnet/VoiceSwitch.Windows/VoiceSwitch.Windows.csproj" -c Release -r win-x64 --no-restore -o "$ROOT/win-x64" >"$ROOT/win-build.log" 2>&1; then
+  if ! dotnet build "${REPO}/dotnet/VoiceSwitch.Windows/VoiceSwitch.Windows.csproj" -c Release -r win-x64 -o "${ROOT}/win-x64" >"${ROOT}/win-build.log" 2>&1; then
     echo "win-x64 build failed; log: $ROOT/win-build.log" >&2
     tail -n 40 "$ROOT/win-build.log" >&2
     exit 1
