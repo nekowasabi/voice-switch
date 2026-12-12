@@ -7,8 +7,8 @@ Use only cached answers with context. --recorded separately scores the answers
 saved with each label, grouped by question hash. Never ask Jev or write a cache.
 Assumes light routes for every kind, before extra verification or route limits.
 
-With --proposals, count first recorded decisions instead. The optional labels
-file measures coverage only. Do not infer delivery, user action or accuracy.
+With --proposals, count first recorded decisions and send attempts by trigger.
+The optional labels file measures coverage only. Do not infer delivery or accuracy.
 """
 from __future__ import annotations
 
@@ -170,12 +170,18 @@ def _proposals(path: Path, labels: Path | None) -> jt.JsonObject:
     stages = ("pending", "review", "listed", "hidden")
     first: dict[str, str] = {}
     held: set[str] = set()
+    starts = {"timer": 0, "manual": 0, "unknown": 0}
     unreadable = 0
     for key, row, _ in jt.records(path, strict=True, unread=True):
         if not key.strip() or not jt.text(key):
             unreadable += 1
             continue
         stage = row.get("stage")
+        if stage == "executing":
+            trigger = row.get("sendTrigger")
+            if not isinstance(trigger, str) or trigger not in starts:
+                trigger = "unknown"
+            starts[trigger] += 1
         # Why: a history starting mid-run cannot reveal the original decision.
         if key not in first:
             first[key] = (
@@ -191,6 +197,7 @@ def _proposals(path: Path, labels: Path | None) -> jt.JsonObject:
         "candidates": candidates,
         "initial_review_rate": counts["review"] / candidates if candidates else None,
         "pending_to_review": len(held), "unreadable_lines": unreadable,
+        "send_starts": starts,
         "labels": _label_coverage(labels, first, candidates) if labels else None,
         "accuracy": None,
     }
