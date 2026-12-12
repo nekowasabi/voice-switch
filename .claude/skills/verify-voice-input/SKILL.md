@@ -45,7 +45,15 @@ sh "$v/verify.sh" doctor
 
 - `Read` は `TriageClassifier.complete` を通る応答、`TriageFiles.cached` のキャッシュ、`TriageService.start` の保存行を扱う。表の 7 問は正常とし、残り 2 問を百分率で与える。キャッシュを使えないときの再判定は画面への話に固定する。
 - `Changed` と `Restart` は、猶予中に送り先を変更して起動し、元に戻してもう一度起動する場合。保存する段階を `pending` に戻したコピーでは、2 回目の起動で猶予が復活し誤送信する。保存失敗と配送失敗はこのモデルの範囲外。
-- `sh "$v/verify.sh" model` で両モデルを検査する。/statechart では [answer-view.mjs](answer-view.mjs) を使う。`python3 tests/triage_service_cases.py` と `python3 tests/test_journal_triage_cache_gates.py` で応答・キャッシュ・復元と本人の再選択を照合する。
+- `sh "$v/verify.sh" model` で検査する。/statechart では [answer-view.mjs](answer-view.mjs) を使う。`python3 tests/triage_service_cases.py` と `python3 tests/test_journal_triage_cache_gates.py` で応答・キャッシュ・復元と本人の再選択を照合する。
+
+## 初回確認率の集計
+
+[ProposalCounts.tla](ProposalCounts.tla) の `FirstDecision` は、同じ発話に行が増えても最初の判定を維持し、自動候補から確認待ちに移った発話を一度だけ数える規則。最後の行で上書きすると、送信中や完了になった依頼が分母から消える。
+
+- `Read` は `scripts/triage_gate_eval.py` の `_proposals` に対応する。モデルの範囲は [集計試験](../../../tests/test_triage_coverage.py) の固定した追記順。破損行・ラベルの有無・出力に識別子を含めないことは `python3 tests/test_triage_coverage.py` で確認する。
+- `sh "$v/verify.sh" model` で検査し、/statechart では [counts-view.mjs](counts-view.mjs) を使う。コピーで `IF first[id] = "none"` を `IF TRUE` に変えると、送信中を記録したときに規則が破れる。
+- `full` の `evidence=` の値を `out` として、`python3 scripts/triage_gate_eval.py --proposals "$out/triage/clear/home/Library/Application Support/voice-switch/proposals.jsonl"` を実行する。完了後でも初回の自動候補は 1 件、初回確認率は 0、ラベルと正答率は `null` になる。
 
 ## Evidence と Cleanup
 
@@ -55,4 +63,4 @@ sh "$v/verify.sh" doctor
 
 ## 同期
 
-依頼の同期コミットは `46d5b01754e865a2d1ffb94eae78f3507c0b46da`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
+集計の同期コミットは `7040d96f099a941fb1d5aaaf959c3aa7e36c1465`、依頼は `46d5b01754e865a2d1ffb94eae78f3507c0b46da`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
