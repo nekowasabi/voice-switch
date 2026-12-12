@@ -853,8 +853,14 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     }
 }
 
-func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool = { true }, sticky: StickySession? = nil) async -> HandoffOutcome {
+func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool = { true }, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
     if DictationHistory.shared.select(sessionID) != nil { return .delivered }
+    let trimmedForHandoff = whisperRMS.map { Array(NoWakePolicy.whisperSamples(samples, rms: $0, padded: true)) }
+        ?? Array(trimQuietTail(trimQuietHead(samples, rate: rate), rate: rate))
+    guard !trimmedForHandoff.isEmpty else {
+        log("dictation dropped: no speech above room noise \(sidField(sessionID))")
+        return .noResult
+    }
     guard let ownership = await acquireModeOwnership() else {
         log("superwhisper handoff: not dispatched, mode lock not acquired within 45 s \(sidField(sessionID))"); return .notDispatched
     }
@@ -918,8 +924,8 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         return .notDispatched
     }
     var result: String?
+    var originalRetained = false
     var launched = false
-    let trimmedForHandoff = Array(trimQuietTail(trimQuietHead(samples, rate: rate), rate: rate))
     do {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try writeWAV(trimmedForHandoff, to: wav)
@@ -939,8 +945,14 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
                 await restoreFocusIfSuperwhisper(target)
             }
         }
-        let waitForLLM = previousMode != nil && superwhisperModeUsesLLM(enteredMode, modeJsons: readSuperwhisperModeJsons())
+        let protect = !protectedTranscriptModes(cfg.preserveTranscriptModeNames).isEmpty
+        let waitForLLM = (previousMode != nil || protect)
+            && superwhisperModeUsesLLM(enteredMode, activeMode: protect ? readSuperwhisperActiveMode() : nil,
+                                      modeJsons: readSuperwhisperModeJsons())
         result = await awaitResult(in: recordings, since: Int(submitted.timeIntervalSince1970) - 2, excluding: previousRuns, waitForLLM: waitForLLM,
+                                   preserveTranscriptModeNames: cfg.preserveTranscriptModeNames,
+                                   transcriptReplacements: cfg.transcriptReplacements,
+                                   onRetained: { originalRetained = true },
                                    onRun: { log("superwhisper run: \($0) after \(Int(Date().timeIntervalSince(submitted) * 1000)) ms \(sidField(sessionID))") })
     } catch {
         log(cfg.noWakeWord?.enabled == true ? "dictation: handing off to superwhisper failed" : "dictation: handing off to superwhisper failed: \(error)")
@@ -982,9 +994,11 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         return .delivered
     }
     guard let route = await deliverWakeDictation(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration,
-                                                 policy: transcriptPolicy) else { return .delivered }
-    // Wake-word audio runs in the active mode or pasteMode, both auto-paste, so superwhisper has already pasted unless the pane took it.
-    if decideDictationDelivery(modeRequested: false, route: route.disposition) == .superwhisper {
+                                                 policy: transcriptPolicy, originalRetained: originalRetained) else { return .delivered }
+    // Why: Superwhisper may already have pasted its rewrite. Offer the original without a second paste.
+    if originalRetained {
+        log("dictation: original retained, no second paste \(sidField(sessionID))")
+    } else if decideDictationDelivery(modeRequested: false, route: route.disposition) == .superwhisper {
         log("dictation delivered: superwhisper")
     }
     return .delivered
@@ -1830,7 +1844,7 @@ final class Listener {
         func submitAndArm(_ d: Dictation, cfg: DictationConfig, reason: String) {
             session.armFollowup(isAutomatic: d.origin.isAutomatic, hasAction: d.action != nil, options: cfg.noWakeWord)
             session.clearRecentSpeech()
-            submit(d, cfg: cfg, reason: reason)
+            submit(d, cfg: cfg, reason: reason, whisperRMS: seg.whisperRMS)
         }
         var activeGeneration = localHistoryState.withLock { $0.generation }
         for await frame in stream {
@@ -2354,7 +2368,7 @@ final class Listener {
         } catch { log("local history transcription failed") }
     }
 
-    private func submit(_ d: Dictation, cfg: DictationConfig, reason: String) {
+    private func submit(_ d: Dictation, cfg: DictationConfig, reason: String, whisperRMS: Float?) {
         guard localHistoryState.withLock({ $0.generation == d.captureGeneration }) else { return }
         let token = finishReasonToken(reason)
         DictationJournal.note(d.sessionID, endReason: token, recordingSeconds: Double(d.samples.count) / rate, focus: d.target.map(DictationJournal.focus(of:)))
@@ -2366,7 +2380,8 @@ final class Listener {
             return
         }
         if d.origin.isAutomatic {
-            let activeSamples = NoWakePolicy.activeSampleCount(d.samples)
+            let activeSamples = whisperRMS.map { NoWakePolicy.whisperSamples(d.samples, rms: $0).count }
+                ?? NoWakePolicy.activeSampleCount(d.samples)
             if NoWakePolicy.belowMinHandoff(sampleCount: activeSamples, rate: rate, options: cfg.noWakeWord) {
                 log("dictation dropped: automatic audio shorter than minHandoffMs (\(activeSamples * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
                 return
@@ -2409,7 +2424,7 @@ final class Listener {
                 reportDelivery(.processing)
                 let outcome = await handoff(d.samples, cfg: cfg, target: NSWorkspace.shared.frontmostApplication,
                                             action: nil, origin: origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
-                                            stillCurrent: { self.localHistoryState.withLock { $0.generation == generation } })
+                                            stillCurrent: { self.localHistoryState.withLock { $0.generation == generation } }, whisperRMS: whisperRMS)
                 if outcome == .notDispatched { await transcribeToHistory(d, generation: generation) }
                 reportDelivery(outcome == .noResult ? .failed : .done)
             }
@@ -2426,7 +2441,7 @@ final class Listener {
             d.samples = SpeakerGate.withoutOtherSpeakers(d.samples, cfg: config.cfg)
             reportDelivery(.processing)
             let outcome = await handoff(d.samples, cfg: cfg, target: d.target,
-                                        action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy, sticky: d.sticky)
+                                        action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy, sticky: d.sticky, whisperRMS: whisperRMS)
             if outcome == .notDispatched { await storeLocal(d) }
             let fellBack = d.sticky?.state.phase == .fellBack
             reportDelivery(outcome == .noResult || fellBack ? .failed : .done)
@@ -2722,7 +2737,8 @@ final class HUD {
         bg.layer?.cornerRadius = 12
         glyphView.translatesAutoresizingMaskIntoConstraints = false
         glyphView.wantsLayer = true
-        bg.addGestureRecognizer(NSClickGestureRecognizer(target: HistoryPanel.shared, action: #selector(HistoryPanel.show)))
+        let history = MainActor.assumeIsolated { HistoryPanel.shared }
+        bg.addGestureRecognizer(NSClickGestureRecognizer(target: history, action: #selector(HistoryPanel.show)))
         bg.addSubview(glyphView)
         NSLayoutConstraint.activate([
             glyphView.centerXAnchor.constraint(equalTo: bg.centerXAnchor),
@@ -2750,9 +2766,8 @@ final class HUD {
     }
 
     func historyAvailable() {
-        // Wake-word dictation also keeps a copy in history, but its output was delivered, so only an automatic entry earns this label.
         guard phase != .recording && phase != .waiting && phase != .followup,
-              DictationHistory.shared.snapshot().first?.origin.isAutomatic == true else { return }
+              DictationHistory.shared.snapshot().first?.showsSavedIndicator == true else { return }
         deliver(.saved)
     }
 
@@ -3002,7 +3017,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
-    @objc func showHistory() { HistoryPanel.shared.show() }
+    @MainActor @objc func showHistory() { HistoryPanel.shared.show() }
     @objc func showRequests() { Task { @MainActor in triagePanel?.show() } }
 
     @objc func toggleSound() {

@@ -321,7 +321,8 @@ public sealed class WindowsDictationRuntime
                         var pendingBefore = pending.Count;
                         var wakeOrigin = outcome.Recognition is { } candidate ? RecognitionOrigin(session, candidate) : session.Origin;
                         // Queued for audio a reset session owned: a stop window or probe from the dictation a hotkey just ended.
-                        var stale = !pending.ContainsKey(outcome.Work.Request.Id) || outcome.Work.Request.Range.Start < eligibleRecognitionStart;
+                        var stale = !pending.ContainsKey(outcome.Work.Request.Id) || outcome.Work.Request.Range.Start < eligibleRecognitionStart
+                            || (outcome.Work.BodyTail && !session.IsActive && !session.IsAwaitingBody);
                         if (outcome.Recognition is { } observed)
                         {
                             var origin = wakeOrigin;
@@ -671,8 +672,8 @@ public sealed class WindowsDictationRuntime
 
         if (ev.Kind == "tail")
         {
-            // Mac judges a tail only inside a dictation: alone it is a fragment of speech, never a wake word.
-            if (!session.IsActive && !session.IsAwaitingBody)
+            // Why: The serial recognizer may still be decoding the wake. Discard an idle tail when its turn comes.
+            if (!session.IsActive && !session.IsAwaitingBody && pending.Count == 0)
             {
                 return true;
             }
@@ -1198,7 +1199,7 @@ public sealed class WindowsDictationRuntime
             deafUntil = analysisStore.Next + MsToSamples(600);
         }
 
-        audio = audio with { Target = target };
+        audio = audio with { Target = target, WhisperRms = segmenter.WhisperRms };
         if (audio.Wake.IsAutomatic)
         {
             // Superwhisper takes focus when it opens the file; hand it back to wherever the user is now, not where the session began.
@@ -1206,7 +1207,9 @@ public sealed class WindowsDictationRuntime
             // Measured on 2026-10-12: no intended automatic dictation was shorter than 1.17 s, while sub-second
             // captures were all noise or backchannels whose handoff only played Superwhisper's sound.
             // Measure active (non-quiet) span against default 500 ms so >=0.5 s soliloquies pass while sub-0.5 s breaths/clicks drop.
-            if (NoWakePolicy.ActiveSampleCount(audio.Samples.AsSpan()) < MsToSamples(config.Dictation?.NoWakeWord?.MinHandoffMs ?? NoWakePolicy.DefaultMinHandoffMs))
+            var activeSamples = audio.WhisperRms is float rms ? NoWakePolicy.WhisperSamples(audio.Samples.AsSpan(), rms).Length
+                : NoWakePolicy.ActiveSampleCount(audio.Samples.AsSpan());
+            if (activeSamples < MsToSamples(config.Dictation?.NoWakeWord?.MinHandoffMs ?? NoWakePolicy.DefaultMinHandoffMs))
             {
                 Log.Info($"dictation dropped: automatic audio shorter than minHandoffMs reason={audio.Reason} range={audio.Range.Start}..{audio.Range.End} sid={audio.SessionId}");
                 return;

@@ -178,6 +178,14 @@ if TriageClassifier.resolveDominantKind(kinds: [.lookUp, .delegate], answers: ["
 if TriageClassifier.resolveDominantKind(kinds: [.lookUp, .delegate], answers: ["kind_look_up": 0.85, "kind_delegate": 0.82], configuredRoutes: [.lookUp, .delegate]) != nil {
     fail("refine: genuinely tied configured kinds must stay nil")
 }
+for rival in [0.85, 0.93] {
+    if TriageClassifier.resolveDominantKind(kinds: [.lookUp, .delegate], answers: ["kind_look_up": 0.85, "kind_delegate": rival], configuredRoutes: [.lookUp]) != nil {
+        fail("refine: a configured route must not win a tie or beat a higher score")
+    }
+}
+if TriageClassifier.resolveDominantKind(kinds: [.lookUp, .delegate], answers: ["kind_look_up": 0.95, "kind_delegate": 0.80], configuredRoutes: [.lookUp, .delegate]) != .lookUp {
+    fail("refine: a lead of exactly 0.15 is dominant")
+}
 let unjudgedAnswers: [String: Double] = [
     "wants_action": 0.82, "is_filler": 0.05,
     "kind_self_task": 0.10, "kind_look_up": 0.62, "kind_write_text": 0.05,

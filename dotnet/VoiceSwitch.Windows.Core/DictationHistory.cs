@@ -1,6 +1,10 @@
 namespace VoiceSwitch.Windows.Core;
 
-public sealed record DictationHistoryEntry(Guid Id, string Text, WakeOrigin Origin, DateTimeOffset CreatedAt);
+public sealed record DictationHistoryEntry(Guid Id, string Text, WakeOrigin Origin, DateTimeOffset CreatedAt)
+{
+    public bool OriginalRetained { get; init; }
+    public bool ShowsSavedIndicator => Origin.IsAutomatic || OriginalRetained;
+}
 
 public sealed class DictationHistory
 {
@@ -24,7 +28,8 @@ public sealed class DictationHistory
         this.capacity = capacity;
     }
 
-    public bool Add(Guid id, string text, WakeOrigin origin, long? expectedGeneration = null, AutomaticTranscriptPolicy policy = default, string? endReason = null, double? recordingSeconds = null, bool manual = false, FocusApp? focus = null)
+    public bool Add(Guid id, string text, WakeOrigin origin, long? expectedGeneration = null, AutomaticTranscriptPolicy policy = default,
+        string? endReason = null, double? recordingSeconds = null, bool manual = false, FocusApp? focus = null, bool originalRetained = false)
     {
         if (string.IsNullOrWhiteSpace(text) || text.Length > 100_000 || policy.Rejects(text, origin)) return false;
         DateTimeOffset created;
@@ -34,7 +39,7 @@ public sealed class DictationHistory
             if (expectedGeneration is not null && expectedGeneration != generation) return false;
             if (entries.Any(entry => entry.Id == id)) return false;
             created = now();
-            entries.Add(new(id, text, origin, created));
+            entries.Add(new(id, text, origin, created) { OriginalRetained = originalRetained });
             while (entries.Count > capacity) entries.RemoveAt(0);
         }
 

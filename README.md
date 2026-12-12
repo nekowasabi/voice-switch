@@ -90,6 +90,16 @@ A wake word is ignored while an app in `skipWhileMicInUseBy` has the microphone 
 
 Optional `dictation.superwhisperMode` (Mac + Windows; key or display name) selects a Superwhisper mode that turns auto-paste off for voice-switch dictations. Unset keeps the old behavior (Superwhisper may auto-paste). When set, voice-switch switches to that mode before handoff and restores the previous mode after; the mode is used only for automatic recordings and for action recordings without their own mode. Wake-word dictation keeps the active mode and leaves pasting to Superwhisper. Mac mode switch is wired in source; live Mac runtime is unverified on this box (no swiftc / Apple Speech).
 
+To keep a change such as “15 copies” becoming “5 copies” out of VoiceSwitch history and deliveries, add `"preserveTranscriptModeNames": ["Dictation", "Automatic cleanup"]` to `dictation` on Mac or Windows. List the unique display names of the Superwhisper cleanup modes you use for wake-word dictation and automatic recording. You can list just one. Keep translation and redaction modes separate and off this list. VoiceSwitch ignores blank entries. Omit the setting or use `null` or `[]` for the default behavior.
+
+When the recording’s `modeName` exactly matches a listed name, VoiceSwitch compares `result` and `llmResult` in the same `meta.json`. It accepts edits to Japanese punctuation (`、`, `。`), surrounding whitespace, removal of a leading `えーと` or `ええと`, and approved spellings. Other changes restore the original transcript. Superwhisper still controls its own auto-paste.
+
+When VoiceSwitch keeps the original after a rewrite in regular wake-word dictation, click the underlined check or press Ctrl+Shift+F9 to open history. On Mac, click **原文をコピー**. On Windows, select the row marked **【原文】** and press Enter. Check the destination and select any incorrect text before pasting. VoiceSwitch avoids a second automatic paste because Superwhisper may already have inserted its rewrite.
+
+With protection on, VoiceSwitch only accepts `llmResult` from a different or unidentified mode. A separate mode that produces only raw text will therefore leave no entry in VoiceSwitch history. VoiceSwitch also withholds delivery if the language model times out or if it sees multiple new recording folders while waiting.
+
+For example, add `"transcriptReplacements": {"アオペン": "AoPen"}` to `dictation` to accept “Open AoPen” for “Open アオペン”. If the rewrite also drops “do not” or changes a number, VoiceSwitch keeps the original. This dictionary only checks the rewrite. It ignores empty entries and never edits the transcript itself. Register only unambiguous terms.
+
 The top-level `maxSeconds` (sample 2.5) caps a short wake-word utterance. It is not the dictation cap.
 
 Optional `earlyWakeMs` (Mac + Windows dictation mode; try 300) recognizes the utterance while it is still open: at 60 ms and 150 ms of silence, and every `earlyWakeMs` of speech. A wake word then fires without waiting for `hangoverMs`. A wake word that also starts a longer one (`音声` beside `音声入力`) fires only after 150 ms of silence, and starts a one-breath dictation only when a 150 ms pause follows it, so `音声認識…` is not a wake. Absent keeps the old timing, except that a config with at least one action (`macOS.actions` / `windows.actions`) still gets the 60 ms and 150 ms silence probes, so a bare action word fires without waiting for `hangoverMs`; the every-`earlyWakeMs` speech probes stay off. Synthetic-speech results are in `.claude/hillclimb/wake-latency/`; a live hand test is still pending on both platforms.
@@ -226,6 +236,16 @@ Requirements on the Mac:
 Wake-word path: prepare CLI hooks → run `command` (record toggle).  
 One-breath dictation: optional prepare → open WAV in Superwhisper (macrowhisper’s watcher handles the result when configured).
 
+## Quiet dictation (Whisper Mode)
+
+If VoiceSwitch misses soft speech close to the microphone, set `"whisperMode": true` at the top level of `config.json`. This works for dictation on Mac and Windows. Windows command mode uses its own speech detector.
+
+In a quiet room, VoiceSwitch lowers the threshold for speech and keeps soft consonants in the same utterance. The recording keeps its original volume. If nearby sounds trigger detection, set the option to `false` or remove it. Run `voice-switch --check a.wav` before and after the change to compare results on your own audio.
+
+VoiceSwitch also uses the room noise level when it trims the WAV for Superwhisper. This keeps soft words on either side of louder speech. For automatic recordings, `minHandoffMs` counts soft speech and excludes the padding at both ends.
+
+If background noise splits `入力ストップ` into two utterances, try raising the top-level `hangoverMs` from `300` to `420`. This adds 120 ms to the wait for an utterance to end.
+
 ## CLI
 
 - `voice-switch --check a.wav` feeds files through the VAD and transcriber and prints a verdict per utterance. Windows has the same mode with SAPI; it reads PCM16 mono 16 kHz WAV only.
@@ -339,7 +359,7 @@ Automatically started recordings go to in-memory history only. When `dictation.s
 - `pauseShortcut` in config.json (e.g. `"Control+Shift+F7"`) toggles pause and resume; absent registers nothing. Modifiers: `Control`, `Shift`, `Alt` (Option on Mac), `Meta` (Command on Mac, Win on Windows). Keys: `KeyA`–`KeyZ`, `Digit0`–`Digit9`, `F1`–`F12` (`F24` on Windows), `Space`, `Escape`, `Enter`, `Tab`, `Backspace`. It is read at launch only, so restart the app after changing it
 - macOS: `"pauseDuringMeet": true` pauses listening while Chrome or Edge holds the microphone (a Google Meet call) and resumes when it lets go, unless you paused by hand. Any microphone use by those browsers counts. Absent or `false` turns it off. Read at launch only
 
-Wake-word and Ctrl+Shift+F10 recordings keep the active Superwhisper mode and leave pasting to Superwhisper. Their result is also kept in history, but the stop HUD says it was saved to history only for automatic recordings.
+Wake-word and Ctrl+Shift+F10 recordings leave pasting to Superwhisper and keep a copy in history. The HUD shows an underlined check for automatic recordings and for regular wake-word dictations where VoiceSwitch kept the original after a rewrite.
 
 ### Noise and coughs never reach Superwhisper
 
