@@ -90,14 +90,14 @@ enum TriageClassifier {
         return complete(answers) ? answers : nil
     }
 
-    /// The table in range and both gates present: what a stored or cached read needs before it may send on its own.
+    /// A reply, cache entry or pending row must have a probability for every question, including both gates.
     static func complete(_ answers: [String: Double]?) -> Bool {
         guard let answers else { return false }
-        return valid(answers) && gateIDs.allSatisfy { answers[$0] != nil }
+        return valid(answers, ids: requestIDs)
     }
 
-    static func valid(_ answers: [String: Double]) -> Bool {
-        questionIDs.allSatisfy { id in answers[id].map { (0...1).contains($0) } ?? false }
+    static func valid(_ answers: [String: Double], ids: [String] = questionIDs) -> Bool {
+        ids.allSatisfy { id in answers[id].map { (0...1).contains($0) } ?? false }
     }
 
     static func decide(_ answers: [String: Double]?, thresholds: [String: Band] = [:]) -> [String] {

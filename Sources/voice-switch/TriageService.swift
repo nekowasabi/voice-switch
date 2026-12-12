@@ -60,36 +60,30 @@ public final class TriageService {
                     // Left pending without every asked answer (the #109 build read a gate it could not read as missing):
                     // back to review with the reason a failed read gives.
                     proposal.reasons = [reason(for: "unjudged:error")]
-                    proposal.deadline = nil
                 } else if saved.stage == .pending, saved.context != true {
                     // Left pending by a build before the context marker, whose answers may not have been asked with
                     // context: back to review instead of going out without the user.
                     proposal.reasons = ["更新前の判定"]
-                    proposal.deadline = nil
                 } else if saved.stage == .pending, bands == nil {
-                    proposal.stage = .review
                     proposal.reasons = ["しきい値を読めません"]
-                    proposal.deadline = nil
                 } else if saved.stage == .pending, let kind = saved.kind, let route = savedRoute(saved),
                           let answers = saved.answers, let bands,
                           TriageClassifier.hasCompetingUnsureAnswer(answers, chosen: kind, thresholds: bands, heavy: route.heavy) {
-                    proposal.stage = .review
                     proposal.kind = nil
                     proposal.routeID = nil
                     proposal.routeIndex = nil
                     proposal.routeName = nil
                     proposal.verified = nil
                     proposal.reasons = ["判定に迷い"]
-                    proposal.deadline = nil
                 }
                 if proposal.routeIndex == nil, let kind = proposal.kind, let destination = savedRoute(proposal) {
                     select(destination, kind: kind, index: 0, for: &proposal)
                 }
-                if proposal.stage == .pending, proposal.reasons.isEmpty, !canAutoSend(proposal) {
-                    proposal.reasons = ["送り先の設定が変わりました"]  // its route changed while the app was closed
-                }
-                if saved.stage == .pending, proposal.stage == .review {
-                    // Why: a later restart with different thresholds must not revive an expired deadline.
+                if saved.stage == .pending, !proposal.reasons.isEmpty || !canAutoSend(proposal) {
+                    // Why: restoring an earlier configuration must not revive a deadline after review was requested.
+                    if proposal.reasons.isEmpty { proposal.reasons = ["送り先の設定が変わりました"] }
+                    proposal.stage = .review
+                    proposal.deadline = nil
                     proposal.updatedAt = Date()
                     try files.append(proposal)
                 }
@@ -97,7 +91,7 @@ public final class TriageService {
             }
             state.rows = proposals.mapValues { proposal in
                 var row = TriageExecution.Row()
-                row.persisted = proposal.stage == .pending && !canAutoSend(proposal) ? .review : proposal.stage
+                row.persisted = proposal.stage
                 row.verdict = proposal.kind.map(TriageExecution.Verdict.kind) ?? .unjudged
                 row.routeIndex = proposal.routeIndex ?? (proposal.routeID == nil ? nil : 0)
                 row.verified = proposal.verified == true
@@ -143,17 +137,19 @@ public final class TriageService {
         public let name: String
     }
 
-    /// Put 自分の作業 last when it is a candidate, so 下書き keeps key 1. Pending rows offer only the saved 自分の作業 route.
+    /// Put 自分の作業 last so 下書き keeps key 1. A reordered 自分の作業 route must still match the saved destination.
     public func sendChoices(for proposal: TriageProposal) -> [SendChoice] {
         var kinds = [TriageKind.writeText] + TriageKind.allCases.filter { $0 != .writeText && $0 != .selfTask }
-        if proposal.stage == .review,
+        let savedOnly = proposal.stage == .pending || (proposal.routeID != nil
+            && (proposal.context != true || !TriageClassifier.complete(proposal.answers) || savedRoute(proposal) == nil))
+        if proposal.stage == .review, !savedOnly,
            proposal.destinations.contains("action:self_task") || proposal.destinations == ["unjudged:kind"] {
             kinds.append(.selfTask)
         }
         var choices = kinds.flatMap { kind in
             routeNames(kind).enumerated().map { SendChoice(kind: kind, route: $0.offset, name: $0.element) }
         }
-        if proposal.stage == .pending, let kind = proposal.kind, !kinds.contains(kind), let index = savedIndex(proposal) {
+        if savedOnly, let kind = proposal.kind, !kinds.contains(kind), let index = savedIndex(proposal) {
             choices.append(SendChoice(kind: kind, route: index, name: routeNames(kind)[index]))
         }
         return choices

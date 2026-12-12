@@ -464,13 +464,13 @@ def non_json_constant(name: str) -> NoReturn:
 
 
 def triage_answers(answers: object) -> Answers | None:
-    """Return the table and gate Nouls, or None when any is missing.
+    """Return the table and gate probabilities, or None for an invalid answer.
 
     The app's rule for a reply and a cache line alike (TriageClassifier.complete):
     a gate read as missing counts as 0 and would hide session talk or a memo.
     """
     if not valid_answers(answers) or not all(
-        number(answers.get(qid)) for qid in GATE_IDS
+        probability(answers.get(qid)) for qid in GATE_IDS
     ):
         return None
     return {qid: answers[qid] for qid in (*QUESTION_IDS, *GATE_IDS)}
