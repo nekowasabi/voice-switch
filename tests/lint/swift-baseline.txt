@@ -70,7 +70,6 @@ Sources/voice-switch/MacApp.swift:warning:main actor-isolated property 'isVisibl
 Sources/voice-switch/MacApp.swift:warning:main actor-isolated property 'layer' can not be referenced from a nonisolated context:if panel.isVisible, glyphView.glyph != view.label, let layer = glyphView.layer {
 Sources/voice-switch/MacApp.swift:warning:main actor-isolated property 'messageText' can not be mutated from a nonisolated context:a.messageText = "voice-switch"
 Sources/voice-switch/MacApp.swift:warning:main actor-isolated property 'needsDisplay' can not be mutated from a Sendable closure:ticker = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.needsDisplay = true }
-Sources/voice-switch/MacApp.swift:warning:main actor-isolated property 'title' can not be mutated from a nonisolated context:item.button?.title = (on ? "🔔" : "🔕") + (count == 0 ? "" : " \(count)")
 Sources/voice-switch/MacApp.swift:warning:task or actor-isolated value cannot be sent; this is an error in the Swift 6 language mode:DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [self] in
 Sources/voice-switch/MacApp.swift:warning:task or actor-isolated value cannot be sent; this is an error in the Swift 6 language mode:DispatchQueue.main.asyncAfter(deadline: .now() + expiry) { [self] in
 Sources/voice-switch/MacApp.swift:warning:task or actor-isolated value cannot be sent; this is an error in the Swift 6 language mode:Task { @MainActor [weak self, hud] in

@@ -12,7 +12,8 @@ public sealed record TrayRuntimeHooks(
     DictationHotkeys? Hotkeys = null,
     Func<string?>? MicDevice = null,
     Action<DeliveryState>? OnDelivery = null,
-    Action<WakeAction?>? OnActionIcon = null);
+    Action<WakeAction?>? OnActionIcon = null,
+    Action? OnHandoffBusy = null);
 
 public sealed class ProductionRuntimeFactory(string configPath, TrayRuntimeHooks? hooks = null) : ITrayRuntimeFactory
 {
@@ -135,6 +136,7 @@ public sealed class ProductionRuntimeFactory(string configPath, TrayRuntimeHooks
         public void PhaseChanged(DictationPhase phase) => hooks.OnPhase?.Invoke(phase);
         public void ActionIcon(WakeAction? action) => hooks.OnActionIcon?.Invoke(action);
         public void DeliveryChanged(DeliveryState state) => hooks.OnDelivery?.Invoke(state);
+        public void HandoffBusy() => hooks.OnHandoffBusy?.Invoke();
         public bool PlayStopSound() => hooks.PlayStopSound?.Invoke() ?? false;
 
         public bool PlayWakeSound(bool action) => hooks.PlayWakeSound?.Invoke(action) ?? false;

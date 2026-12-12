@@ -96,6 +96,8 @@ When the recording’s `modeName` exactly matches a listed name, VoiceSwitch com
 
 An underlined check means VoiceSwitch kept the original in regular wake-word dictation, including when the completed rewrite was empty. Click the check or press Ctrl+Shift+F9 to open history. On Mac, click **原文をコピー**. On Windows, select the row marked **【原文】** and press Enter. Check the destination and select any incorrect text before pasting. VoiceSwitch avoids a second automatic paste because Superwhisper may already have inserted its rewrite.
 
+If you finish a second regular dictation while the first is still processing, VoiceSwitch drops the second without saving or sending it. The Mac menu bar or a Windows tray notification asks you to repeat it once the first finishes. A check mark still refers to the first dictation. You may miss the warning if you hide the menu bar or suppress notifications.
+
 With protection on, VoiceSwitch only accepts `llmResult` from a different or unidentified mode. A separate mode that produces only raw text will therefore leave no entry in VoiceSwitch history. VoiceSwitch also withholds delivery if the language model times out or if it sees multiple new recording folders while waiting.
 
 For example, add `"transcriptReplacements": {"アオペン": "AoPen"}` to `dictation` to accept “Open AoPen” for “Open アオペン”. If the rewrite also drops “do not” or changes a number, VoiceSwitch keeps the original. This dictionary only checks the rewrite. It ignores empty entries and never edits the transcript itself. Register only unambiguous terms.
