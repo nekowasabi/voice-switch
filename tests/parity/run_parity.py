@@ -510,6 +510,8 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
             "let controlled = origin.isAutomatic",
             "let wantedMode = controlled ? cfg.superwhisperMode : action == nil ? nil : action?.superwhisperMode ?? cfg.superwhisperMode",
             "enterSuperwhisperMode(wantedMode, target: target)",
+            "preserveTranscriptModeNames: cfg.preserveTranscriptModeNames",
+            "transcriptReplacements: cfg.transcriptReplacements",
             "superwhisper://mode?key=",
             "superwhisper mode restored from recovery state",
             # shortcut: accept either pane-routing call form until the DeliveredNotListed fix lands; then keep only the new one.
@@ -524,6 +526,13 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
     )
     # Neither handoff re-runs the quote-only extract. On both platforms wake-word audio keeps the active mode
     # and lets Superwhisper paste; only automatic audio enters the verified no-auto-paste mode, and it stays in history.
+    for source in ("Program.cs", "Tray/ProductionRuntimeFactory.cs"):
+        require_substrings(
+            result, f"{source} passes the selected transcript modes",
+            repo.code(f"dotnet/VoiceSwitch.Windows/{source}"),
+            ["preserveTranscriptModeNames: config.Dictation.PreserveTranscriptModeNames",
+             "transcriptReplacements: config.Dictation.TranscriptReplacements"],
+        )
     win_handoff = repo.code("dotnet/VoiceSwitch.Windows/SuperwhisperHandoff.cs")
     label = "handoff routes RouteResult without re-running extractSendBody / ExtractSendBody"
     if "extractSendBody" in mac or "ExtractSendBody" in win_handoff:
@@ -728,9 +737,9 @@ def split_parameters(value: str) -> list[str]:
     depth = 0
     start = 0
     for index, char in enumerate(value):
-        if char in "([":
+        if char in "([<":
             depth += 1
-        elif char in ")]":
+        elif char in ")]>":
             depth -= 1
         elif char == "," and depth == 0:
             parts.append(value[start:index])
@@ -1087,7 +1096,26 @@ def harness_program(text_fixture: dict, segmenter_fixture: dict, pane_route_fixt
 
         var segmenterConfig = new VoiceSwitchConfig(["test"], null, "true", MaxSeconds: 2.5, HangoverMs: 300, PrerollMs: 300, MinSpeechMs: 300, VadRatio: 3, VadMinRMS: 0.005f);
         CheckSegmenter(segmenterFixture.GetProperty("selftest"), segmenterConfig);
+        CheckSegmenter(segmenterFixture.GetProperty("closesAtCap"), segmenterConfig);
         CheckSegmenter(segmenterFixture.GetProperty("head"), segmenterConfig);
+
+        var whisper = segmenterFixture.GetProperty("whisper");
+        var whisperConfig = whisper.GetProperty("config").Deserialize<VoiceSwitchConfig>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        foreach (var (cfg, enabled) in new[] {{ (segmenterConfig, false), (whisperConfig, true) }})
+        {{
+            var seg = new Segmenter(cfg);
+            var events = new List<SegmenterEvent>();
+            foreach (var run in whisper.GetProperty("frames").EnumerateArray())
+            {{
+                var frame = Enumerable.Repeat(run.GetProperty("level").GetSingle(), Segmenter.FrameLength).ToArray();
+                for (int i = 0; i < run.GetProperty("count").GetInt32(); i++)
+                    if (seg.Push(frame) is {{ }} ev) events.Add(ev);
+            }}
+            if (enabled && events.Count == 1 && events[0].Kind == "utterance")
+                Check(events[0].Samples.Count(s => s == 0.0005f) == 20 * Segmenter.FrameLength, "whisper mode keeps both syllables at the original level");
+            else
+                Check(!enabled && events.Count == 0, "one quiet utterance only in whisper mode");
+        }}
 
         var paneCatalog = paneFixture.GetProperty("catalog").EnumerateArray()
             .Select(p => new PaneLabel(p.GetProperty("id").GetString()!, p.GetProperty("window").GetString()!, p.GetProperty("title").GetString()!, p.GetProperty("command").GetString()!))

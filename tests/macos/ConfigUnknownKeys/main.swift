@@ -69,6 +69,14 @@ for name in examples {
     expect(check(raw) == nil, "\(name) passes --check \(check(raw) ?? "")")
 }
 
+let modesKey = "dictation.preserveTranscriptModeNames"
+expect(check(data(setting(json("config.example.json"), modesKey, ["整文", "自動整文"]))) == nil,
+       "--check accepts both cleanup mode names")
+for invalid: Any in ["整文", ["整文", 1], ["整文", NSNull()]] {
+    expect(launch(data(setting(json("config.example.json"), modesKey, invalid))) == nil,
+           "launch rejects invalid cleanup mode names")
+}
+
 // 2. One typo key: launch still loads and warns once naming its path; --check fails naming it.
 let typo = data(setting(json("config.example.json"), "dictation.endSilenseMs", 1200))
 let typoLines = launch(typo)

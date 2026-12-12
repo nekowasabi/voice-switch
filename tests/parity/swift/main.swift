@@ -154,6 +154,13 @@ struct TextFixture: Decodable {
 }
 
 struct SegmenterFixture: Decodable {
+    struct Whisper: Decodable {
+        struct Run: Decodable { var count: Int; var level: Float }
+        var config: Config
+        var frames: [Run]
+    }
+    var whisper: Whisper
+
     struct Spec: Decodable {
         var quietFramesBefore: Int
         var loudFrames: Int
@@ -163,6 +170,7 @@ struct SegmenterFixture: Decodable {
     }
 
     var selftest: Spec
+    var closesAtCap: Spec
     var head: Spec
 }
 
@@ -293,7 +301,41 @@ let segmenterConfig = Config(
     vadMinRMS: 0.005
 )
 checkSegmenter(segmenterFixture.selftest, config: segmenterConfig)
+checkSegmenter(segmenterFixture.closesAtCap, config: segmenterConfig)
 checkSegmenter(segmenterFixture.head, config: segmenterConfig)
+
+let whisper = segmenterFixture.whisper
+var room = Segmenter(cfg: whisper.config)
+let background = (0..<frameLen).map { Float($0.isMultiple(of: 2) ? 20 : -20) / 32768 }
+for _ in 0..<40 { _ = room.push(background) }
+if let rms = room.whisperRMS {
+    let soft = (0..<16000).map { Float($0.isMultiple(of: 2) ? 33 : -33) / 32768 }
+    let body = soft + [Float](repeating: 1000 / 32768, count: 16000) + soft
+    var noise = Array(repeating: background, count: 20).flatMap { $0 }
+    noise[100] = 0.3
+    let wav = NoWakePolicy.whisperSamples(noise + body + noise, rms: rms, padded: true)
+    check(wav.count == body.count + 1920 + 2400 && wav.dropFirst(1920).dropLast(2400).elementsEqual(body),
+          "whisper WAV keeps both quiet edges with limited room noise")
+    check(NoWakePolicy.whisperSamples(soft, rms: rms).count == soft.count, "quiet voice counts toward minHandoffMs")
+    check(NoWakePolicy.whisperSamples(noise, rms: rms, padded: true).isEmpty, "no WAV for room noise and a click")
+} else {
+    check(false, "whisper mode supplies the room level for handoff")
+}
+for (cfg, enabled) in [(segmenterConfig, false), (whisper.config, true)] {
+    var seg = Segmenter(cfg: cfg)
+    var events: [Segmenter.Event] = []
+    for run in whisper.frames {
+        let frame = [Float](repeating: run.level, count: frameLen)
+        for _ in 0..<run.count {
+            if let event = seg.push(frame) { events.append(event) }
+        }
+    }
+    if enabled, events.count == 1, case .utterance(let samples) = events[0] {
+        check(samples.filter { $0 == 0.0005 }.count == 20 * frameLen, "whisper mode keeps both syllables at the original level")
+    } else {
+        check(!enabled && events.isEmpty, "one quiet utterance only in whisper mode")
+    }
+}
 
 let panes = paneFixture.catalog.map { PaneLabel(id: $0.id, window: $0.window, title: $0.title, command: $0.command) }
 for item in paneFixture.match {

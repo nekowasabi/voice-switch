@@ -104,8 +104,8 @@ final class Run {
     }
 
     @discardableResult
-    func say(_ id: UUID = UUID()) -> UUID {
-        DictationHistory.shared.add(id: id, text: "画面を明るくして \(id.uuidString.prefix(8))",
+    func say(_ id: UUID = UUID(), text: String = "画面を明るくして") -> UUID {
+        DictationHistory.shared.add(id: id, text: "\(text) \(id.uuidString.prefix(8))",
                                     origin: WakeOrigin(rule: .strict, inputIdleSeconds: nil))
         return id
     }
@@ -168,7 +168,8 @@ func runCases() {
 
     // 2. Restore: a row left pending with its grace over sends on start, unless its stored answers miss a gate.
     func pendingRow(_ name: String, strip: Bool, unmark: Bool = false, answers said: [String: Double] = nine,
-                    kind: String = "computer_change", routes: String? = nil, switchTo: Int? = nil) -> (home: URL, id: UUID)? {
+                    kind: String = "computer_change", routes: String? = nil, switchTo: Int? = nil,
+                    oldRival: Double? = nil) -> (home: URL, id: UUID)? {
         guard let first = run(name, grace: 3600, kind: kind, routes: routes) else { return nil }
         serve(body(said))
         let id = first.say()
@@ -183,6 +184,7 @@ func runCases() {
             return nil
         }
         if strip { answers["needs_local"] = nil }  // what the #109 build stored for a gate it read as missing
+        if let oldRival { answers["kind_delegate"] = oldRival }
         if unmark { row["context"] = nil }  // what a build before the context marker stored
         row["answers"] = answers
         row["deadline"] = (Date().timeIntervalSince1970 - 1) * 1000  // the grace ran out while the app was closed
@@ -196,6 +198,14 @@ func runCases() {
     if let (home, id) = pendingRow("restore-complete", strip: false), let r = run("restore-complete", home: home) {
         r.settle(id)
         expect("a restored pending row with every answer", r, id, stage: .done, sends: 1)
+    }
+    if let (home, id) = pendingRow("restore-ambiguous", strip: false, oldRival: 0.95),
+       let r = run("restore-ambiguous", home: home) {
+        r.settle(id)
+        expect("an old pending tie waits on restore", r, id, stage: .review, sends: 0)
+        if let row = r.service.review.first, row.kind != nil || r.service.routeName(row) != nil {
+            fail("an old pending tie should not preselect a route")
+        }
     }
     if let (home, id) = pendingRow("restore-gateless", strip: true), let r = run("restore-gateless", home: home) {
         r.settle(id)
@@ -214,6 +224,47 @@ func runCases() {
     // 自分の作業 on its own, a kind the buttons otherwise leave to the classifier, still offers that destination, and its
     // press sends once. The context restore and #113's restore take the same path.
     let ownTask = nine.merging(["kind_self_task": 0.95, "kind_computer_change": 0.02]) { _, given in given }
+    // A hold the user saw must survive a second launch even after thresholds have changed.
+    for invalidBand in [false, true] {
+        let name = invalidBand ? "restore-invalid-thresholds" : "restore-old-tie"
+        guard let (home, id) = pendingRow(name, strip: false, answers: ownTask, kind: "self_task",
+                                         oldRival: invalidBand ? nil : 0.95) else { continue }
+        let files = TriageFiles(journalDir: home.appendingPathComponent("journal").path, home: home)
+        let thresholds = files.directory.appendingPathComponent("thresholds.json")
+        do {
+            try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: true)
+            if invalidBand { try Data("{".utf8).write(to: thresholds) }
+            guard let first = run(name, home: home, kind: "self_task") else { continue }
+            first.settle(id)
+            expect("\(name) first launch", first, id, stage: .review, sends: 0)
+            let saved = try files.loadProposals()[id.uuidString.lowercased()]
+            if saved?.stage != .review || saved?.deadline != nil { fail("\(name) still pending on disk") }
+            let updated = invalidBand ? "{}" : #"{"kind_delegate":{"no":0.96,"yes":0.99}}"#
+            try Data(updated.utf8).write(to: thresholds)
+            guard let second = run(name, home: home, kind: "self_task") else { continue }
+            second.settle(id)
+            expect("\(name) second launch", second, id, stage: .review, sends: 0)
+            guard let row = second.service.review.first,
+                  let choice = second.service.sendChoices(for: row).first(where: { $0.kind == .selfTask }) else {
+                fail("\(name) no 自分の作業 after restart")
+                continue
+            }
+            second.service.send(row.id, as: choice.kind, routeIndex: choice.route)
+            second.settle(id)
+            expect("\(name) confirmed", second, id, stage: .done, sends: 1)
+        } catch { fail("\(name) \(error)") }
+    }
+    if let (home, _) = pendingRow("restore-store-error", strip: false, oldRival: 0.95) {
+        let file = home.appendingPathComponent("Library/Application Support/voice-switch/proposals.jsonl")
+        let saved = home.appendingPathComponent("saved.jsonl")
+        do {
+            try FileManager.default.moveItem(at: file, to: saved)
+            try FileManager.default.createSymbolicLink(at: file, withDestinationURL: saved)
+            if let r = run("restore-store-error", home: home), !r.service.storeError || r.sends.count != 0 {
+                fail("restore: failed review save must disable sending")
+            }
+        } catch { fail("restore-store-error \(error)") }
+    }
     for (name, strip, unmark, reason) in [("restore-self-task-unmarked", false, true, "更新前の判定"),
                                           ("restore-self-task-gateless", true, false, "振り分けに失敗")] {
         guard let (home, id) = pendingRow(name, strip: strip, unmark: unmark, answers: ownTask, kind: "self_task"),
@@ -339,6 +390,41 @@ func runCases() {
     }
 
     // 5. Auto-routing precision improvements: reduce unnecessary review holds.
+    for (name, task, draft) in [("tie", 0.85, 0.85), ("close", 0.72, 0.69),
+                                ("runner-up", 0.80, 0.93), ("slight-lead", 0.85, 0.82), ("uncertain", 0.60, 0.40)] {
+        guard let r = run(name, kind: "self_task") else { continue }
+        serve(body(ownTask.merging(["kind_self_task": task, "kind_write_text": draft]) { _, n in n }))
+        let id = r.say(text: "明日までに下書きを用意して")
+        r.settle(id)
+        expect(name, r, id, stage: .review, sends: 0)
+        guard let row = r.service.review.first, row.kind == nil, row.routeName == nil,
+              let choice = r.service.sendChoices(for: row).first(where: { $0.kind == .selfTask }) else {
+            fail("\(name): an ambiguous row should offer 自分の作業 without choosing it")
+            continue
+        }
+        r.service.send(row.id, as: choice.kind, routeIndex: choice.route)
+        r.settle(id)
+        expect("\(name) confirmed", r, id, stage: .done, sends: 1)
+        r.service.correct(row.id, to: .delegate)
+        let labels = r.home.appendingPathComponent(".triage/labels/journal-app.jsonl")
+        let entries = (try? String(contentsOf: labels, encoding: .utf8))?.split(separator: "\n").compactMap {
+            (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any]
+        } ?? []
+        if entries.compactMap({ $0["outcome"] as? String }) != ["memo", "route:delegate"]
+            || entries.compactMap({ $0["target"] as? [String] }) != [["action:self_task"], ["action:delegate"]]
+            || !entries.allSatisfy({ $0["id"] as? String == row.id && $0["question_hash"] as? String == row.questionHash
+                && $0["answers"] as? [String: Double] == row.answers }) {
+            fail("\(name): confirmation and correction should label the same answers")
+        }
+    }
+    if let r = run("other-assistant-off", kind: "look_up") {
+        unsetenv("TYPESAFE_API_KEY")
+        unsetenv("JEV_API_KEY")
+        let id = r.say(text: "アレクサ、天気を調べて")
+        r.settle(id)
+        expect("other assistant without Jev", r, id, stage: .listed, sends: 0)
+        setenv("TYPESAFE_API_KEY", "k-triage-service", 1)
+    }
     if let r = run("non-competing-unsure", grace: 0, kind: "computer_change",
                    routes: #"{"command": "/usr/bin/true", "heavy": false, "name": "stub"}"#) {
         let lowUnsure = nine.merging(["kind_delegate": 0.32, "is_filler": 0.35]) { _, n in n }
@@ -397,5 +483,54 @@ func runCases() {
 }
 MainActor.assumeIsolated { runCases() }
 
-if failures == 0 { print("PASS triage service: 18 cases over a stubbed HTTP 200 (classification, restore, cache)") }
+// The Python runner compares each observed send with integer percentages and the offline evaluator.
+@MainActor
+func checkBoundaries() throws {
+    let json = """
+    {"enabled":true,"graceSeconds":0,"routes":{
+      "self_task":{"command":"self_task","heavy":false},
+      "write_text":{"command":"write_text","heavy":false}
+    }}
+    """
+    let settings = try JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8))
+    let scores = ProcessInfo.processInfo.environment["CHECK_FULL"] == "1"
+        ? Array(0...100) : [24...31, 44...51, 54...61, 69...71, 84...86, 94...96].flatMap { $0 }
+    for task in scores {
+        for draft in scores {
+            var answers = nine
+            answers["kind_computer_change"] = 0.05
+            answers["kind_self_task"] = Double(task) / 100
+            answers["kind_write_text"] = Double(draft) / 100
+            let fixture = TriageService.Simulation(answers: answers, verification: nil, action: nil,
+                                                   routeIndex: nil, dictations: nil, seconds: nil)
+            let sent = Sends()
+            let service = TriageService(settings: settings, journalDir: nil, home: freshHome("boundary"),
+                                        simulation: fixture, questionsURL: { questions }, runAction: { action, _, _, _ in
+                                            if case .command(let name) = action.delivery { sent.commands.append(name) }
+                                            return true
+                                        })
+            service.start()
+            let id = UUID()
+            DictationHistory.shared.add(id: id, text: "明日までに下書きを用意して",
+                                        origin: WakeOrigin(rule: .strict, inputIdleSeconds: nil))
+            let key = id.uuidString.lowercased()
+            let end = Date().addingTimeInterval(2)
+            while Date() < end, service.stage(of: key) != .done && service.stage(of: key) != .review {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+            }
+            let stage = service.stage(of: key)
+            if stage == .review && sent.commands.isEmpty {
+                print("boundary \(task) \(draft) review")
+            } else if stage == .done, sent.commands.count == 1 {
+                print("boundary \(task) \(draft) route:\(sent.commands[0])")
+            } else {
+                fail("boundary \(task) \(draft): stage \(String(describing: stage)), sends \(sent.commands)")
+                return
+            }
+        }
+    }
+}
+try MainActor.assumeIsolated { try checkBoundaries() }
+
+if failures == 0 { print("PASS triage service (classification, restore, cache, confirmation and correction labels)") }
 exit(failures == 0 ? 0 : 1)

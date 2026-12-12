@@ -58,6 +58,24 @@ let pasted = UUID()
 let pastedRoute = await deliver(pasted, "今日はいい天気ですね")
 expect(!triaged.contains(pasted) && journalDelivery(pasted) == "paste", "field paste is not listed",
        "route=\(String(describing: pastedRoute?.disposition)) triage=\(triaged.contains(pasted)) journal=\(journalDelivery(pasted))")
+expect(history.snapshot().first?.showsSavedIndicator == false, "ordinary wake keeps the done glyph", "")
+
+// An earlier auto-paste cannot be undone. Offer the selected original without another delivery.
+for (mayRoute, outcome) in [(false, RouteResult.notRouted), (true, .sent), (true, .sendFailed), (true, .skippedNoBody)] {
+    let id = UUID()
+    var routed: [String] = []
+    _ = await deliverWakeDictation(id: id, text: "資料は15部", origin: wake, expectedGeneration: history.generation,
+                                   policy: .disabled, originalRetained: true, history: history, mayRoute: { _ in mayRoute },
+                                   route: { routed.append($0); return outcome })
+    let entry = history.snapshot().first
+    expect(entry?.id == id && entry?.originalRetained == true && entry?.showsSavedIndicator == true
+           && !triaged.contains(id) && routed == ["資料は15部"], "retained wake offers the original once", "\(outcome)")
+    history.add(id: UUID(), text: "別の発話", origin: wake)
+    expect(history.select(id) == "資料は15部" && history.snapshot().first?.showsSavedIndicator == false,
+           "the original is bound to the selected id", "")
+    history.clear()
+    expect(history.select(id) == nil, "a cleared original cannot be recovered", "")
+}
 
 // PT1: the pane named in the utterance takes the quoted body.
 let paned = UUID()
