@@ -535,11 +535,13 @@ public final class TriageService {
     }
 
     @discardableResult
-    private func apply(_ event: TriageExecution.Event, updated: TriageProposal? = nil) -> Bool {
+    private func apply(_ event: TriageExecution.Event, updated: TriageProposal? = nil,
+                       trigger: TriageProposal.SendTrigger? = nil) -> Bool {
         guard !storeError, let transition = TriageExecution.reduce(state, event, rules: rules) else { return false }
         for effect in transition.effects {
             guard case .persist(let id, let stage) = effect, var proposal = updated ?? proposals[id] else { continue }
             proposal.stage = stage
+            proposal.sendTrigger = trigger
             proposal.updatedAt = Date()
             if stage == .executing {
                 proposal.outcome = nil
@@ -574,7 +576,9 @@ public final class TriageService {
         for effect in transition.effects {
             switch effect {
             case .persist, .schedule: break
-            case .start(let id): _ = apply(.start(id))
+            case .start(let id):
+                let cause: TriageProposal.SendTrigger = if case .graceExpire = event { .timer } else { .manual }
+                _ = apply(.start(id), trigger: cause)
             case .execute(let id, let kind, let index): execute(id, kind: kind, routeIndex: index)
             case .record(let id): _ = apply(.record(id))
             case .restoredUnknown(let id): log("triage: \(id) restored unknown")

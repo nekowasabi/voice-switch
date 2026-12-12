@@ -20,6 +20,7 @@ public struct TriageProposal: Codable, Equatable {
     var questionHash: String?
     var verified: Bool?
     var outcome: Outcome?
+    var sendTrigger: SendTrigger?
     public var failureReason: String?
     var focusBundleID: String?
     /// Every build since this field asks with context (TriageRequest.State.context) and writes true. A row from an older
@@ -27,6 +28,15 @@ public struct TriageProposal: Codable, Equatable {
     var context: Bool?
 
     enum Outcome: String, Codable { case sent, failed }
+
+    enum SendTrigger: String, Codable {
+        case timer, manual, unknown
+
+        init(from decoder: Decoder) {
+            // Why: dropping an executing row for an unreadable trigger could revive a pending send.
+            self = (try? String(from: decoder)).flatMap(Self.init(rawValue:)) ?? .unknown
+        }
+    }
 
     func routeExceptions(in history: some Sequence<Self>, warmUp: Bool = true) -> [String] {
         guard let routeID else { return [] }
