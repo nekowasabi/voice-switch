@@ -169,7 +169,7 @@ func runCases() {
     // 2. Restore: a row left pending with its grace over sends on start, unless its stored answers miss a gate.
     func pendingRow(_ name: String, strip: Bool, unmark: Bool = false, answers said: [String: Double] = nine,
                     kind: String = "computer_change", routes: String? = nil, switchTo: Int? = nil,
-                    oldRival: Double? = nil) -> (home: URL, id: UUID)? {
+                    oldRival: Double? = nil, savedGates: [String: Double] = [:]) -> (home: URL, id: UUID)? {
         guard let first = run(name, grace: 3600, kind: kind, routes: routes) else { return nil }
         serve(body(said))
         let id = first.say()
@@ -186,7 +186,7 @@ func runCases() {
         if strip { answers["needs_local"] = nil }  // what the #109 build stored for a gate it read as missing
         if let oldRival { answers["kind_delegate"] = oldRival }
         if unmark { row["context"] = nil }  // what a build before the context marker stored
-        row["answers"] = answers
+        row["answers"] = answers.merging(savedGates) { _, saved in saved }
         row["deadline"] = (Date().timeIntervalSince1970 - 1) * 1000  // the grace ran out while the app was closed
         guard let edited = try? JSONSerialization.data(withJSONObject: row),
               (try? (edited + Data("\n".utf8)).write(to: file)) != nil else {
@@ -316,6 +316,38 @@ func runCases() {
         if r.reasons(id)?.contains("送り先の設定が変わりました") != true {
             fail("a restored pending row whose route changed: reasons \(r.reasons(id) ?? []), want 送り先の設定が変わりました shown")
         }
+        if let original = run("restore-original", home: home) {
+            original.settle(id)
+            expect("return to original route still waits", original, id, stage: .review, sends: 0)
+            original.service.send(id.uuidString.lowercased())
+            original.settle(id)
+            expect("confirm restored route", original, id, stage: .done, sends: 1)
+        }
+    }
+    if let (home, id) = pendingRow("restore-reselect", strip: false),
+       let changed = run("restore-reselect", home: home, command: "/usr/bin/env true") {
+        changed.settle(id)
+        expect("changed route awaits explicit selection", changed, id, stage: .review, sends: 0)
+        changed.service.send(id.uuidString.lowercased(), as: .computerChange, routeIndex: 0)
+        changed.settle(id)
+        if changed.sends.commands != ["/usr/bin/env true"] { fail("explicitly chosen replacement did not run once") }
+    }
+    for (gate, value) in [("needs_local", -0.01), ("keep_note", 1.01)] {
+        let bad = [gate: value]
+        if let r = run("reply-\(gate)") {
+            serve(body(nine.merging(bad) { _, n in n }))
+            let id = r.say()
+            r.settle(id)
+            expect("invalid reply \(gate)", r, id, stage: .review, sends: 0, reasons: failed)
+        }
+        if let (home, id) = pendingRow("restore-\(gate)", strip: false, savedGates: bad),
+           let r = run("restore-\(gate)", home: home) {
+            r.settle(id)
+            expect("invalid stored \(gate)", r, id, stage: .review, sends: 0, reasons: failed)
+            r.service.send(id.uuidString.lowercased())
+            r.settle(id)
+            expect("explicit send after invalid \(gate)", r, id, stage: .done, sends: 1)
+        }
     }
 
     // 3. The cache: a cached row is reused only with both gates and asked with context, as the app asks; any other
@@ -351,6 +383,14 @@ func runCases() {
         r.settle(r.say(id))
         expect("a cached row with both gates", r, id, stage: .done, sends: 1)
         if hits != 0 { fail("a cached row with both gates: asked Jev \(hits) times, want 0") }
+    }
+    for (gate, value) in [("needs_local", -0.01), ("keep_note", 1.01)] {
+        let invalid = nine.merging([gate: value]) { _, n in n }
+        guard let (r, id) = cachedRun("cache-\(gate)", answers: invalid) else { continue }
+        serve(body(nine.merging(["needs_local": 1]) { _, n in n }))
+        r.settle(r.say(id))
+        expect("invalid cached \(gate) must be re-asked", r, id, stage: .listed, sends: 0)
+        if hits != 1 { fail("invalid cached \(gate): expected one fresh classification, got \(hits)") }
     }
     if let (r, id) = cachedRun("cache-gateless", answers: table) {
         serve(body(nine, extra: ["needs_local": ["type": "choice", "choice": "yes", "confidence": 0.9]]))

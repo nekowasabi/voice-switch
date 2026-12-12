@@ -38,3 +38,5 @@ Sources/voice-switch/main.swift
 scripts/wake_latency_eval.py
 scripts/triage_gate_eval.py
 scripts/journal_triage.py outcome
+scripts/journal_triage.py triage_answers
+Sources/voice-switch/TriageFiles.swift cached
