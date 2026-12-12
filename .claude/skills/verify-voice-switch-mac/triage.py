@@ -2,7 +2,7 @@
 """Drive the 依頼 send path (docs/journal-triage-execution.md, plan A) in the built binary and check its side effects.
 
 Usage: VS_BIN=<voice-switch binary> python3 triage.py [scenario ...]
-       scenarios: unsure heavy sure restart failed destinations disabled (default: all)
+       scenarios: unsure heavy sure restart failed destinations call-names disabled (default: all)
 
 Each run is `voice-switch --simulate - --triage-fixture <fixture.json>` with an isolated HOME and VOICE_SWITCH_CONFIG in
 the evidence folder, TYPESAFE_API_KEY and JEV_API_KEY removed, and Jev replaced by the fixture's answers. Dictations go
@@ -12,6 +12,7 @@ evidence folder is written; the script compares the user's real files before and
 """
 import json, os, re, signal, subprocess, sys, time
 from pathlib import Path
+from shlex import quote
 
 ROOT = Path(os.environ.get("VS_VERIFY_ROOT", Path.home() / "Library/Caches/voice-switch-verify"))
 BIN = os.environ.get("VS_BIN", str(ROOT / "build/release/voice-switch"))
@@ -246,6 +247,25 @@ def failed():
              f"last stage: {row[0]['stage'] if row else None}, failureReason: {row[0].get('failureReason') if row else None}"])
 
 
+def call_names():
+    for kind, said, want in [("look_up", "ミューズ、来週の天気を調べて", "Muse"),
+                             ("delegate", "Grok Bot、予定に追加して", "Grok Bot")]:
+        h = Home("call-" + kind)
+        names = {"Muse": ["Muse", "ミューズ"], "Grok Bot": ["Grok Bot", "グロック"]}
+        order = ["Grok Bot", "Muse"] if kind == "look_up" else ["Muse", "Grok Bot"]
+        h.config["dictation"]["triage"]["routes"] = {kind: [
+            {"name": name, "callNames": names[name], "heavy": False, "graceSeconds": 0,
+             "command": f"cat >> {quote(str(h.dir / (name + '.txt')))}"} for name in order]}
+        (h.dir / "config.json").write_text(json.dumps(h.config, ensure_ascii=False))
+        run = h.run({"answers": sure(kind), "verification": 0.95, "dictations": [said], "seconds": 2})
+        rows = list(h.proposals().values())
+        check(f"{kind} sends the original text once to {want} only",
+              run["exit"] == 0 and len(rows) == 1 and rows[0].get("stage") == "done"
+              and rows[0].get("routeIndex") == 1 and rows[0].get("routeName") == want
+              and h.lines(want + ".txt") == [said] and not h.lines(order[0] + ".txt"),
+              run["triage"] + [f"saved: {[row.get('routeName') for row in rows]}"])
+
+
 def destinations():
     """delegate has two candidates, A (the default, graceSeconds 2) and B (graceSeconds 5), each a command that appends
     to its own file, and C (graceSeconds 2), which is never sent to. (g) The user presses [B に送る] on 確認が要るもの.
@@ -381,7 +401,7 @@ def gates():
 
 
 SCENARIOS = {"unsure": unsure, "heavy": heavy, "sure": sure_and_cancel, "restart": restart, "failed": failed,
-             "destinations": destinations, "disabled": disabled, "gates": gates}
+             "destinations": destinations, "call-names": call_names, "disabled": disabled, "gates": gates}
 
 if __name__ == "__main__":
     if not os.access(BIN, os.X_OK):
