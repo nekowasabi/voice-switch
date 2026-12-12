@@ -619,7 +619,7 @@ func checkCallNames() throws {
     try check(request, using: legacy, index: 0)
     try check("ミューズに来週の天気を調べさせて", using: legacy, index: 0)
     for text in ["ミューズに来週の天気を調べさせて", "Muse にこのURLを要約してもらって", "ミューズに今日の運勢を聞いて",
-                 "Museに調べてもらえますか", "ミューズに来週の天気を調べさせてください。"] {
+                 "Museに調べてもらえますか", "ミューズに来週の天気を調べさせてください。", "ミューズに今日の運勢を聞いてほしい"] {
         try check(text, index: 1)
     }
     for text in ["Grok Botにホテルの予約をお願いして", "グロックボットに予定の追加を頼んで", "Grokbotへリマインダー登録を依頼して"] {
@@ -631,7 +631,7 @@ func checkCallNames() throws {
         try check(text, index: 0)
     }
     for text in ["ミューズには聞かないで", "Museに調べさせないで", "ミューズに頼むのはやめて", "Grok BotとMuseに両方調べさせて",
-                 "ミューズにグロックにも聞いて"] {
+                 "ミューズにグロックにも聞いて", "Museに天気を聞くのはやめて", "ミューズに予定の追加を依頼しない"] {
         try check(text, stage: .review, index: nil, reason: "送り先の確認が必要")
     }
     for text in ["ミューズ、グロック、天気を調べて", "MuseとGrok Bot、天気は？", "ミューズ、いや、Grok Botに頼んで",
