@@ -1814,6 +1814,7 @@ final class Listener {
 
     /// Called on the main thread while superwhisper processes a handed-off recording; nil when it is done.
     var onDelivery: ((DeliveryState?) -> Void)?
+    var onHandoffBusy: (@MainActor @Sendable () -> Void)?
 
     private func reportDelivery(_ state: DeliveryState?) {
         log("delivery: \(state.map { "\($0)" } ?? "done")")
@@ -2434,7 +2435,11 @@ final class Listener {
             defer { busy = true }
             return !busy
         }
-        guard claimed else { log("dictation dropped: previous one still in flight \(sidField(d.sessionID))"); return }
+        guard claimed else {
+            log("dictation dropped: previous one still in flight \(sidField(d.sessionID))")
+            if d.action == nil, d.sticky == nil, let onHandoffBusy { DispatchQueue.main.async(execute: onHandoffBusy) }
+            return
+        }
         Task {
             defer { handoffBusy.withLock { $0 = false } }
             var d = d
@@ -2865,6 +2870,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pauseMicrophoneName: String?
     private var triageReviewCount = 0
     private var triagePanel: TriagePanel?
+    private var retryExpiry: DispatchWorkItem?
 
     init(configPath: String) { self.configPath = configPath }
 
@@ -2913,6 +2919,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         listener = Listener(config: config)
         listener.onPhase = { [hud] in hud.show($0, icon: $1) }
         listener.onDelivery = { [hud] in hud.deliver($0) }
+        listener.onHandoffBusy = { [weak self] in self?.showRetryNotice() }
         DictationHistory.shared.onChange = { [hud] in DispatchQueue.main.async { hud.historyAvailable() } }
         listener.onRestart = { [weak self] in self?.refresh() }
         listener.onInputDevicesChanged = { [weak self] in self?.followPauseMicrophone() }
@@ -2989,13 +2996,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @MainActor private func showRetryNotice() {
+        retryExpiry?.cancel()
+        let expiry = DispatchWorkItem { [weak self] in
+            self?.retryExpiry = nil
+            self?.refresh()
+        }
+        retryExpiry = expiry
+        refresh()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: expiry)
+    }
+
     func refresh() {
-        let on = listener?.running ?? false
-        let count = triageReviewCount
-        item.length = count == 0 ? NSStatusItem.squareLength : NSStatusItem.variableLength
-        item.button?.title = (on ? "🔔" : "🔕") + (count == 0 ? "" : " \(count)")
-        let accessibility = on ? "voice-switch: 待ち受け中" : "voice-switch: 停止中"
-        item.button?.setAccessibilityLabel(accessibility + (count == 0 ? "" : "、確認が要る依頼 \(count) 件"))
+        let status = menuBarStatus(listening: listener?.running ?? false, reviewCount: triageReviewCount, retry: retryExpiry != nil)
+        item.length = triageReviewCount == 0 && retryExpiry == nil ? NSStatusItem.squareLength : NSStatusItem.variableLength
+        MainActor.assumeIsolated { [button = item.button] in
+            button?.title = status.title
+            button?.setAccessibilityLabel(status.accessibility)
+        }
         if listeningPolicy.microphoneConnected {
             toggle.title = listeningPolicy.offersPause ? "切断後の自動再開を停止" : "切断後の自動再開を有効にする"
         } else {
