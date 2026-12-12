@@ -101,8 +101,16 @@ Task {
     check(pendingMode && superwhisperModeUsesLLM("plain", activeMode: "edit", modeJsons: modes),
           "neither the requested nor the current mode can cancel the other's wait")
     write("single/100", #"{"modeName":"自動整文","duration":3000,"result":"原文"}"#)
-    check(await awaitResult(in: "\(root)/single", since: 100, preserveTranscriptModeNames: protectedModes) == "原文",
+    check(await awaitResult(in: "\(root)/single", since: 100, preserveTranscriptModeNames: protectedModes,
+                            onRetained: { marked = true }) == "原文" && !marked,
           "the second protected mode can deliver a completed plain transcript")
+    for extra in [#""languageModelProcessingTime":200"#, #""llmResult":"""#, #""llmResult":"","languageModelProcessingTime":0"#,
+                  #""llmResult":"","languageModelProcessingTime":true"#, #""llmResult":"","languageModelProcessingTime":null"#] {
+        write("single/100", #"{"modeName":"整文","duration":3000,"result":"原文",\#(extra)}"#)
+        _ = await awaitResult(in: "\(root)/single", since: 100, preserveTranscriptModeNames: protectedModes,
+                              onRetained: { marked = true })
+        check(!marked, "no recovery prompt without an explicit empty rewrite and a finished model")
+    }
     for names in [[], ["", " "]] {
         check(await awaitResult(in: protected, since: 100, preserveTranscriptModeNames: names) == "なるほど。",
               "empty settings leave the newest completed recording available")

@@ -45,6 +45,8 @@ public interface IDictationRuntimeObserver
 
     // Mac HUD DeliveryState: Processing when a handoff begins, then exactly one of the others when it ends.
     void DeliveryChanged(DeliveryState state) { }
+    // Separate from the earlier handoff's delivery so its completion cannot clear the warning.
+    void HandoffBusy() { }
 }
 
 public enum DeliveryState
@@ -1223,6 +1225,7 @@ public sealed class WindowsDictationRuntime
         if (inflight is { IsCompleted: false })
         {
             Log.Info($"dictation dropped: previous one still in flight reason={audio.Reason} range={audio.Range.Start}..{audio.Range.End} sid={audio.SessionId}");
+            if (!dryRun && audio.Action is null) observer?.HandoffBusy();
             return;
         }
 
