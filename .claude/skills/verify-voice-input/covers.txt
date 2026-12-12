@@ -1,5 +1,12 @@
 Sources/voice-switch/MacApp.swift check
 Sources/voice-switch/MacApp.swift handoff
+Sources/voice-switch/MacApp.swift Listener.submit
+Sources/voice-switch/MacApp.swift AppDelegate
+Sources/voice-switch/HudView.swift menuBarStatus
+dotnet/VoiceSwitch.Windows/DictationRuntime.cs WindowsDictationRuntime.Submit
+dotnet/VoiceSwitch.Windows/Tray/TrayHost.cs TrayHost
+dotnet/VoiceSwitch.Windows/Tray/VoiceSwitchTrayContext.cs VoiceSwitchTrayContext
+dotnet/VoiceSwitch.Windows/Tray/ProductionRuntimeFactory.cs TrayRuntimeHooks
 Sources/voice-switch/Config.swift DictationConfig
 Sources/voice-switch/SuperwhisperModes.swift changedTranscript
 dotnet/VoiceSwitch.Windows.Core/SuperwhisperModes.cs SuperwhisperRuns

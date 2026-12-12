@@ -11,6 +11,15 @@ func shown(_ view: (label: HUDLabel, expiry: Double?)?) -> String {
     view.map { "\($0.label) \($0.expiry.map { "\($0)s" } ?? "held")" } ?? "hidden"
 }
 
+// The menubar warning stays independent of the earlier recording's completion glyph.
+let regular = menuBarStatus(listening: true, reviewCount: 2, retry: false)
+let busy = menuBarStatus(listening: true, reviewCount: 2, retry: true)
+check(regular.title == "🔔 2" && !regular.accessibility.contains("未送信"), "no retry notice on normal input")
+check(busy.title.hasPrefix(regular.title) && busy.title.contains("未送信") && busy.title.contains("もう一度")
+      && busy.accessibility.contains("未送信"), "busy input asks for a retry without dropping the count")
+let paused = menuBarStatus(listening: false, reviewCount: 0, retry: true)
+check(paused.title.hasPrefix("🔕") && paused.accessibility.contains("停止中"), "a retry notice must not show an active mic")
+
 // The HUD table, one row per (phase, delivery) with no notice. "held" stays until the next state.
 let table: [String: String] = [
     "idle -": "hidden",

@@ -32,6 +32,14 @@
 
 `Offer` は `awaitResult` と `FindResult` が原文の保持を通知する条件。対象モードで整文が変わった場合と空で確定した場合を扱う。受け渡し前の録音判定は `Recording.tla` の範囲。一時コピーで `Offer` の `"empty-final"` を外すと、空の整文が確定しても回収の案内が出ない反例になる。
 
+## 前の処理中に次の発話を終えた場合
+
+通常のウェイク入力を二回続け、先の処理が続いているうちに次の発話を終える。次の録音は保存も再送もせず、Mac のメニューバー、Windows のトレイ通知で再発話を案内する。前の録音の完了表示とは分ける。
+
+`sh tests/macos/HudView/run.sh` はメニューバーの表示と読み上げ用の文を確認する。`dotnet run --project dotnet/VoiceSwitch.Windows.Tests -c Release -- --only "runtime reports a dropped dictation"` は合成した二つの録音で案内が一度届き、先の録音だけが成功することを確認する。
+
+`preserve.sh` で [Busy.tla](../Busy.tla) を検査し、/statechart と [busy-view.mjs](../busy-view.mjs) で読む。`OnlyDroppedInput` は、通常の明示入力を送れなかった案内を前の入力の完了時に消さないという規則。`Reject` は Mac の `Listener.submit` と Windows の `WindowsDictationRuntime.Submit` の処理中の分岐。`Show` はメニューバーとトレイへの通知、`Complete` は先行する入力の完了、`Expire` は案内の終了。入力二つを対象に、表示前後の完了順を調べる。OS が表示を抑える場合と表示時間は対象外。`Complete` で `shown` を偽にすると、先の入力が成功した瞬間に案内が消える反例が出る。
+
 ## 辞書置換で文の一部を落とさない
 
 `dictation.transcriptReplacements` に登録した語は、指定モードの原文から整文への一方向だけに使う。共通例では複数の置換とその前後を確かめる。辞書にない部分が欠けたり、指示や記号が加わったりすれば原文を使う。

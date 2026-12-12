@@ -259,6 +259,8 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("the start sweep skips a shared root behind a linked ancestor and logs one line", StartSweepSkipsSharedRootBehindLinkedAncestor),
     ("runtime keeps listening after every handoff status", () => Check(RuntimeKeepsListeningAfterEveryHandoffStatus())),
     ("runtime drops dictation while handoff in flight and awaits it at EOF", () => Check(RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof())),
+    ("runtime reports a dropped dictation separately from an earlier success", () => Check(
+        RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof(HandoffStatus.Transcribed))),
     ("dictation dry-run keeps audio in memory", () => Check(DictationDryRunKeepsAudioInMemory())),
     ("production script parses configured words distinctly on Windows PowerShell", ProductionScriptParsesWordsOnWindowsPowerShell),
     ("resident fails on clean child exit before ready", () => Check(ResidentFailsOnCleanEarlyExit())),
@@ -3352,7 +3354,8 @@ static bool DictationPhasesAndTargetAcrossTwoDictations()
         && handoff.Submissions.All(audio => audio.Reason == FinishReason.StandaloneStop)
         && observer.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Ended, DictationPhase.Recording, DictationPhase.Ended])
         // A dry-run handoff is not a Superwhisper result, so the HUD's Processing arc is dropped rather than turned into Done.
-        && observer.Deliveries.SequenceEqual([DeliveryState.Processing, DeliveryState.Dropped, DeliveryState.Processing, DeliveryState.Dropped]);
+        && observer.Deliveries.SequenceEqual([DeliveryState.Processing, DeliveryState.Dropped, DeliveryState.Processing, DeliveryState.Dropped])
+        && observer.BusyNotices == 0;
 }
 
 static bool DictationHotkeysParseShortcutNames() =>
@@ -6096,11 +6099,12 @@ static bool RuntimeKeepsListeningAfterEveryHandoffStatus()
     return true;
 }
 
-static bool RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof()
+static bool RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof(HandoffStatus status = HandoffStatus.DryRunSuppressed)
 {
     using var temp = RuntimeTemp();
-    var handoff = new GatedHandoff();
-    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(endSilenceMs: 5000), new WavPcmCapture(TwoDictationWav(temp.Dir), paced: false), TwoDictationRecognizer(), handoff, dryRun: false);
+    var observer = new PhaseRecorder();
+    var handoff = new GatedHandoff(status);
+    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(endSilenceMs: 5000), new WavPcmCapture(TwoDictationWav(temp.Dir), paced: false), TwoDictationRecognizer(), handoff, dryRun: false, observer);
     var code = RunWithCapturedConsole(runtime, TimeSpan.FromSeconds(10), out var output, line =>
     {
         if (line.Contains("dictation dropped: previous one still in flight")) _ = handoff.ReleaseAfterAsync(TimeSpan.FromMilliseconds(300));
@@ -6108,8 +6112,10 @@ static bool RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof()
     return code == 0
         && handoff.Count == 1
         && handoff.Released
+        && observer.BusyNotices == 1
+        && observer.Deliveries.SequenceEqual([DeliveryState.Processing, status == HandoffStatus.Transcribed ? DeliveryState.Done : DeliveryState.Dropped])
         && output.Split('\n').Count(line => line.Contains("dictation dropped: previous one still in flight")) == 1
-        && output.Split('\n').Count(line => line.Contains("dictation handoff: DryRunSuppressed")) == 1;
+        && output.Split('\n').Count(line => line.Contains($"dictation handoff: {status}")) == 1;
 }
 
 static string TwoDictationWav(string dir)

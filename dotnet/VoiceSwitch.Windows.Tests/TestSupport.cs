@@ -373,6 +373,8 @@ sealed class PhaseRecorder : IDictationRuntimeObserver
 
     public List<DictationPhase> Phases { get; } = new();
     public List<DeliveryState> Deliveries { get; } = new();
+    public int BusyNotices { get; private set; }
+    public void HandoffBusy() => BusyNotices++;
     public bool StopSound { get; init; }
 
     public void DeliveryChanged(DeliveryState state) => Deliveries.Add(state);
@@ -514,7 +516,7 @@ sealed class FixedResultHandoff(HandoffStatus status) : IDictationHandoff
     }
 }
 
-sealed class GatedHandoff : IDictationHandoff
+sealed class GatedHandoff(HandoffStatus status = HandoffStatus.DryRunSuppressed) : IDictationHandoff
 {
     private readonly TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int count;
@@ -525,7 +527,7 @@ sealed class GatedHandoff : IDictationHandoff
     {
         Interlocked.Increment(ref count);
         await gate.Task;
-        return new HandoffResult(HandoffStatus.DryRunSuppressed, audio.SessionId, null, "gated fixture");
+        return new HandoffResult(status, audio.SessionId, null, "gated fixture");
     }
 
     public async Task ReleaseAfterAsync(TimeSpan delay)
