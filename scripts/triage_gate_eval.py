@@ -249,13 +249,16 @@ def _scores(args: argparse.Namespace) -> jt.JsonObject:
 
 def main() -> None:
     """Score labels or summarize only the supplied history without identifiers."""
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, exit_on_error=False)
     parser.add_argument("labels", type=Path, nargs="?")
     parser.add_argument("--proposals", type=Path)
     parser.add_argument("--root", type=Path)
     parser.add_argument("--sweep", action="store_true")
     parser.add_argument("--recorded", action="store_true")
-    args, extra = parser.parse_known_args()
+    try:
+        args, extra = parser.parse_known_args()
+    except argparse.ArgumentError:
+        parser.error("invalid arguments")
     if extra:
         parser.error("unexpected arguments")
     if args.proposals is not None:
