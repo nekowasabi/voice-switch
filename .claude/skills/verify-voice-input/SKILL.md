@@ -47,4 +47,4 @@ sh "$v/verify.sh" doctor
 
 ## 同期
 
-同期コミットは `f3a455e4fe47b88d9557f35964b3f404c4bc9d99`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
+同期コミットは `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
