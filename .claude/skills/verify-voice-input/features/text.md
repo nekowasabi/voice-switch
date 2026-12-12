@@ -22,11 +22,15 @@
 
 通常のウェイク入力で整文の変更を検出したら、下線付きチェックを確認する。履歴を開き、原文の行を選ぶ。別の発話が先頭に増えても、選択した行の本文だけをコピーできる。行を消去した後はその本文を取得できない。Superwhisper がすでに貼り付けた可能性があるため、VoiceSwitch は追加で貼り付けない。
 
+共通例の `empty-final` では、整文専用モードで原文があり、`llmResult` が空文字列で `languageModelProcessingTime` が正の数なら、原文を案内する。両 OS の録音試験では、整文しない入力、整文の欄がない入力、処理時間がゼロまたは数値以外の入力にはこの案内が付かないことを確認する。
+
 `quick` と Windows の上記試験で、通常の整文、未設定、翻訳、匿名化のときに保護の印がつかないことを確認する。`sh tests/macos/PaneTriage/run.sh` と Windows の上記試験は、ペインへの送信と履歴の状態を照合する。ペインに送れなかった場合も再送しない。OS の画面、クリップボード、実際の Superwhisper は代替試験の範囲外。
 
 `preserve.sh` は [Recovery.tla](../Recovery.tla) も検査する。/statechart と [recovery-view.mjs](../recovery-view.mjs) で読む。`SelectedOriginal` は、保護した原文を案内し、その行を選択した時点で残っている場合だけその原文を取り出す規則。別の発話の本文を誤ってコピーするのを防ぐ。
 
 `Record` は通常のウェイク入力での `DictationHistory.add` と `Add`、`Clear` は履歴の消去、`Another` は別の発話の追加、`Select` は履歴の行の ID による `select` と `Select`。保護の判定後の一つの発話と後続の一行までを扱う。表示の更新間隔、コピー先への書き込み、外部アプリの動作は含めない。一時コピーで `Select` の `copy'` を `IF newer THEN "other" ELSE IF cleared THEN "none" ELSE "original"` に変えると反例が出る。実装でも行の ID を無視して先頭の行を選ぶ壊し版で確認する。
+
+`Offer` は `awaitResult` と `FindResult` が原文の保持を通知する条件。対象モードで整文が変わった場合と空で確定した場合を扱う。受け渡し前の録音判定は `Recording.tla` の範囲。一時コピーで `Offer` の `"empty-final"` を外すと、空の整文が確定しても回収の案内が出ない反例になる。
 
 ## 辞書置換で文の一部を落とさない
 

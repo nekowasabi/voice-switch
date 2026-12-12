@@ -10,7 +10,7 @@
   {"name": "punctuation", "modeName": "整文", "result": "えーと明日は晴れです", "llm": "明日は晴れです。", "keepOriginal": false},
   {"name": "translation", "modeName": "翻訳", "result": "資料を15部印刷して。", "llm": "Please print fifteen copies.", "keepOriginal": false},
   {"name": "redaction", "modeName": "匿名化", "result": "連絡先はサンプル係の内線1234です。", "llm": "連絡先は［非公開］です。", "keepOriginal": false},
-  {"name": "plain", "modeName": "整文", "result": "原文のみ。", "llm": "", "keepOriginal": true},
+  {"name": "empty-final", "modeName": "整文", "result": "原文のみ。", "llm": "", "keepOriginal": true},
   {"name": "decimal", "modeName": "整文", "result": "1.5時間です。", "llm": "15時間です。", "keepOriginal": true},
   {"name": "only-llm", "modeName": "整文", "result": "", "llm": "整文だけ。", "keepOriginal": false},
   {"name": "no-mode", "modeName": "", "result": "内線1234です。", "llm": "内線は伏せました。", "keepOriginal": false},

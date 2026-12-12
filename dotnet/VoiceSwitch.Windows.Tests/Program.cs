@@ -4749,7 +4749,7 @@ static TestOutcome SuperwhisperResultFixture()
         var actual = RegisteredSuperwhisperHandoff.FindResult(recordings, 100, waitForLlm: true,
             preserveTranscriptModeNames: protectedModes, transcriptReplacements: replacements, onRetained: () => retained = true);
         if (normal != (llmResult.Length == 0 ? result : llmResult)
-            || retained != (item.GetProperty("keepOriginal").GetBoolean() && llmResult.Length > 0)
+            || retained != item.GetProperty("keepOriginal").GetBoolean()
             || actual != (item.GetProperty("keepOriginal").GetBoolean() ? result : llmResult))
             return TestOutcome.Fail(item.GetProperty("name").GetString()!);
     }
@@ -4769,8 +4769,19 @@ static TestOutcome SuperwhisperResultFixture()
     if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) is not null)
         return TestOutcome.Fail("an unknown mode cannot expose the original");
     WriteSuperwhisperMeta(recordings, "101", """{"modeName":"整文","duration":3000,"result":"原文"}""");
-    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) != "原文")
+    var marked = false;
+    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes,
+            onRetained: () => marked = true) != "原文" || marked)
         return TestOutcome.Fail("a single protected plain recording is deliverable");
+    foreach (var extra in new[] { "\"languageModelProcessingTime\":200", "\"llmResult\":\"\"",
+        "\"llmResult\":\"\",\"languageModelProcessingTime\":0", "\"llmResult\":\"\",\"languageModelProcessingTime\":true",
+        "\"llmResult\":\"\",\"languageModelProcessingTime\":null" })
+    {
+        WriteSuperwhisperMeta(recordings, "101", $$"""{"modeName":"整文","duration":3000,"result":"原文",{{extra}}}""");
+        _ = RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes,
+            onRetained: () => marked = true);
+        if (marked) return TestOutcome.Fail("no recovery prompt without an explicit empty rewrite and a finished model");
+    }
     Directory.CreateDirectory(Path.Combine(recordings, "102"));
     if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) is not null)
         return TestOutcome.Fail("an empty recording folder also prevents delivery");
