@@ -161,7 +161,12 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
             case .heardNothing: onRun("result id=\(name) kind=heardNothing"); return ""
             case let .polished(text):
                 if !protected.isEmpty, let original = meta["result"] as? String {
-                    if matches, changedTranscript(original, text, replacements: transcriptReplacements) {
+                    // Why: .polished already substituted the original for an empty rewrite.
+                    let emptyRewrite = meta["llmResult"] as? String == ""
+                        && (meta["languageModelProcessingTime"] as? NSNumber).map {
+                            CFGetTypeID($0) != CFBooleanGetTypeID() && $0.doubleValue.isFinite && $0.doubleValue > 0
+                        } == true
+                    if matches, emptyRewrite || changedTranscript(original, text, replacements: transcriptReplacements) {
                         onRetained()
                         onRun("result id=\(name) kind=retained")
                         return original
