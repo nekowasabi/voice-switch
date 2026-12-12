@@ -121,16 +121,27 @@ enum TriageClassifier {
         valid(answers) && questionIDs.contains { bucket($0, answers, thresholds) == .unsure }
     }
 
+    private static func lead(_ score: Double, over rival: Double) -> Double {
+        // Why: decimal ties at a margin (0.58 - 0.28, 0.70 - 0.45) can round below it.
+        score.nextUp - rival
+    }
+
+    private static func dominates(_ score: Double, _ rival: Double) -> Bool {
+        score >= 0.85 && lead(score, over: rival) >= 0.15
+    }
+
     /// True only when another kind genuinely competes with `chosen`, ignoring unrelated questions (like `is_filler`)
     /// or weak scores far below the chosen kind.
-    static func hasCompetingUnsureAnswer(_ answers: [String: Double], chosen: TriageKind, thresholds: [String: Band]) -> Bool {
+    static func hasCompetingUnsureAnswer(_ answers: [String: Double], chosen: TriageKind,
+                                         thresholds: [String: Band], heavy: Bool = true) -> Bool {
         guard valid(answers) else { return true }
         let chosenScore = answers["kind_\(chosen.rawValue)"] ?? 0
         for kind in TriageKind.allCases where kind != chosen {
             let id = "kind_\(kind.rawValue)"
             let band = thresholds[id] ?? .standard
             let score = answers[id] ?? 0
-            if score > band.no && (score >= 0.5 || chosenScore - score < 0.25) {
+            if !heavy && dominates(chosenScore, score) { continue }
+            if score > band.no && (score >= 0.5 || lead(chosenScore, over: score) < 0.25) {
                 return true
             }
         }
@@ -144,12 +155,10 @@ enum TriageClassifier {
         let ranked = kinds.map { ($0, answers["kind_\($0.rawValue)"] ?? 0) }.sorted { $0.1 > $1.1 }
         let top = ranked[0]
         let second = ranked[1]
-        if top.1 >= 0.85 && (top.1 - second.1) >= 0.15 {
-            return top.0
-        }
+        if dominates(top.1, second.1) { return top.0 }
         let routed = kinds.filter { configuredRoutes.contains($0) }
-        if routed.count == 1, (answers["kind_\(routed[0].rawValue)"] ?? 0) >= 0.80 {
-            return routed[0]
+        if routed == [top.0], top.1 >= 0.80, top.1 > second.1 {
+            return top.0
         }
         return nil
     }
@@ -161,7 +170,7 @@ enum TriageClassifier {
         guard ranked.count >= 2 else { return nil }
         let top = ranked[0]
         let second = ranked[1]
-        guard configuredRoutes.contains(top.0), top.1 >= 0.55, (top.1 - second.1) >= 0.30 else { return nil }
+        guard configuredRoutes.contains(top.0), top.1 >= 0.55, lead(top.1, over: second.1) >= 0.30 else { return nil }
         let othersQuiet = TriageKind.allCases.filter { $0 != top.0 }.allSatisfy { kind in
             let id = "kind_\(kind.rawValue)"
             let band = thresholds[id] ?? .standard

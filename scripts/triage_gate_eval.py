@@ -1,86 +1,196 @@
 #!/usr/bin/env python3
-"""Score where the app would send labeled utterances, with the current questions (Jev answers come from the cache).
+"""Score the classification gates with current questions and labeled utterances.
 
-Labels (JSONL): {"id", "expect": "drop" | "memo" | "route:<kind>", and either "device" + "day" (a journal row) or "text"}.
-The app's own labels (.triage/labels/<device>-app.jsonl, written when the user presses 送る, 送らない or picks a kind)
-work too: their "outcome" is the expected place, and the latest row per id wins.
-Rows with "text" only (for example superwhisper recordings) are put in a scratch journal and asked like a journal row.
-Prints one JSON object: counts of right and wrong outcomes, and the wrong rows' ids.
---sweep also scores other lines for the two gate questions (needs_local, keep_note) and prints the best few, so a
-change to TriageClassifier's lines can be checked on the same labels first.
-Usage: triage_gate_eval.py LABELS [--root JOURNAL_ROOT] [--sweep]
+Each JSONL row needs "id", an "expect" or app "outcome" (drop, memo, route:<kind>),
+and a journal "device" and "day" or an explicit "text". The latest label wins.
+Use only cached answers with context. --recorded separately scores the answers
+saved with each label, grouped by question hash. Never ask Jev or write a cache.
+Assumes light routes for every kind, before extra verification or route limits.
 """
+from __future__ import annotations
+
 import argparse
 import json
-import subprocess
 import sys
-import tempfile
 from collections import Counter
+from dataclasses import dataclass
+from datetime import date, datetime
+from itertools import product
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import journal_triage as jt  # noqa: E402
-
-
-def listed(root, day, journal_dir):
-    out = subprocess.run([sys.executable, str(HERE / "journal_triage.py"), "--format", "json", "--root", str(root),
-                          "list", day, str(journal_dir)], capture_output=True, text=True, check=True).stdout
-    data = json.loads(out)
-    return {row["id"]: row for key in ("actions", "thoughts", "unjudged") for row in data[key]}
+if TYPE_CHECKING or __package__:
+    from . import journal_triage as jt
+else:
+    import journal_triage as jt
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("labels")
-    parser.add_argument("--root", default=str(jt.configured_root()))
+@dataclass(frozen=True)
+class _Label:
+    expect: str
+    target: str
+    device: str
+    day: str
+    text: str | None
+    digest: str | None
+    saved: jt.Answers | None
+
+
+def _labels(path: Path, *, recorded: bool) -> dict[str, _Label]:
+    latest: dict[str, _Label] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        record = jt.json_object(json.loads(line)) if line.strip() else None
+        row = {k: v for k, v in (record or {}).items() if isinstance(v, str)}
+        expected = row.get("expect") or row.get("outcome")
+        if not record or not expected:
+            continue
+        target = record.get("target")
+        exact = expected
+        if (jt.valid_destinations(target) and len(target) == 1
+                and target[0].startswith("action:")):
+            exact = target[0].replace("action:", "route:")
+        latest[row["id"]] = _Label(
+            expected, exact, row.get("device", ""), row.get("day", ""), row.get("text"),
+            row.get("question_hash"),
+            jt.triage_answers(record.get("answers")) if recorded else None,
+        )
+    return latest
+
+
+def _journal_rows(
+    root: Path, labels: dict[str, _Label], bands: jt.Thresholds,
+) -> dict[str, jt.Classified]:
+    if not root.exists():
+        return {}
+    sources = jt.sources_by_device(root, jt.configured_device())
+    digest = jt.question_hash(jt.load_questions())
+    rows: dict[str, jt.Classified] = {}
+    days = {(r.device, r.day) for r in labels.values() if r.device and r.day}
+    for device, stamp in sorted(days):
+        if device not in sources:
+            continue
+        day = date.fromisoformat(stamp)
+        cached = jt.cache_lines(
+            jt.cache_path(device, day), digest, include_context=True,
+        )
+        for source in sources[device]:
+            for entry in jt.journal_rows(source, day):
+                if not entry or not entry.id:
+                    continue
+                label = labels.get(entry.id)
+                if not label or label.device != device or label.day != stamp:
+                    continue
+                answers = jt.reused(cached.get(entry.id), digest, include_context=True)
+                rows[entry.id] = (entry, device, jt.decide(answers, bands), answers)
+    return rows
+
+
+def _text_rows(
+    labels: dict[str, _Label], bands: jt.Thresholds,
+) -> dict[str, jt.Classified]:
+    # Why: use the original scratch journal's cache without sending text on a miss.
+    start = datetime.fromisoformat("2026-01-01T10:00:00+09:00")
+    digest = jt.question_hash(jt.load_questions())
+    cached = jt.cache_lines(jt.cache_path("eval", start.date()), digest,
+                            include_context=True)
+    rows: dict[str, jt.Classified] = {}
+    for key, label in labels.items():
+        if label.text:
+            entry = jt.Utterance(start, label.text, "ウェイク", None, None, key)
+            answers = jt.reused(cached.get(key), digest, include_context=True)
+            rows[key] = (entry, "eval", jt.decide(answers, bands), answers)
+    return rows
+
+
+def _routing(labels: dict[str, _Label], predicted: dict[str, str]) -> jt.JsonObject:
+    correct = {key for key, got in predicted.items() if labels[key].target == got}
+    sends = {key for key, got in predicted.items() if got.startswith("route:")}
+    unknown = sum(labels[key].target == "memo"
+                  and jt.label_outcome(predicted[key]) == "memo" for key in sends)
+    known = len(sends) - unknown
+    right = len(sends & correct)
+    counts = Counter(predicted.values())
+    available = len(predicted) - counts["missing"]
+    return {
+        "labels": len(predicted), "missing": counts["missing"], "right": len(correct),
+        "review": counts["review"],
+        "review_rate": counts["review"] / available if available else None,
+        "automatic": len(sends), "automatic_right": right, "automatic_unknown": unknown,
+        "automatic_precision": right / known if known else None,
+    }
+
+
+def _recorded(
+    labels: dict[str, _Label], rows: dict[str, jt.Classified], bands: jt.Thresholds,
+) -> dict[str, jt.JsonObject]:
+    by_hash: dict[str, dict[str, str]] = {}
+    for key, label in labels.items():
+        if not label.digest:
+            continue
+        got = "missing"
+        if key in rows and label.saved:
+            entry, device, _, _ = rows[key]
+            row = (entry, device, jt.decide(label.saved, bands), label.saved)
+            got = jt.outcome(row, thresholds=bands, exact_kind=True)
+        by_hash.setdefault(label.digest, {})[key] = got
+    return {digest: _routing(labels, values) for digest, values in by_hash.items()}
+
+
+def main() -> None:
+    """Count unavailable answers and reviews in the denominator of every score."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("labels", type=Path)
+    parser.add_argument("--root", type=Path, default=jt.configured_root())
     parser.add_argument("--sweep", action="store_true")
+    parser.add_argument("--recorded", action="store_true")
     args = parser.parse_args()
-    latest = {}
-    for line in Path(args.labels).read_text(encoding="utf-8").splitlines():
-        row = json.loads(line) if line.strip() else {}
-        row.setdefault("expect", row.get("outcome"))
-        if row.get("expect") and ("text" in row or ("device" in row and "day" in row)):
-            latest[row["id"]] = row
-    labels = list(latest.values())
-    rows = {}
-    for device, day in sorted({(l["device"], l["day"]) for l in labels if "day" in l}):
-        rows.update(listed(args.root, day, Path(args.root) / device))
-    loose = [l for l in labels if "day" not in l]
+    labels = _labels(args.labels, recorded=args.recorded)
+    bands = jt.read_thresholds(jt.triage_directory(args.root) / "thresholds.json")
+    rows = _journal_rows(args.root, labels, bands)
+    loose = {k: r for k, r in labels.items() if r.text and not r.day and not r.device}
     if loose:
-        with tempfile.TemporaryDirectory() as tmp:
-            journal = Path(tmp) / "eval"
-            journal.mkdir()
-            lines = [json.dumps({"id": l["id"], "timestamp": f"2026-01-01T10:{i // 60:02d}:{i % 60:02d}.000+09:00",
-                                 "text": l["text"], "origin": "ウェイク", "endReason": "stop", "recordingSeconds": 5,
-                                 "schemaVersion": 1}, ensure_ascii=False) for i, l in enumerate(loose)]
-            (journal / "2026-01-01.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
-            rows.update(listed(tmp, "2026-01-01", journal))
-    counts, wrong = Counter(), []
-    for label in labels:
-        row = rows.get(label["id"])
-        got = jt.outcome(row["text"], row["destinations"], row["answers"], row.get("origin")) if row else "drop"  # filler rows are not listed
-        key = "right" if got == label["expect"] else f'{label["expect"]} -> {got}'
-        counts[key] += 1
-        if got != label["expect"]:
-            wrong.append(label["id"])
-    result = {"labels": len(labels), "right": counts["right"], "wrong": {k: v for k, v in counts.items() if k != "right"},
-              "wrong_ids": wrong}
+        rows.update(_text_rows(loose, bands))
+
+    def predict(key: str, lines: dict[str, float]) -> str:
+        row = rows.get(key)
+        if not row:
+            return "missing"
+        return jt.outcome(row, lines, thresholds=bands, exact_kind=True)
+
+    exact = {key: predict(key, jt.GATE_LINES) for key in labels}
+    predictions = {key: jt.label_outcome(value) for key, value in exact.items()}
+    wrong = {key: f"{labels[key].expect} -> {got}"
+             for key, got in predictions.items() if labels[key].expect != got}
+    result: jt.JsonObject = {
+        "labels": len(labels), "right": len(labels) - len(wrong),
+        "missing": sum(got == "missing" for got in predictions.values()),
+        "wrong": Counter(wrong.values()), "wrong_ids": list(wrong),
+        "routing": _routing(labels, exact),
+    }
+    if args.recorded:
+        result["recorded"] = _recorded(labels, rows, bands)
     if args.sweep:
-        tried = []
-        grid = [0.5, 0.6, 0.7, 0.8, 0.9]
-        for session in grid:
-            for keep in grid:
-                for keep_automatic in grid:
-                    if keep_automatic < keep:
-                        continue
-                    lines = {**jt.GATE_LINES, "session": session, "keep": keep, "keep_automatic": keep_automatic}
-                    right = sum(1 for label in labels if (row := rows.get(label["id"])) and label["expect"] == jt.outcome(
-                        row["text"], row["destinations"], row["answers"], row.get("origin"), lines))
-                    tried.append((right, -sum(abs(lines[k] - jt.GATE_LINES[k]) for k in lines), lines))
+        tried: list[tuple[int, float, dict[str, float]]] = []
+        for session, keep, automatic in product([0.5, 0.6, 0.7, 0.8, 0.9], repeat=3):
+            if automatic < keep:
+                continue
+            lines = {**jt.GATE_LINES, "session": session,
+                     "keep": keep, "keep_automatic": automatic}
+            right = sum(label.expect == jt.label_outcome(predict(key, lines))
+                        for key, label in labels.items())
+            distance = sum(abs(lines[k] - jt.GATE_LINES[k]) for k in lines)
+            tried.append((right, -distance, lines))
         tried.sort(key=lambda t: (t[0], t[1]), reverse=True)
-        result["sweep"] = {"current": jt.GATE_LINES, "best": [{"right": r, **l} for r, _, l in tried[:5]]}
-    print(json.dumps(result, ensure_ascii=False))
+        result["sweep"] = {
+            "current": jt.GATE_LINES,
+            "best": [
+                {"right": n, **lines, "routing": _routing(
+                    labels, {key: predict(key, lines) for key in labels},
+                )}
+                for n, _, lines in tried[:5]
+            ],
+        }
+    sys.stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

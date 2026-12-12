@@ -53,7 +53,8 @@ public final class TriageService {
     public func start() {
         do {
             proposals = try files.loadProposals()
-            proposals = proposals.mapValues { saved in
+            let bands = try? TriageClassifier.readThresholds(files.directory.appendingPathComponent("thresholds.json"))
+            proposals = try proposals.mapValues { saved in
                 var proposal = saved
                 if saved.stage == .pending, !TriageClassifier.complete(saved.answers) {
                     // Left pending without every asked answer (the #109 build read a gate it could not read as missing):
@@ -65,12 +66,32 @@ public final class TriageService {
                     // context: back to review instead of going out without the user.
                     proposal.reasons = ["更新前の判定"]
                     proposal.deadline = nil
+                } else if saved.stage == .pending, bands == nil {
+                    proposal.stage = .review
+                    proposal.reasons = ["しきい値を読めません"]
+                    proposal.deadline = nil
+                } else if saved.stage == .pending, let kind = saved.kind, let route = savedRoute(saved),
+                          let answers = saved.answers, let bands,
+                          TriageClassifier.hasCompetingUnsureAnswer(answers, chosen: kind, thresholds: bands, heavy: route.heavy) {
+                    proposal.stage = .review
+                    proposal.kind = nil
+                    proposal.routeID = nil
+                    proposal.routeIndex = nil
+                    proposal.routeName = nil
+                    proposal.verified = nil
+                    proposal.reasons = ["判定に迷い"]
+                    proposal.deadline = nil
                 }
                 if proposal.routeIndex == nil, let kind = proposal.kind, let destination = savedRoute(proposal) {
                     select(destination, kind: kind, index: 0, for: &proposal)
                 }
                 if proposal.stage == .pending, proposal.reasons.isEmpty, !canAutoSend(proposal) {
                     proposal.reasons = ["送り先の設定が変わりました"]  // its route changed while the app was closed
+                }
+                if saved.stage == .pending, proposal.stage == .review {
+                    // Why: a later restart with different thresholds must not revive an expired deadline.
+                    proposal.updatedAt = Date()
+                    try files.append(proposal)
                 }
                 return proposal
             }
@@ -84,7 +105,7 @@ public final class TriageService {
             }
         } catch {
             storeError = true
-            log("triage: proposals read failed")
+            log("triage: proposals restore failed")
         }
         _ = apply(.restart)
         DictationHistory.shared.onTriageEntry = { [weak self] entry, note, task, history in
@@ -122,11 +143,13 @@ public final class TriageService {
         public let name: String
     }
 
-    /// The send buttons of a row in 確認が要るもの, 下書き first so it keeps key 1. 自分の作業 is left to the classifier,
-    /// except on a row that was going there on its own (still pending on disk, held back on restore): it keeps that
-    /// destination while the config still has it, last so the other keys stay put.
+    /// Put 自分の作業 last when it is a candidate, so 下書き keeps key 1. Pending rows offer only the saved 自分の作業 route.
     public func sendChoices(for proposal: TriageProposal) -> [SendChoice] {
-        let kinds = [TriageKind.writeText] + TriageKind.allCases.filter { $0 != .writeText && $0 != .selfTask }
+        var kinds = [TriageKind.writeText] + TriageKind.allCases.filter { $0 != .writeText && $0 != .selfTask }
+        if proposal.stage == .review,
+           proposal.destinations.contains("action:self_task") || proposal.destinations == ["unjudged:kind"] {
+            kinds.append(.selfTask)
+        }
         var choices = kinds.flatMap { kind in
             routeNames(kind).enumerated().map { SendChoice(kind: kind, route: $0.offset, name: $0.element) }
         }
@@ -277,7 +300,7 @@ public final class TriageService {
                       let best = TriageClassifier.resolveBestKindWhenUnjudged(answers: result.answers, thresholds: bands, configuredRoutes: configuredRoutes) {
                 kinds = [best]
             }
-            let session = !result.off && proposal.destinations != ["filler"]
+            let session = proposal.destinations != ["filler"]
                 && TriageClassifier.sessionTalk(result.answers, text: entry.text)
             // Said to the session on screen but clearly meant as a note too ("…いったん使ってみて、メモ…"): kept at 0.8,
             // still never sent to a bot. On 491 labeled utterances this added 1 right memo and no wrong one.
@@ -297,15 +320,15 @@ public final class TriageService {
                 proposal.reasons = [kinds.isEmpty ? reason(for: proposal.destinations.first) : "種類が複数"]
             } else {
                 let kind = kinds[0]
-                if let route = route(kind, at: 0) {
+                let destination = route(kind, at: 0)
+                if let destination, let answers = result.answers,
+                   TriageClassifier.hasCompetingUnsureAnswer(answers, chosen: kind, thresholds: bands, heavy: destination.heavy) {
+                    verdict = .unjudged
+                    proposal.reasons = ["判定に迷い"]
+                } else if let route = destination {
                     verdict = .kind(kind)
                     proposal.kind = kind
                     if result.off { proposal.reasons.append("Jev のキーなし") }
-                    // A light route (heavy: false) is cheap to take back, so only a genuinely competing kind holds it.
-                    if route.heavy, let answers = result.answers,
-                       TriageClassifier.hasCompetingUnsureAnswer(answers, chosen: kind, thresholds: bands) {
-                        proposal.reasons.append("判定に迷い")
-                    }
                     select(route, kind: kind, index: 0, for: &proposal)
                     let maybeSession = (kind == .lookUp || kind == .delegate) && TriageClassifier.maybeSessionTalk(result.answers)
                     let needsVerify = route.heavy || ((kind == .lookUp || kind == .delegate) && (isAutomatic || maybeSession))
