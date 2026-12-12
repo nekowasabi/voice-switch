@@ -92,6 +92,7 @@ class Coverage(unittest.TestCase):
         self.evaluate("--recorded", success=False)
         self.evaluate("--root", self.home, success=False)
         self.evaluate("private-first", "private-extra", success=False)
+        self.evaluate("--sweep=private-option", success=False)
 
 
 if __name__ == "__main__":
