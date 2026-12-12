@@ -49,6 +49,8 @@ sh "$v/verify.sh" doctor
 
 ## 初回確認率の集計
 
+集計の同期コミットは `7040d96f099a941fb1d5aaaf959c3aa7e36c1465`。
+
 [ProposalCounts.tla](ProposalCounts.tla) の `FirstDecision` は、同じ発話に行が増えても最初の判定を維持し、自動候補から確認待ちに移った発話を一度だけ数える規則。最後の行で上書きすると、送信中や完了になった依頼が分母から消える。
 
 - `Read` は `scripts/triage_gate_eval.py` の `_proposals` に対応する。モデルの範囲は [集計試験](../../../tests/test_triage_coverage.py) の固定した追記順。破損行・ラベルの有無・出力に識別子を含めないことは `python3 tests/test_triage_coverage.py` で確認する。
@@ -63,4 +65,4 @@ sh "$v/verify.sh" doctor
 
 ## 同期
 
-集計の同期コミットは `7040d96f099a941fb1d5aaaf959c3aa7e36c1465`、依頼は `46d5b01754e865a2d1ffb94eae78f3507c0b46da`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
+依頼の同期コミットは `46d5b01754e865a2d1ffb94eae78f3507c0b46da`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
