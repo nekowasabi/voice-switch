@@ -128,6 +128,8 @@ public struct DictationHistoryEntry {
     public let text: String
     public let origin: WakeOrigin
     let createdAt: Date
+    public var originalRetained = false
+    public var showsSavedIndicator: Bool { origin.isAutomatic || originalRetained }
     var delivery: JournalDelivery? = nil
     /// The journal context add recorded, so reopenForTriage writes the same origin label, focus and end reason.
     var note: JournalNote? = nil
@@ -158,7 +160,7 @@ public final class DictationHistory {
     /// attempted: the delivery already ran (deliverThenJournal), so a clear since expectedGeneration keeps the entry out of
     /// the list but still journals it and hands a history row to triage; without it a clear drops the text.
     @discardableResult
-    public func add(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int? = nil, policy: AutomaticTranscriptPolicy = .disabled, endReason: String? = nil, recordingSeconds: Double? = nil, manual: Bool = false, focus: FocusApp? = nil, attempted: Bool = false) -> Bool {
+    public func add(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int? = nil, policy: AutomaticTranscriptPolicy = .disabled, endReason: String? = nil, recordingSeconds: Double? = nil, manual: Bool = false, focus: FocusApp? = nil, attempted: Bool = false, originalRetained: Bool = false) -> Bool {
         guard Self.acceptsText(text, origin: origin, policy: policy) else { return false }
         lock.lock()
         prune()
@@ -170,7 +172,8 @@ public final class DictationHistory {
         var context = noted
         context.manual = manual || noted.manual
         context.focus = focus ?? noted.focus
-        let entry = DictationHistoryEntry(id: id, text: text, origin: origin, createdAt: created, delivery: noted.delivery, note: context)
+        let entry = DictationHistoryEntry(id: id, text: text, origin: origin, createdAt: created, originalRetained: originalRetained,
+                                          delivery: noted.delivery, note: context)
         let triage = entry.eligibleForTriage ? onTriageEntry : nil
         let priorEntries = triage == nil ? [] : entries
         if !cleared {
@@ -408,6 +411,31 @@ public enum NoWakePolicy {
     /// Characters Apple Speech and Whisper share, after filler phrases and pure-filler transcripts are removed.
     public static func agreedWithWhisper(apple: String, whisper: String) -> Int {
         agreedCharacters(agreementText(apple), agreementText(whisper))
+    }
+
+    // Why: Require two 10 ms windows above room noise and ignore each peak so an isolated click cannot extend speech.
+    public static func whisperSamples(_ samples: [Float], rms: Float, padded: Bool = false) -> ArraySlice<Float> {
+        let window = 160 // 16 kHz
+        var first = samples.count, last = 0
+        var previous = false
+        for start in stride(from: 0, to: samples.count, by: window) {
+            let end = min(start + window, samples.count)
+            var energy: Float = 0, peak: Float = 0
+            for sample in samples[start..<end] {
+                let power = sample * sample
+                energy += power
+                peak = max(peak, power)
+            }
+            let above = energy - peak > rms * rms * Float(end - start - 1)
+            if previous && above {
+                first = min(first, start - window)
+                last = end
+            }
+            previous = above
+        }
+        guard first < last else { return samples.prefix(0) }
+        guard padded else { return samples[first..<last] }
+        return samples[max(0, first - 12 * window)..<min(samples.count, last + 15 * window)]
     }
 
     /// Active (non-quiet) span of samples between the first and last sample at or above the speech amplitude threshold.

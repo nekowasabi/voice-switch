@@ -45,9 +45,8 @@ public sealed class DictationHud : Form
 
     public void HistoryAvailable()
     {
-        // Wake-word dictation also keeps a copy in history, but its output was delivered, so only an automatic entry earns this label.
         if (phase is DictationPhase.Waiting or DictationPhase.Recording or DictationPhase.Followup
-            || DictationHistory.Shared.Snapshot() is not [{ Origin.IsAutomatic: true }, ..]) return;
+            || DictationHistory.Shared.Snapshot() is not [{ ShowsSavedIndicator: true }, ..]) return;
         Show(DictationPhase.Ended);
         glyph.Glyph = HudGlyph.Saved;
     }

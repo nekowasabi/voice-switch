@@ -107,6 +107,7 @@ public sealed record DictationEvent(string Kind, FinishReason? Reason, SampleRan
 public sealed record DictationAudio(Guid SessionId, SampleRange Range, ImmutableArray<short> Samples, FinishReason Reason = FinishReason.Silence, nint Target = 0, WakeAction? Action = null, WakeOrigin? Origin = null, AutomaticTranscriptPolicy TranscriptPolicy = default)
 {
     public WakeOrigin Wake => Origin ?? new WakeOrigin(WakeRule.Strict, null);
+    public float? WhisperRms { get; init; }
 }
 
 public sealed record HandoffResult(HandoffStatus Status, Guid Id, string? Path, string Message);

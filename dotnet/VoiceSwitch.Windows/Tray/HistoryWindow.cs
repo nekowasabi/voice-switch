@@ -43,7 +43,8 @@ public sealed class HistoryWindow : Form
         foreach (var entry in entries)
         {
             var text = entry.Text.Replace('\r', ' ').Replace('\n', ' ');
-            list.Items.Add(new HistoryRow(entry.Id, $"{entry.CreatedAt.LocalDateTime:HH:mm:ss} [{entry.Origin.RuleName}] {text[..Math.Min(text.Length, 180)]}"));
+            var label = entry.OriginalRetained ? "【原文】" : "";
+            list.Items.Add(new HistoryRow(entry.Id, $"{entry.CreatedAt.LocalDateTime:HH:mm:ss} [{entry.Origin.RuleName}] {label}{text[..Math.Min(text.Length, 180)]}"));
         }
         for (var i = 0; i < list.Items.Count; i++)
             if (((HistoryRow)list.Items[i]).Id == selected) list.SelectedIndex = i;

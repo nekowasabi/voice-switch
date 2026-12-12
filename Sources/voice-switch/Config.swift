@@ -16,6 +16,7 @@ public struct Config: Decodable {
     public var minSpeechMs: Int?
     var vadRatio: Float?
     var vadMinRMS: Float?
+    var whisperMode: Bool?
     /// Experimental: probe the open utterance with STT every this many ms of speech (and at short internal gaps),
     /// firing a wake as soon as the transcript starts with a wake word, before hangoverMs. Absent turns it off,
     /// except the gap probes, which still run when macOS.actions is set.
@@ -106,6 +107,10 @@ public struct DictationConfig: Decodable {
     /// Superwhisper mode key or display name for voice-switch dictations (Mac + Windows).
     /// Unset keeps auto-paste behavior; set switches mode around handoff and pastes when not routed.
     public var superwhisperMode: String?
+    /// Exact Superwhisper display names that may substitute the original transcript for a rewrite.
+    public var preserveTranscriptModeNames: [String]?
+    /// Literal spoken forms and their approved spelling in the protected modes.
+    public var transcriptReplacements: [String: String]?
     /// macOS: superwhisper mode key or display name that wake-word dictations paste in (auto-paste on). voice-switch
     /// selects it at launch and before each wake-word handoff, since superwhisper was seen running the first recording
     /// after a relaunch in another mode (2026-10-28). Unset keeps superwhisper's active mode.

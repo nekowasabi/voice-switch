@@ -25,7 +25,9 @@ public sealed record DictationConfig(
     // Cancel what the speakers play before the VAD so playback never starts a recording. Absent means on; false keeps the raw input.
     bool? EchoCancellation = null,
     string? JournalDir = null,
-    string? JournalTaskFile = null);
+    string? JournalTaskFile = null,
+    string[]? PreserveTranscriptModeNames = null,
+    IReadOnlyDictionary<string, string>? TranscriptReplacements = null);
 
 /// <summary>Load-time guardrails for timing fields that are easy to mistype 10x. No clamp — warn only.</summary>
 public static class DictationTimingGuard
@@ -60,6 +62,7 @@ public sealed record VoiceSwitchConfig(
     int? EarlyWakeMs = null,
     float? VadRatio = null,
     float? VadMinRMS = null,
+    bool? WhisperMode = null,
     string[]? SkipWhileMicInUseBy = null,
     string[]? StopWords = null,
     string? StopCommand = null,
@@ -172,6 +175,8 @@ public static class ConfigLoader
 {
     private static readonly JsonSerializerOptions Options = new()
     {
+        // Why: TrayHost checks keys before the first Deserialize would supply a resolver.
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver(),
         PropertyNameCaseInsensitive = true,
         ReadCommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
@@ -284,6 +289,9 @@ public static class ConfigLoader
                 throw new InvalidDataException($"wakeWords[{i}] must contain at least one word character.");
             }
         }
+
+        if (config.Dictation?.PreserveTranscriptModeNames?.Any(name => name is null) == true)
+            throw new InvalidDataException("dictation.preserveTranscriptModeNames must contain only strings.");
 
         if (config.StopWords is not null)
         {

@@ -1,0 +1,58 @@
+---
+name: verify-voice-input
+description: VoiceSwitch の macOS 版で小声の検出、Superwhisper の整文による入力欠落、曖昧な依頼の自動送信を調べる。音声区間・入力選択・依頼分類を変える前後に使う。
+---
+
+# 音声入力と依頼を検証する
+
+最初に実行ファイルで症状を再現する。分類役の返答を固定し、誰にも依頼せず、実際の送り先を一時ファイルに限定する。
+
+## Launch と Doctor
+
+macOS のリポジトリのルートで実行する。日本語の Apple Speech と Kyoko が必要。ビルドには SwiftPM の依存物を用意しておく。モデル検査には everystate 0.4.6 を使用した。見つからないときは Java と絶対パスの `TLA2TOOLS_JAR` を使う。
+
+```sh
+v=.claude/skills/verify-voice-input
+make build
+sh "$v/verify.sh" doctor
+```
+
+`doctor` は必要なコマンドと実行ファイルを確認し、現在のコミットを出す。実行可能かは次の `full` で、明確な依頼が隔離先に一度届くことまで確認する。
+
+## Run
+
+1. 初回と PR 前は `sh "$v/verify.sh" full` を使う。[機能マップ](features/README.md)の全経路を通す。実機試験の後でモデルを検査する。実装前の失敗も終了コードに残す。
+2. 変更ごとに `sh "$v/verify.sh" quick` でビルド、実際の入力選択、モデルを検査する。音声と依頼の再測定は含まない。
+3. 依頼のモデルは `sh "$v/verify.sh" model`、録音の特定・整文・履歴のモデルは `sh "$v/preserve.sh"` で確認する。`CHECK_FULL=1 sh tests/check.sh` でも両方を実行する。
+4. PR 前は、作業ツリーの一時コピーで `TriageClassifier.decide` の種類なしを `action:self_task` に変える。`full` の `no-kind` が送信を検出することを確かめる。次に原本で同じ条件を復元する。整文では `SuperwhisperRun.init` が常に原文を選ぶコピーで `quick` の翻訳・匿名化が失敗することを確認する。
+
+## 依頼のモデル
+
+`OnlyClearTask` は固定例のうち明確な依頼だけを自動送信できるという規則。違反すると、下書きか自分の作業か曖昧な発話が、本人の操作なしで送られる。
+
+[AutoRoute.tla](AutoRoute.tla) は [routes.py](routes.py) と同じ判定を百分率で表す。初回の自動録音、軽い `self_task` だけを設定、猶予 0 秒、送信成功に限定する。残りの種類は 5%、画面への指示とメモの確率は 0%。再起動、再試行、本人操作、重い送り先は [既存モデル](../verify-triage-execution/SKILL.md) を参照する。
+
+- `Classify` は `TriageClassifier.decide` と `resolveDominantKind`、`resolveBestKindWhenUnjudged` を経た `TriageService.classify` の保存結果。軽い送り先でも `hasCompetingUnsureAnswer` が真なら確定せず確認に回す。
+- `python3 tests/triage_service_cases.py` は旧版が保存した競合行の復元、本人が送り先を選んだときの送信、選択と訂正のラベルを検証する。さらに「自分の作業」と「下書き」に軽い送り先を設定し、境界付近の整数の得点から求めた期待値を実際の送り先とオフライン評価に照らす。`CHECK_FULL=1 python3 tests/triage_service_cases.py` で両者が 0～100 点を取る全組み合わせを検証する。
+- `OnlyClearTask` は固定例だけを対象とする。全得点の試験は単独で優勢な種類の救済と、複数の種類から明確な首位を採用する場合も含む。実際の発話の正解率は測らない。
+- `python3 tests/test_triage_gate.py` は合成したラベルと回答で、未取得の行を正解に含めず、通常の集計としきい値の比較が同じ行を数えることを確認する。
+- `Expire`、`Start`、`Run` は `TriageExecution.rowTransition` の `graceExpire`、`start`、`run`。配送後の保存は範囲外。
+- 結果は毎回 /statechart で読み、[view.mjs](view.mjs) を使う。違反時は同じ得点の `proposals.jsonl` の段階と `sent.txt` を照合する。実物が送らなければモデルとのずれを調べる。得点や規則を緩めない。
+
+## 判定の読み取りと再起動
+
+[AnswerReview.tla](AnswerReview.tla) の `OnlyTrustedAutomatic` は、不正な回答や、送り先の変更で確認に回した依頼を本人の操作なしに送信・メモ保存しないという規則。破ると誤った宛先に発話が届く。
+
+- `Read` は `TriageClassifier.complete` を通る応答、`TriageFiles.cached` のキャッシュ、`TriageService.start` の保存行を扱う。表の 7 問は正常とし、残り 2 問を百分率で与える。キャッシュを使えないときの再判定は画面への話に固定する。
+- `Changed` と `Restart` は、猶予中に送り先を変更して起動し、元に戻してもう一度起動する場合。保存する段階を `pending` に戻したコピーでは、2 回目の起動で猶予が復活し誤送信する。保存失敗と配送失敗はこのモデルの範囲外。
+- `sh "$v/verify.sh" model` で両モデルを検査する。/statechart では [answer-view.mjs](answer-view.mjs) を使う。`python3 tests/triage_service_cases.py` と `python3 tests/test_journal_triage_cache_gates.py` で応答・キャッシュ・復元と本人の再選択を照合する。
+
+## Evidence と Cleanup
+
+`evidence=` に示す一時ディレクトリに各試験のログ、合成 WAV、録音の見本、隔離した送信記録が残る。長期保存時は作成済みの保存先を `TMPDIR` に指定する。実行ごとに新しいディレクトリを作る。常駐アプリを起動しない。子プロセスは終了し、証拠は残す。個人の設定や認証情報を試験へ持ち込まない。
+
+個別に実行する場合は `verify.sh` と同じ隔離環境で `python3 -B "$v/routes.py" "$out/triage"` と `python3 -B "$v/audio.py" "$out/audio"` を使う。各出力先は未作成とする。
+
+## 同期
+
+依頼の同期コミットは `46d5b01754e865a2d1ffb94eae78f3507c0b46da`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。

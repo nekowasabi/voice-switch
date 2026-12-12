@@ -17,8 +17,9 @@ if (args is ["--child", var mode])
 using var superwhisper = FakeSuperwhisperRegistration.Install();
 var tests = new (string Name, Func<TestOutcome> Test)[]
 {
-    ("every committed example config has no unknown key on Windows", () => Check(UnknownConfigKeyTests.ExamplesHaveNoUnknownKeys())),
+    // Why: TrayHost warns before the first Load, which would otherwise initialize the serializer for this test.
     ("a typo key in config.json warns once at launch and fails --check naming its path", () => Check(UnknownConfigKeyTests.TypoWarnsAtLaunchAndFailsCheck())),
+    ("every committed example config has no unknown key on Windows", () => Check(UnknownConfigKeyTests.ExamplesHaveNoUnknownKeys())),
     ("an unknown key inside an array element is named with its index", () => Check(UnknownConfigKeyTests.NestedTypoIsNamedWithItsIndex())),
     ("members the config records only compute or ignore are unknown keys", () => Check(UnknownConfigKeyTests.ComputedMembersAreUnknown())),
     ("keys only macOS reads (platform_parity.json gaps, macOS) never warn on Windows", () => Check(UnknownConfigKeyTests.MacOnlyKeysDoNotWarn())),
@@ -177,6 +178,8 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("automatic session that reaches maxSeconds on room noise without agreed words rebases the floor and does not reopen", () => Check(AutomaticNoiseAtMaxSecondsRebasesFloor())),
     ("automatic session still opens on speech after room noise rebased the floor", () => Check(AutomaticSpeechOpensAfterNoiseRebase())),
     ("dictation runtime stops on a stop word at the end of an utterance longer than the segmenter cap", () => Check(DictationRuntimeStopsOnStopWordAfterCap())),
+    ("over-cap tail stops the body even when the wake is still decoding", () => Check(DelayedHeadBeforeTail(wakes: true))),
+    ("over-cap tail alone cannot wake or log the body", () => Check(DelayedHeadBeforeTail(wakes: false))),
     ("dictation runtime finalizes body at synthetic EOF", () => Check(DictationRuntimeFinalizesBodyAtSyntheticEof())),
     ("dictation runtime keeps partial EOF PCM range exact", () => Check(DictationRuntimeKeepsPartialEofPcmRangeExact())),
     ("dictation local recording handoff writes byte-exact bodies", () => Check(DictationLocalRecordingHandoffWritesByteExactBodies())),
@@ -229,7 +232,18 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("automatic audio stays out of Superwhisper when the mode switch fails", () => Check(DictationHandoffKeepsAutomaticAudioOutOfSuperwhisperWhenModeSwitchFails())),
     ("dictation handoff keeps WAV when Superwhisper writes no result", () => Check(DictationHandoffKeepsWavWithoutResult())),
     ("dictation handoff WAV keeps at most 120 ms of quiet before the first speech", () => Check(DictationHandoffWavTrimsQuietHead())),
+    ("whisper handoff WAV keeps soft edges but no wake, stop or excess room noise", () => Check(WhisperHandoffKeepsSoftEdges())),
+    ("whisper handoff skips silence, room noise and a click", () => Check(WhisperHandoffSkipsNoise())),
     ("dictation handoff restores focus 20 times before polling", () => Check(DictationHandoffRestoresFocusBeforePolling())),
+    ("superwhisper result preserves dictation only for the selected modes", SuperwhisperResultFixture),
+    ("superwhisper result waits for the final pair from the new recording", () => Check(SuperwhisperResultHandoff())),
+    ("superwhisper result keeps the second cleanup mode in automatic history only", () => Check(SuperwhisperResultHandoff(automatic: true))),
+    ("superwhisper result marks the selected original without a pane or after a send failure", () => Check(
+        SuperwhisperResultHandoff(route: RouteResult.NotRouted) && SuperwhisperResultHandoff(route: RouteResult.SendFailed)
+        && SuperwhisperResultHandoff(route: RouteResult.SkippedNoBody))),
+    ("superwhisper result does not restore a cleared original", () => Check(SuperwhisperResultHandoff(clear: true))),
+    ("superwhisper result rejects a new recording after a pending recording disappears", () => Check(SuperwhisperResultHandoff(replace: true))),
+    ("superwhisper result keeps pending raw text out of history and actions after a mode switch", () => Check(SuperwhisperSwitchedAction())),
     ("superwhisper result lookup picks newest non-empty run", () => Check(SuperwhisperFindResultPicksNewestNonEmpty())),
             ("superwhisper result lookup waits for the language model when asked", () => Check(SuperwhisperFindResultWaitsForLanguageModel())),
     ("dictation handoff sweeps WAVs older than 10 minutes", () => Check(DictationHandoffSweepsOldFiles())),
@@ -3914,6 +3928,28 @@ static bool DictationRuntimeStopsOnStopWordAfterCap()
         && audio.Range.End == tail.Range.End - Segmenter.FrameLength * 13;
 }
 
+static bool DelayedHeadBeforeTail(bool wakes)
+{
+    var frames = new List<PcmFrame>();
+    AddFrames(frames, 120, loud: true);
+    AddFrames(frames, 20, loud: false);
+    var recognizer = new ScriptedDictationRecognizer(async request =>
+    {
+        if (request.Extent == RecognitionExtent.PrefixHead)
+        {
+            await Task.Delay(150);
+            return Utterance(request, wakes ? "wake-body" : "body");
+        }
+        return Utterance(request, wakes ? "stop" : "wake-body");
+    });
+    var handoff = new RecordingDictationHandoff();
+    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(), new FixturePcmCapture(frames), recognizer, handoff, dryRun: true);
+    if (RunWithCapturedConsole(runtime, TimeSpan.FromSeconds(5), out var output) != 0) return false;
+    if (!wakes) return handoff.Submissions.Count == 0 && !output.Contains("音声入力本文", StringComparison.Ordinal);
+    return handoff.Submissions is [{ Reason: FinishReason.StandaloneStop } audio]
+        && audio.Range.End == recognizer.Requests.Last().Range.Start + Segmenter.FrameLength;
+}
+
 static bool DictationRuntimeFinalizesBodyAtSyntheticEof()
 {
     using var temp = RuntimeTemp();
@@ -4611,6 +4647,50 @@ static bool DictationHandoffWavTrimsQuietHead()
     return head == 1920 && written.Skip(head).SequenceEqual(speech);
 }
 
+static bool WhisperHandoffKeepsSoftEdges()
+{
+    using var temp = RuntimeTemp();
+    var root = Path.Combine(temp.Dir, "handoff");
+    var handoff = FakeSuperwhisper(root, Path.Combine(temp.Dir, "recordings"), _ => Process.GetCurrentProcess());
+    var frames = new List<PcmFrame>();
+    TestFrames.AddSquare(frames, 40, 20);
+    TestFrames.AddSquare(frames, 12, 4000);
+    var bodyStart = frames.Count * Segmenter.FrameLength;
+    var body = Enumerable.Range(0, 48000).Select(i => (short)((i is >= 16000 and < 32000 ? 1000 : 33) * (i % 2 == 0 ? 1 : -1))).ToArray();
+    foreach (var block in body.Chunk(Segmenter.FrameLength))
+        frames.Add(new(frames.Count * Segmenter.FrameLength, block.ToImmutableArray()));
+    TestFrames.AddSquare(frames, 20, 20);
+    var stop = frames.Count * Segmenter.FrameLength;
+    TestFrames.AddSquare(frames, 12, 5000);
+    TestFrames.AddSquare(frames, 20, 20);
+    var recognizer = new ScriptedDictationRecognizer(request => Task.FromResult(request.Id == 1
+        ? new RecognizedUtterance(request.Id, request.Extent, request.Range, "音声入力本文",
+            [Run("音声入力", request.Range.Start, bodyStart), Run("本文", bodyStart, bodyStart + body.Length)])
+        : new RecognizedUtterance(request.Id, request.Extent, request.Range, "入力ストップ",
+            [Run("入力ストップ", stop, stop + 12 * Segmenter.FrameLength)])));
+    var config = DictationRuntimeTestConfig() with { WhisperMode = true, MaxSeconds = 6 };
+    var runtime = new WindowsDictationRuntime(config, new FixturePcmCapture(frames), recognizer, handoff, dryRun: false);
+    if (RunWithTimeout(runtime, TimeSpan.FromSeconds(5)) != 0) return false;
+    var wav = Directory.GetFiles(root, "*.wav").Single();
+    var written = Pcm16Wav.DecodeStrict(new FileInfo(wav), frames.Count * Segmenter.FrameLength);
+    return written.Length == body.Length + 2400 && written.Take(body.Length).SequenceEqual(body)
+        && written.Skip(body.Length).All(sample => Math.Abs(sample) == 20);
+}
+
+static bool WhisperHandoffSkipsNoise()
+{
+    using var temp = RuntimeTemp();
+    var root = Path.Combine(temp.Dir, "handoff");
+    var sent = false;
+    var handoff = FakeSuperwhisper(root, Path.Combine(temp.Dir, "recordings"), _ => { sent = true; return Process.GetCurrentProcess(); });
+    var samples = new short[16000];
+    Array.Fill(samples, (short)20, 8000, 8000);
+    samples[9000] = 10000;
+    var audio = new DictationAudio(Guid.NewGuid(), new SampleRange(0, samples.Length), samples.ToImmutableArray()) { WhisperRms = 30f / 32768 };
+    var result = SubmitHandoff(handoff, audio);
+    return !sent && result.Path is null && (!Directory.Exists(root) || !Directory.EnumerateFiles(root, "*.wav").Any());
+}
+
 static bool DictationHandoffRestoresFocusBeforePolling()
 {
     using var temp = RuntimeTemp();
@@ -4628,6 +4708,157 @@ static bool DictationHandoffRestoresFocusBeforePolling()
     return result.Status == HandoffStatus.Transcribed
         && targets.Count == 20
         && targets.All(target => target == 0x1234);
+}
+
+static TestOutcome SuperwhisperResultFixture()
+{
+    using var temp = RuntimeTemp();
+    var recordings = Path.Combine(temp.Dir, "recordings");
+    var path = Path.Combine(temp.Dir, "config.json");
+    string[]? LoadModes(object preserveTranscriptModeNames)
+    {
+        File.WriteAllText(path, JsonSerializer.Serialize(new
+        {
+            wakeWords = new[] { "test" }, command = "wake", dictation = new { preserveTranscriptModeNames }
+        }));
+        return ConfigLoader.Load(path).Dictation!.PreserveTranscriptModeNames;
+    }
+    foreach (var invalid in new object[] { "整文", new object[] { "整文", 1 }, new string?[] { "整文", null } })
+    {
+        try { LoadModes(invalid); return TestOutcome.Fail("invalid cleanup mode names must be rejected"); }
+        catch (InvalidDataException) { }
+    }
+    var protectedModes = LoadModes(new[] { "整文", "自動整文", "", " " });
+    foreach (var item in ParityFixture("superwhisper_result.json").EnumerateArray())
+    {
+        var result = item.GetProperty("result").GetString()!;
+        var llmResult = item.GetProperty("llm").GetString()!;
+        var modeName = item.GetProperty("modeName").GetString();
+        WriteSuperwhisperMeta(recordings, "100", JsonSerializer.Serialize(new
+        {
+            duration = 3000, modeName, result, llmResult, languageModelProcessingTime = 200
+        }));
+        var replacements = item.TryGetProperty("replacements", out var map) ? map.Deserialize<Dictionary<string, string>>() : null;
+        var retained = false;
+        var normal = RegisteredSuperwhisperHandoff.FindResult(recordings, 100, waitForLlm: true, transcriptReplacements: replacements,
+            onRetained: () => retained = true);
+        var disabled = RegisteredSuperwhisperHandoff.FindResult(recordings, 100, waitForLlm: true,
+            preserveTranscriptModeNames: [], onRetained: () => retained = true);
+        if (disabled != normal) return TestOutcome.Fail("an empty list must preserve default behavior");
+        if (retained) return TestOutcome.Fail("the default mode must not mark an original");
+        var actual = RegisteredSuperwhisperHandoff.FindResult(recordings, 100, waitForLlm: true,
+            preserveTranscriptModeNames: protectedModes, transcriptReplacements: replacements, onRetained: () => retained = true);
+        if (normal != (llmResult.Length == 0 ? result : llmResult)
+            || retained != (item.GetProperty("keepOriginal").GetBoolean() && llmResult.Length > 0)
+            || actual != (item.GetProperty("keepOriginal").GetBoolean() ? result : llmResult))
+            return TestOutcome.Fail(item.GetProperty("name").GetString()!);
+    }
+
+    WriteSuperwhisperMeta(recordings, "101", """{"modeName":"整文","duration":3000,"result":"送らないで","llmResult":"送って"}""");
+    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 100, preserveTranscriptModeNames: ["", " "]) != "送って")
+        return TestOutcome.Fail("blank names alone must leave protection disabled");
+    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 100, preserveTranscriptModeNames: protectedModes) is not null)
+        return TestOutcome.Fail("two new recordings cannot be attributed to one handoff");
+    WriteSuperwhisperMeta(recordings, "101", """{"modeName":"匿名化","duration":3000,"result":"内線1234","languageModelKey":"test"}""");
+    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, acceptPending: true, preserveTranscriptModeNames: protectedModes) is not null)
+        return TestOutcome.Fail("an unfinished redaction cannot expose the original on timeout");
+    WriteSuperwhisperMeta(recordings, "101", """{"modeName":"匿名化","duration":3000,"result":"内線1234","llmResult":"","languageModelProcessingTime":200}""");
+    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, acceptPending: true, preserveTranscriptModeNames: protectedModes) is not null)
+        return TestOutcome.Fail("an empty redaction cannot expose the original");
+    WriteSuperwhisperMeta(recordings, "101", """{"duration":3000,"result":"未確定"}""");
+    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) is not null)
+        return TestOutcome.Fail("an unknown mode cannot expose the original");
+    WriteSuperwhisperMeta(recordings, "101", """{"modeName":"整文","duration":3000,"result":"原文"}""");
+    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) != "原文")
+        return TestOutcome.Fail("a single protected plain recording is deliverable");
+    Directory.CreateDirectory(Path.Combine(recordings, "102"));
+    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) is not null)
+        return TestOutcome.Fail("an empty recording folder also prevents delivery");
+    WriteSuperwhisperMeta(recordings, "102", "{");
+    return Check(RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) is null);
+}
+
+static bool SuperwhisperSwitchedAction()
+{
+    using var temp = RuntimeTemp();
+    var recordings = Path.Combine(temp.Dir, "recordings");
+    var modes = Directory.CreateDirectory(Path.Combine(temp.Dir, "modes")).FullName;
+    File.WriteAllText(Path.Combine(modes, "safe.json"), """{"key":"safe","name":"匿名化","languageModelID":"model"}""");
+    File.WriteAllText(Path.Combine(modes, "plain.json"), """{"key":"plain","name":"そのまま"}""");
+    var jsons = Directory.GetFiles(modes).Select(File.ReadAllText).ToArray();
+    if (!SuperwhisperModes.UsesLanguageModel("safe", jsons, activeMode: "plain")
+        || !SuperwhisperModes.UsesLanguageModel("plain", jsons, activeMode: "safe")) return false;
+    var prefs = Path.Combine(temp.Dir, "prefs.json");
+    File.WriteAllText(prefs, """{"activeMode":"plain"}""");
+    var run = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+    var sent = new List<string>();
+    var ticks = 0;
+    var handoff = new RegisteredSuperwhisperHandoff(Path.Combine(temp.Dir, "handoff"), recordings, info =>
+    {
+        var arg = info.ArgumentList[0];
+        if (arg.Contains("mode?key=")) File.WriteAllText(prefs, JsonSerializer.Serialize(new { activeMode = arg.Split("key=")[1] }));
+        else WriteSuperwhisperMeta(recordings, run, """{"modeName":"匿名化","duration":3000,"result":"内線1234"}""");
+        return new Process();
+    }, delay: _ =>
+    {
+        if (++ticks == 18) File.WriteAllText(prefs, """{"activeMode":"plain"}""");
+        if (ticks == 22) WriteSuperwhisperMeta(recordings, run, """{"modeName":"匿名化","duration":3000,"result":"内線1234","llmResult":"非公開"}""");
+        return Task.CompletedTask;
+    }, post: (_, text, _) => { sent.Add(text); return Task.CompletedTask; },
+        preferencesPath: prefs, modesDir: modes, preserveTranscriptModeNames: ["整文", "自動整文"]);
+    var action = new WakeAction("test", ["test"], "https://example.invalid", SuperwhisperMode: "safe", TokenEnv: "TEST");
+    var audio = new DictationAudio(Guid.NewGuid(), new SampleRange(0, 2), [1, 2], Action: action);
+    var result = SubmitHandoff(handoff, audio);
+    return result.Status == HandoffStatus.Transcribed && DictationHistory.Shared.Select(audio.SessionId) == "非公開"
+        && sent.SequenceEqual(["非公開"]);
+}
+
+static bool SuperwhisperResultHandoff(bool replace = false, RouteResult? route = null, bool clear = false, bool automatic = false)
+{
+    using var temp = RuntimeTemp();
+    var recordings = Path.Combine(temp.Dir, "recordings");
+    var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    WriteSuperwhisperMeta(recordings, (now + 2).ToString(), """{"duration":3000,"llmResult":"以前の録音"}""");
+    var modes = Directory.CreateDirectory(Path.Combine(temp.Dir, "modes"));
+    var modeName = automatic ? "自動整文" : "整文";
+    File.WriteAllText(Path.Combine(modes.FullName, "mode.json"),
+        JsonSerializer.Serialize(new { key = "edit", name = modeName, languageModelID = "test", autoPaste = !automatic }));
+    var prefs = Path.Combine(temp.Dir, "preferences.json");
+    File.WriteAllText(prefs, """{"activeMode":"edit"}""");
+    var ticks = 0;
+    var routed = new List<string>();
+    var handoff = new RegisteredSuperwhisperHandoff(Path.Combine(temp.Dir, "handoff"), recordings, _ =>
+    {
+        WriteSuperwhisperMeta(recordings, now.ToString(), """{"duration":3000,"result":"未確定"}""");
+        return new Process();
+    }, delay: _ =>
+    {
+        if (++ticks == 21)
+        {
+            if (clear) DictationHistory.Shared.Clear();
+            if (replace) Directory.Move(Path.Combine(recordings, now.ToString()), Path.Combine(temp.Dir, "closed"));
+            WriteSuperwhisperMeta(recordings, (replace ? now + 1 : now).ToString(),
+                JsonSerializer.Serialize(new { modeName, duration = 3000, result = "送らないで", llmResult = "送って" }));
+        }
+        return Task.CompletedTask;
+    }, onTranscribed: text => { routed.Add(text); return Task.FromResult(route ?? RouteResult.Sent); },
+        preferencesPath: prefs, modesDir: modes.FullName, superwhisperMode: "edit",
+        preserveTranscriptModeNames: ["整文", "自動整文"]);
+    var audio = new DictationAudio(Guid.NewGuid(), new SampleRange(0, 2), [1, 2],
+        Origin: automatic ? new WakeOrigin(WakeRule.AutoB, 4) : null);
+    var result = SubmitHandoff(handoff, audio);
+    if (automatic) return result.Status == HandoffStatus.Transcribed
+        && DictationHistory.Shared.Select(audio.SessionId) == "送らないで" && routed.Count == 0;
+    if (replace) return result.Status == HandoffStatus.NoResult && DictationHistory.Shared.Select(audio.SessionId) is null && routed.Count == 0;
+    var history = DictationHistory.Shared;
+    if (clear) return history.Snapshot().Count == 0 && routed.Count == 0;
+    var entry = history.Snapshot().FirstOrDefault();
+    if (entry?.Id != audio.SessionId || !entry.OriginalRetained || !entry.ShowsSavedIndicator) return false;
+    history.Add(Guid.NewGuid(), "別の発話", audio.Wake);
+    if (history.Snapshot().First().ShowsSavedIndicator || history.Select(audio.SessionId) != "送らないで") return false;
+    history.Clear();
+    return result.Status == HandoffStatus.Transcribed && history.Select(audio.SessionId) is null
+        && routed.SequenceEqual(["送らないで"]);
 }
 
 static bool SuperwhisperFindResultPicksNewestNonEmpty()

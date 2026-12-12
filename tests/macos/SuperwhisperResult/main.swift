@@ -58,6 +58,66 @@ Task {
     let newestText = await awaitResult(in: newest, since: 100, waitForLLM: false)
     polisher.cancel()
     check(newestText == "なるほど。", "while the newest run waits for its language model, an older finished run is not taken")
+    let protectedModes = ["整文", "自動整文", "", " "]
+    let protected = "\(root)/protected"
+    write("protected/100", polished)
+    write("protected/101", transcribed)
+    var marked = false
+    let retained = await awaitResult(in: protected, since: 100, excluding: ["100"], waitForLLM: true,
+                                     preserveTranscriptModeNames: protectedModes, onRetained: { marked = true }) { event in
+        if event == "started id=101" {
+            write("protected/101", #"{"modeName":"整文","duration":3000,"result":"送らないで","llmResult":"送って"}"#)
+        }
+    }
+    check(retained == "送らないで", "only the final pair from the new recording is used")
+    check(marked, "the final pair marks the retained original")
+    check(await awaitResult(in: protected, since: 100, preserveTranscriptModeNames: protectedModes) == nil,
+          "two new recordings cannot be attributed to one handoff")
+    write("protected/101", #"{"modeName":"匿名化","duration":3000,"result":"内線1234","llmResult":"","languageModelProcessingTime":200}"#)
+    let withheld = await awaitResult(in: protected, since: 100, excluding: ["100"], preserveTranscriptModeNames: protectedModes)
+    check(withheld?.isEmpty != false, "an empty redaction cannot expose the original")
+    write("protected/100", "{")
+    write("protected/101", polished)
+    check(await awaitResult(in: protected, since: 100, preserveTranscriptModeNames: protectedModes) == nil,
+          "a second recording with incomplete metadata also prevents delivery")
+    do { try FileManager.default.createDirectory(atPath: "\(protected)/102", withIntermediateDirectories: true) }
+    catch { print("FAIL creating a second recording folder"); exit(1) }
+    check(await awaitResult(in: protected, since: 101, preserveTranscriptModeNames: protectedModes) == nil,
+          "an empty recording folder also prevents delivery")
+    write("replaced/100", transcribedPending)
+    marked = false
+    let replaced = await awaitResult(in: "\(root)/replaced", since: 100, preserveTranscriptModeNames: protectedModes,
+                                     onRetained: { marked = true }) { event in
+        if event == "started id=100" {
+            do { try FileManager.default.moveItem(atPath: "\(root)/replaced/100", toPath: "\(root)/closed") }
+            catch { print("FAIL moving a pending recording"); exit(1) }
+            write("replaced/101", polished)
+        }
+    }
+    check(replaced == nil, "a different recording cannot replace one that disappeared while waiting")
+    check(!marked, "an ambiguous recording cannot mark an original")
+    let modes = [#"{"key":"edit","name":"整文","languageModelID":"model"}"#, #"{"key":"plain","name":"そのまま"}"#]
+    let pendingMode = superwhisperModeUsesLLM("edit", activeMode: "plain", modeJsons: modes)
+    check(pendingMode && superwhisperModeUsesLLM("plain", activeMode: "edit", modeJsons: modes),
+          "neither the requested nor the current mode can cancel the other's wait")
+    write("single/100", #"{"modeName":"自動整文","duration":3000,"result":"原文"}"#)
+    check(await awaitResult(in: "\(root)/single", since: 100, preserveTranscriptModeNames: protectedModes) == "原文",
+          "the second protected mode can deliver a completed plain transcript")
+    for names in [[], ["", " "]] {
+        check(await awaitResult(in: protected, since: 100, preserveTranscriptModeNames: names) == "なるほど。",
+              "empty settings leave the newest completed recording available")
+    }
+    for mode in ["匿名化", "", " "] {
+        write("protected/101", #"{"modeName":"\#(mode)","duration":3000,"result":"内線1234"}"#)
+        let redacted = await awaitResult(in: protected, since: 101, excluding: ["102"], waitForLLM: false,
+                                         preserveTranscriptModeNames: protectedModes, onRetained: { marked = true }) { event in
+            if event == "started id=101" {
+                write("protected/101", #"{"modeName":"\#(mode)","duration":3000,"result":"内線1234","llmResult":"非公開"}"#)
+            }
+        }
+        check(redacted == "非公開", "a changed preference cannot expose pending raw text in another or unknown mode")
+        check(!marked, "redaction cannot mark an original")
+    }
     let now = Int(Date().timeIntervalSince1970)
     let pending = "\(root)/pending"
     let late = "\(pending)/\(now - 40)"

@@ -44,6 +44,8 @@ class CacheGates(unittest.TestCase):
         for name, change in (("needs_local left out", lambda a: a.pop("needs_local")),
                              ("keep_note left out", lambda a: a.pop("keep_note")),
                              ("needs_local NaN", lambda a: a.update(needs_local=float("nan"))),
+                             ("needs_local below zero", lambda a: a.update(needs_local=-0.01)),
+                             ("keep_note above one", lambda a: a.update(keep_note=1.01)),
                              ("keep_note a string", lambda a: a.update(keep_note="0.5"))):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 world = self.seeded(tmp)
@@ -53,6 +55,21 @@ class CacheGates(unittest.TestCase):
                 self.assertEqual(cache_line(world)["answers"], answers(needs_local=0.9), f"{name}: cache not rewritten")
                 _, net = listed(world, reply=answers())
                 self.assertEqual(net.requests, [], f"{name}: the rewritten line was asked again")
+
+    def test_gate_probabilities_include_zero_and_one_only_within_range(self):
+        for gate in ("needs_local", "keep_note"):
+            for value in (-0.01, 0, 1, 1.01):
+                with self.subTest(gate=gate, value=value), tempfile.TemporaryDirectory() as tmp:
+                    world = World(tmp)
+                    world.write([row("IDS-1", T0, "発話 QZX")])
+                    result, _ = listed(world, reply=answers(**{gate: value}))
+                    [item] = [item for _, item in rows_of(result)]
+                    if value in (0, 1):
+                        self.assertEqual(item["destinations"], ["thought"])
+                        self.assertEqual(cache_line(world)["answers"][gate], value)
+                    else:
+                        self.assertEqual(item["destinations"], ["unjudged:error"])
+                        self.assertEqual(world.cached(), [])
 
     def test_non_finite_reply_is_no_reply(self):
         complete = ",".join(f'"{q}":{{"type":"noul","noul":{v}}}' for q, v in answers().items())

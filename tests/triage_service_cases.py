@@ -53,6 +53,37 @@ class TriageServiceOverHTTP(unittest.TestCase):
                      if line.startswith("cache-shared home ")]
             self.assertEqual(len(homes), 1, run.stdout)
             self.cli_reuses(Path(homes[0]))
+            self.compare_boundaries(run.stdout)
+
+    def compare_boundaries(self, output):
+        """A light route in either direction with no competing work or follow-up checks."""
+        module = helpers()
+        jt = module.triage
+        entry = jt.Utterance(datetime.min, "明日までに下書きを用意して", "ウェイク", None, None)
+        observed = {}
+        for line in output.splitlines():
+            if line.startswith("boundary "):
+                _, task, draft, result = line.split()
+                observed[int(task), int(draft)] = result
+        scores = [*range(24, 32), *range(44, 52), *range(54, 62), *range(69, 72), *range(84, 87), *range(94, 97)]
+        if os.environ.get("CHECK_FULL") == "1":
+            scores = range(101)
+        self.assertEqual(set(observed), {(t, d) for t in scores for d in scores})
+        mismatches = []
+        for (task, draft), sent in observed.items():
+            high, low = max(task, draft), min(task, draft)
+            if high < 70:
+                clear = high >= 55 and low <= 30 and high - low >= 30
+            else:
+                clear = low <= 30 or (low < 50 and high - low >= 25) or (high >= 85 and high - low >= 15)
+            want = ("route:self_task" if task > draft else "route:write_text") if clear else "review"
+            answers = module.answers(wants_action=0.95, kind_self_task=task / 100, kind_write_text=draft / 100)
+            row = (entry, "mac", jt.decide(answers, {}), answers)
+            predicted = jt.outcome(row, exact_kind=True)
+            if sent != want or predicted != want:
+                mismatches.append((task, draft, want, sent, predicted))
+        self.assertEqual(mismatches, [], "task, draft, expected, app, offline")
+        print(f"PASS {len(observed)} task/draft score pairs (integer rule, Swift service and offline gates)")
 
     def cli_reuses(self, home):
         """The CLI lists the app's cached row as the request it is, with Jev down and never asked."""

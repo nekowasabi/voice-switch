@@ -464,13 +464,13 @@ def non_json_constant(name: str) -> NoReturn:
 
 
 def triage_answers(answers: object) -> Answers | None:
-    """Return the table and gate Nouls, or None when any is missing.
+    """Return the table and gate probabilities, or None for an invalid answer.
 
     The app's rule for a reply and a cache line alike (TriageClassifier.complete):
     a gate read as missing counts as 0 and would hide session talk or a memo.
     """
     if not valid_answers(answers) or not all(
-        number(answers.get(qid)) for qid in GATE_IDS
+        probability(answers.get(qid)) for qid in GATE_IDS
     ):
         return None
     return {qid: answers[qid] for qid in (*QUESTION_IDS, *GATE_IDS)}
@@ -862,38 +862,80 @@ def gate(
     return "memo" if keep >= keep_line else None
 
 
+def label_outcome(prediction: str) -> str:
+    """Map an exact route to the broader outcome stored by TriageFiles.label."""
+    if prediction in ("route:self_task", "route:write_text"):
+        return "memo"
+    return prediction
+
+
 def route(
     kind: str, answers: Mapping[str, float] | None, lines: Mapping[str, float],
+    *, exact_kind: bool = False,
 ) -> str:
     """Return where the app sends a row with exactly one action kind."""
-    if kind in ("self_task", "write_text"):
-        return "memo"
     if (kind in ("look_up", "delegate")
             and (answers or {}).get("needs_local", 0) >= lines["review"]):
         return "review"
-    return f"route:{kind}"
+    prediction = f"route:{kind}"
+    return prediction if exact_kind else label_outcome(prediction)
+
+
+def _light_kind(
+    kinds: list[str], answers: Mapping[str, float], thresholds: Mapping[str, Band],
+) -> str | None:
+    """Resolve a light route with all kinds configured, before verification."""
+    rescue_score, rescue_lead = 0.55, 0.30
+    dominant_score, dominant_lead = 0.85, 0.15
+    rival_score, rival_distance = 0.5, 0.25
+
+    def score(kind: str) -> float:
+        return answers.get(f"kind_{kind}", 0)
+
+    best = max(kinds or KINDS, key=score)
+    top = score(best)
+    for kind in KINDS:
+        if kind == best:
+            continue
+        rival = score(kind)
+        lead = math.nextafter(top, math.inf) - rival
+        no = thresholds.get(f"kind_{kind}", DEFAULT_BAND)["no"]
+        if not kinds:
+            if top < rescue_score or rival > no or lead < rescue_lead:
+                return None
+        elif top >= dominant_score and lead >= dominant_lead:
+            continue
+        elif (kind in kinds
+              or (rival > no and (rival >= rival_score or lead < rival_distance))):
+            return None
+    return best
 
 
 def outcome(
-    text: str, destinations: Sequence[str], answers: Mapping[str, float] | None,
-    origin: str | None = None, lines: Mapping[str, float] = GATE_LINES,
+    row: Classified, lines: Mapping[str, float] = GATE_LINES,
+    *, thresholds: Mapping[str, Band] | None = None, exact_kind: bool = False,
 ) -> str:
-    """Return where the app sends a row (TriageService.classify).
+    """Estimate the classification gates before verification and route exceptions.
 
-    "drop" (journal only), "memo", "review", or "route:<kind>". Not here: the app's
-    extra check for a heavy route or an automatic bot request, which can still move
-    a route to review.
+    Assume all kinds have light routes. The app labels self_task and write_text
+    as "memo". Missing answers are not a prediction of "drop".
     """
+    entry, _, destinations, answers = row
+    if answers is None:
+        return "missing"
     if destinations == ["filler"]:
         return "drop"
-    kept = gate(text, destinations, answers, origin, lines)
-    if answers and talks_to_session(text, answers, lines):
+    kept = gate(entry.text, destinations, answers, entry.origin, lines)
+    if talks_to_session(entry.text, answers, lines):
         return "memo" if kept == "memo" else "drop"  # never a bot route
     kinds = [d.removeprefix("action:") for d in destinations if d.startswith("action:")]
-    if len(kinds) == 1:
-        return route(kinds[0], answers, lines)
-    if len(kinds) > 1 or (destinations == ["unjudged:kind"] and kept != "memo"):
-        return "review"
+    if (destinations == ["unjudged:kind"]
+            and answers.get("keep_note", 0) >= lines["keep"]):
+        return "memo"
+    if kinds or destinations == ["unjudged:kind"]:
+        chosen = _light_kind(kinds, answers, thresholds or {})
+        return (route(chosen, answers, lines, exact_kind=exact_kind)
+                if chosen else "review")
     return "memo" if kept == "memo" else "drop"
 
 

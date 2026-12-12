@@ -16,6 +16,7 @@ final class HistoryCopyButton: NSButton {
     var entryID = UUID()
 }
 
+@MainActor
 final class HistoryPanel: NSObject {
     static let shared = HistoryPanel()
     private var panel: NSPanel?
@@ -25,8 +26,10 @@ final class HistoryPanel: NSObject {
     override init() {
         super.init()
         refresh = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            guard let self, let panel = self.panel, panel.isVisible else { return }
-            self.render(panel)
+            MainActor.assumeIsolated {
+                guard let self, let panel = self.panel, panel.isVisible else { return }
+                self.render(panel)
+            }
         }
     }
 
@@ -56,7 +59,8 @@ final class HistoryPanel: NSObject {
         if entries.isEmpty { stack.addArrangedSubview(NSTextField(labelWithString: "履歴はありません")) }
         for entry in entries {
             let preview = String(entry.text.replacingOccurrences(of: "\n", with: " ").prefix(100))
-            let button = HistoryCopyButton(title: "コピー [\(entry.origin.rule.rawValue)] \(preview)",
+            let title = entry.originalRetained ? "原文をコピー" : "コピー"
+            let button = HistoryCopyButton(title: "\(title) [\(entry.origin.rule.rawValue)] \(preview)",
                                            target: self, action: #selector(copyEntry(_:)))
             button.entryID = entry.id
             stack.addArrangedSubview(button)
@@ -101,7 +105,7 @@ enum MacWakeShortcuts {
             let result = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
                                            nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
             guard result == noErr, id.signature == MacWakeShortcuts.signature else { return OSStatus(eventNotHandledErr) }
-            if id.id == 1 { HistoryPanel.shared.show() }
+            if id.id == 1 { Task { @MainActor in HistoryPanel.shared.show() } }
             if id.id == 2 { Hotkeys.requestStart() }
             if id.id == 3 { MacWakeShortcuts.copyNewestHistory() }
             if id.id == 4, let line = WakeMissLabel.shared.record() { log(line) }

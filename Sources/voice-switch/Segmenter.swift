@@ -37,7 +37,17 @@ public struct Segmenter {
     public init(cfg: Config) { self.cfg = cfg }
 
     public var noiseFloor: Float { floor }
-    public var threshold: Float { max(floor * (cfg.vadRatio ?? 3), cfg.vadMinRMS ?? 0.005) }
+    public var whisperRMS: Float? { cfg.whisperMode == true ? max(0.0002, 1.5 * floor) : nil }
+    private var relative: Float { floor * (cfg.vadRatio ?? 3) }
+    private var minimum: Float { cfg.vadMinRMS ?? 0.005 }
+    private var quietRoom: Bool { cfg.whisperMode == true && relative < minimum / 2 }
+
+    public var threshold: Float {
+        guard quietRoom else { return max(relative, minimum) }
+        // Why: A lower release threshold keeps weak consonants together without making noise open an utterance.
+        let onset = max(relative, 0.0002)
+        return min(minimum, utt.isEmpty ? onset : max(1.5 * floor, onset / 2))
+    }
     public var isSkipping: Bool { skipping }
 
     // The floor only adapts while quiet, so steady sound above the threshold reads as speech forever. Once the
@@ -55,7 +65,10 @@ public struct Segmenter {
         lastWasEnergy = rms > threshold
         let speech = lastWasEnergy || voice
         // Track the noise floor only while quiet, so speech does not raise it.
-        if !speech && adaptFloor { floor = floor * 0.95 + rms * 0.05 }
+        if !speech && adaptFloor {
+            let weight: Float = quietRoom && rms < floor ? 0.2 : 0.05
+            floor = floor * (1 - weight) + rms * weight
+        }
         return speech
     }
 
@@ -133,7 +146,9 @@ public struct Segmenter {
         // Too long to be a wake word (dictation or steady noise): stop buffering and
         // wait for silence so a tail fragment of the dictation is never judged alone.
         var head: Event?
-        if utt.count <= maxFrames + hangover {
+        // Why: If the cap and silence coincide, a tail without a preceding head would discard the wake word.
+        let closing = silent >= hangover
+        if utt.count <= maxFrames + hangover || (!skipping && closing) {
             utt.append(f)
         } else if !skipping {
             skipping = true
@@ -145,12 +160,12 @@ public struct Segmenter {
             tailFrames.append(f)
             if tailFrames.count > maxFrames + hangover { tailFrames.removeFirst() }
         }
-        guard silent >= hangover else { return head }
+        guard closing else { return head }
         let done = !skipping && utt.count - hangover >= minFrames ? Event.utterance(Array(utt.joined()))
             : skipping && !tailFrames.isEmpty ? Event.tail(Array(tailFrames.joined())) : nil
         utt = []; ring = []; tailFrames = []; skipping = false; lastProbe = 0
         levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false
-        return done ?? head
+        return done
     }
 }
 

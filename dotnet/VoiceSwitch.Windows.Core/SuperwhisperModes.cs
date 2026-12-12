@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace VoiceSwitch.Windows.Core;
 
@@ -41,6 +42,43 @@ public enum SuperwhisperRun
 // processingTime 0 and an empty result; only a filled duration says it has judged the audio.
 public static class SuperwhisperRuns
 {
+    // Why: a size or similarity threshold misses one changed digit. Keep decimal points and signs significant.
+    public static bool ChangedTranscript(string original, string polished, IReadOnlyDictionary<string, string>? replacements)
+    {
+        static string Content(string text) => text.Replace("、", "").Replace("。", "").Trim();
+        static IEnumerable<string> NumericParts(string text) =>
+            Regex.Matches(text, @"[\d+\-−.％%＋－．]+").Select(match => match.Value);
+        var before = Content(original);
+        var after = Content(polished);
+        if (before.Length == 0) return false;
+        if (!NumericParts(original).SequenceEqual(NumericParts(polished))) return true;
+        if (before == after) return false;
+        var rules = replacements?.Where(pair => !string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+            .OrderByDescending(pair => pair.Key.Length).ToLookup(pair => pair.Key[0]);
+
+        // Consume each match once. Replacing in an intermediate string would allow chained rewrites.
+        bool Matches(string source)
+        {
+            var i = 0;
+            var j = 0;
+            while (i < source.Length && j < after.Length)
+            {
+                if (rules?[source[i]].FirstOrDefault(pair => source.AsSpan(i).StartsWith(pair.Key, StringComparison.Ordinal)
+                    && after.AsSpan(j).StartsWith(pair.Value, StringComparison.Ordinal)) is { Key: not null } rule)
+                {
+                    i += rule.Key.Length;
+                    j += rule.Value.Length;
+                }
+                else if (source[i++] != after[j++]) return false;
+            }
+            return i == source.Length && j == after.Length;
+        }
+        if (Matches(before)) return false;
+        foreach (var filler in new[] { "えーと", "ええと" })
+            if (before.StartsWith(filler, StringComparison.Ordinal)) return !Matches(before[filler.Length..].TrimStart());
+        return true;
+    }
+
     public static SuperwhisperRun Classify(JsonElement meta)
     {
         var judged = (meta.TryGetProperty("duration", out var time) || meta.TryGetProperty("processingTime", out time))
@@ -60,7 +98,7 @@ public static class SuperwhisperRuns
         _ => false
     };
 
-    private static string Text(JsonElement meta, string name) =>
+    public static string Text(JsonElement meta, string name) =>
         meta.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
 }
 
@@ -93,12 +131,15 @@ public static class SuperwhisperModes
         catch (JsonException) { return false; }
     }
 
-    public static bool UsesLanguageModel(string? wanted, IEnumerable<string> modeJsons)
+    public static bool UsesLanguageModel(string? wanted, IEnumerable<string> modeJsons, string? activeMode = null)
     {
-        if (string.IsNullOrWhiteSpace(wanted)) return false;
         var jsons = modeJsons.ToArray();
-        var key = ResolveKey(wanted, jsons);
-        return key is not null && jsons.Any(json => Field(json, "key") == key && !string.IsNullOrEmpty(Field(json, "languageModelID")));
+        return new[] { wanted, activeMode }.Any(mode =>
+        {
+            if (string.IsNullOrWhiteSpace(mode)) return false;
+            var key = ResolveKey(mode, jsons);
+            return key is not null && jsons.Any(json => Field(json, "key") == key && !string.IsNullOrEmpty(Field(json, "languageModelID")));
+        });
     }
 
     public static string? ActiveMode(string? preferencesJson) =>

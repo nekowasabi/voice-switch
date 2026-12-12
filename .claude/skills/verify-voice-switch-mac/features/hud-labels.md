@@ -11,7 +11,7 @@ A 64x40 HUD at the top center of the focused display shows the dictation from th
 - `done` (green check): superwhisper's run is judged (`delivery: done`, `superwhisper direct: done`); shown 1 s, then the HUD closes.
 - `failed` (red cross): no result within 30 s or no words; shown 3 s, then hidden.
 - `followup` (loop arrow): continuous listening after a wake-word dictation.
-- `saved` (green check over a rule): an automatic recording went to history; click opens the history panel; hidden after 1.5 s.
+- `saved` (underlined green check) appears for an automatic recording or a wake dictation whose original transcript was retained after a rewrite. Click to open history. It hides after 1.5 s.
 - `paused` (two bars) / `resumed` (play triangle): the `pauseShortcut` hotkey (or the menu item) toggled listening; shown 1 s over any other glyph, which then comes back.
 
 Acceptance, checked by `$V hud`:

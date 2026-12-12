@@ -106,6 +106,8 @@ public static class Program
                             dryRun: effectiveDryRun,
                             onTranscribed: TmuxPaneRouter.RouteAsync,
                             superwhisperMode: config.Dictation.SuperwhisperMode,
+                            preserveTranscriptModeNames: config.Dictation.PreserveTranscriptModeNames,
+                            transcriptReplacements: config.Dictation.TranscriptReplacements,
                             sharedRoot: RegisteredSuperwhisperHandoff.DefaultSharedRoot());
                     }
 

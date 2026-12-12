@@ -32,8 +32,22 @@ public sealed class Segmenter
     public bool HasOpenUtterance => utterance.Count > 0;
     public bool IsSkipping => skipping;
     public float Floor => floor;
+    public float? WhisperRms => config.WhisperMode == true ? Math.Max(0.0002f, 1.5f * floor) : null;
     public float LastRms => lastRms;
-    public float Threshold => Math.Max(floor * (config.VadRatio ?? 3f), config.VadMinRMS ?? 0.005f);
+    private float Relative => floor * (config.VadRatio ?? 3f);
+    private float Minimum => config.VadMinRMS ?? 0.005f;
+    private bool QuietRoom => config.WhisperMode == true && Relative < Minimum / 2;
+
+    public float Threshold
+    {
+        get
+        {
+            if (!QuietRoom) return Math.Max(Relative, Minimum);
+            // Why: A lower release threshold keeps weak consonants together without making noise open an utterance.
+            var onset = Math.Max(Relative, 0.0002f);
+            return Math.Min(Minimum, HasOpenUtterance ? Math.Max(1.5f * floor, onset / 2) : onset);
+        }
+    }
 
     // The floor only adapts while quiet, so steady sound above the threshold reads as speech forever. Once the
     // recognizer heard no wake word in the over-cap head, that sound is the room, and its mean level becomes the floor.
@@ -118,7 +132,9 @@ public sealed class Segmenter
         levelSum += lastRms;
         levelCount++;
         SegmenterEvent? head = null;
-        if (utteranceSamples <= maxSamples + hangoverSamples)
+        // Why: If the cap and silence coincide, a tail without a preceding head would discard the wake word.
+        var closing = silentSamples >= hangoverSamples;
+        if (utteranceSamples <= maxSamples + hangoverSamples || (!skipping && closing))
         {
             utterance.Add(frame);
             utteranceSamples += frame.Length;
@@ -136,7 +152,7 @@ public sealed class Segmenter
             if (tail.Count > utterance.Count) tail.RemoveAt(0);
         }
 
-        if (silentSamples < hangoverSamples)
+        if (!closing)
         {
             return head;
         }
@@ -153,7 +169,7 @@ public sealed class Segmenter
         silentSamples = 0;
         lastProbeSamples = 0;
         skipping = false;
-        return done ?? head;
+        return done;
     }
 
     public SegmenterEvent? Flush()
@@ -193,7 +209,8 @@ public sealed class Segmenter
         var speech = rms > Threshold;
         if (!speech && AdaptFloor)
         {
-            floor = floor * 0.95f + rms * 0.05f;
+            var weight = QuietRoom && rms < floor ? 0.2f : 0.05f;
+            floor = floor * (1 - weight) + rms * weight;
         }
 
         return speech;

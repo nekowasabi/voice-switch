@@ -66,10 +66,12 @@ func jsonStringField(_ json: String, _ name: String) -> String? {
     return value
 }
 
-public func superwhisperModeUsesLLM(_ wanted: String?, modeJsons: [String]) -> Bool {
-    guard let wanted, let key = resolveSuperwhisperModeKey(wanted, modeJsons: modeJsons) else { return false }
-    return modeJsons.contains { json in
-        jsonStringField(json, "key") == key && !(jsonStringField(json, "languageModelID") ?? "").isEmpty
+public func superwhisperModeUsesLLM(_ wanted: String?, activeMode: String? = nil, modeJsons: [String]) -> Bool {
+    [wanted, activeMode].contains { mode in
+        guard let mode, let key = resolveSuperwhisperModeKey(mode, modeJsons: modeJsons) else { return false }
+        return modeJsons.contains { json in
+            jsonStringField(json, "key") == key && !(jsonStringField(json, "languageModelID") ?? "").isEmpty
+        }
     }
 }
 
@@ -85,28 +87,102 @@ public func superwhisperAutoPasteDisabled(_ wanted: String?, modeJsons: [String]
     return !value.boolValue
 }
 
+// Why: a size or similarity threshold misses one changed digit. Keep decimal points and signs significant.
+private func changedTranscript(_ original: String, _ polished: String, replacements: [String: String]?) -> Bool {
+    func content(_ text: String) -> String {
+        text.filter { $0 != "、" && $0 != "。" }.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    func numericParts(_ text: String) -> [String] {
+        let characters = CharacterSet.decimalDigits.union(CharacterSet(charactersIn: "+-−.％%＋－．"))
+        return text.unicodeScalars.split { !characters.contains($0) }.map(String.init)
+    }
+    let before = content(original)
+    let after = content(polished)
+    if before.isEmpty { return false }
+    if numericParts(original) != numericParts(polished) { return true }
+    if before == after { return false }
+    let approved = (replacements ?? [:]).filter { key, value in
+        !key.allSatisfy(\.isWhitespace) && !value.allSatisfy(\.isWhitespace)
+    }.sorted { $0.key.count > $1.key.count }
+    let rules = Dictionary(grouping: approved, by: { $0.key.first })
+
+    // Consume each match once. Replacing in an intermediate string would allow chained rewrites.
+    func matches(_ input: Substring) -> Bool {
+        var source = input
+        var output = after[...]
+        while !source.isEmpty && !output.isEmpty {
+            if let rule = rules[source.first]?.first(where: { source.hasPrefix($0.key) && output.hasPrefix($0.value) }) {
+                source = source.dropFirst(rule.key.count)
+                output = output.dropFirst(rule.value.count)
+            } else if source.removeFirst() != output.removeFirst() {
+                return false
+            }
+        }
+        return source.isEmpty && output.isEmpty
+    }
+    if matches(before[...]) { return false }
+    for filler in ["えーと", "ええと"] where before.hasPrefix(filler) {
+        return !matches(before.dropFirst(filler.count).drop(while: \.isWhitespace))
+    }
+    return true
+}
+
+public func protectedTranscriptModes(_ names: [String]?) -> Set<String> {
+    Set((names ?? []).filter { !$0.allSatisfy(\.isWhitespace) })
+}
+
 /// Polls superwhisper's recordings folder for the run that started at or after `since` (unix seconds).
-/// "" means the run finished without words; nil means no run finished within 30 s.
+/// "" means there is no deliverable text. nil means a timeout or ambiguous recording.
 /// waitForLLM: superwhisper writes `result` first and `llmResult` after its language model; it pastes per the mode active
 /// at that second write, so a temporary mode must stay until then (restoring at the first write pasted automatic recordings).
 /// onRun hears "started id=<run>" once per new run folder and "result id=<run> kind=<case>" when one is read, never the text.
 public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<String> = [], waitForLLM: Bool = false,
-                 onRun: (String) -> Void = { _ in }) async -> String? {
+                        preserveTranscriptModeNames: [String]? = nil, transcriptReplacements: [String: String]? = nil,
+                        onRetained: () -> Void = {},
+                        onRun: (String) -> Void = { _ in }) async -> String? {
+    let protected = protectedTranscriptModes(preserveTranscriptModeNames)
     var early: (id: String, text: String)?
     var seen: Set<String> = []
+    var observedFolders: Set<String> = []
     for _ in 0 ..< 300 {
-        runs: for (name, meta, run) in superwhisperRuns(in: dir, since: since, excluding: previousRuns) {
+        // Count folders across polls. A second writer may not have finished meta.json or may disappear.
+        let folders = recordingFolders(in: dir, since: since, excluding: previousRuns)
+        if !protected.isEmpty { observedFolders.formUnion(folders) }
+        if observedFolders.count > 1 {
+            onRun("multiple new recordings, result withheld")
+            return nil
+        }
+        runs: for (name, meta, run) in superwhisperRuns(in: dir, folders: folders) {
             if seen.insert(name).inserted { onRun("started id=\(name)") }
+            // Only trust this recording's mode. The active preference can change while processing.
+            let matches = protected.contains(meta["modeName"] as? String ?? "")
             switch run {
             case .unjudged: continue
             case .heardNothing: onRun("result id=\(name) kind=heardNothing"); return ""
-            case let .polished(text): onRun("result id=\(name) kind=polished"); return text
+            case let .polished(text):
+                if !protected.isEmpty, let original = meta["result"] as? String {
+                    if matches, changedTranscript(original, text, replacements: transcriptReplacements) {
+                        onRetained()
+                        onRun("result id=\(name) kind=retained")
+                        return original
+                    }
+                    if !matches, (meta["llmResult"] as? String ?? "").isEmpty {
+                        onRun("result id=\(name) kind=withheld")
+                        return ""
+                    }
+                }
+                onRun("result id=\(name) kind=polished")
+                return text
             case let .transcribed(text):
                 // Superwhisper pastes only at the language model's write; a run that can still paste is not
                 // done, whichever mode the dictation ran in. (Waiting used to need a temporary mode switch.)
-                guard waitForLLM || run.inFlight(meta: meta) else { onRun("result id=\(name) kind=transcribed"); return text }
+                let needsTransformation = !protected.isEmpty && !matches
+                guard needsTransformation || waitForLLM || run.inFlight(meta: meta) else {
+                    onRun("result id=\(name) kind=transcribed")
+                    return text
+                }
                 // The newest judged run is ours; an older finished run must not stand in while it waits.
-                early = (name, text)
+                if protected.isEmpty { early = (name, text) }
                 break runs
             }
         }
@@ -144,12 +220,23 @@ public enum SuperwhisperRun: Equatable {
     }
 }
 
+private func recordingFolders(in dir: String, since: Int, excluding previousRuns: Set<String>) -> [String] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+    return names.filter { name in
+        guard !previousRuns.contains(name), let t = Int(name), t >= since else { return false }
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: "\(dir)/\(name)", isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+}
+
 /// Newest first.
 public func superwhisperRuns(in dir: String, since: Int, excluding previousRuns: Set<String> = []) -> [(name: String, meta: [String: Any], run: SuperwhisperRun)] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
-    return names.sorted().reversed().compactMap { name in
-        guard !previousRuns.contains(name), let t = Int(name), t >= since,
-              let data = FileManager.default.contents(atPath: "\(dir)/\(name)/meta.json"),
+    superwhisperRuns(in: dir, folders: recordingFolders(in: dir, since: since, excluding: previousRuns))
+}
+
+private func superwhisperRuns(in dir: String, folders: [String]) -> [(name: String, meta: [String: Any], run: SuperwhisperRun)] {
+    folders.sorted().reversed().compactMap { name in
+        guard let data = FileManager.default.contents(atPath: "\(dir)/\(name)/meta.json"),
               let meta = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return (name, meta, SuperwhisperRun(meta: meta))
     }

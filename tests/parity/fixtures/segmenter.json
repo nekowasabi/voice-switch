@@ -1,10 +1,27 @@
 {
+  "whisper": {
+    "config": {"wakeWords": ["test"], "command": "true", "whisperMode": true, "vadMinRMS": 0.005},
+    "frames": [
+      {"count": 33, "level": 0.00005},
+      {"count": 10, "level": 0.0005},
+      {"count": 12, "level": 0.00015},
+      {"count": 10, "level": 0.0005},
+      {"count": 20, "level": 0.00005}
+    ]
+  },
   "selftest": {
     "quietFramesBefore": 7,
     "loudFrames": 17,
     "quietFramesAfter": 20,
     "expectedKind": "utterance",
     "minSamples": 481
+  },
+  "closesAtCap": {
+    "quietFramesBefore": 7,
+    "loudFrames": 78,
+    "quietFramesAfter": 10,
+    "expectedKind": "utterance",
+    "minSamples": 45600
   },
   "head": {
     "quietFramesBefore": 7,

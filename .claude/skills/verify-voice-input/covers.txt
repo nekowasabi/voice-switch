@@ -1,0 +1,42 @@
+Sources/voice-switch/MacApp.swift check
+Sources/voice-switch/MacApp.swift handoff
+Sources/voice-switch/Config.swift DictationConfig
+Sources/voice-switch/SuperwhisperModes.swift changedTranscript
+dotnet/VoiceSwitch.Windows.Core/SuperwhisperModes.cs SuperwhisperRuns
+dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs DictationConfig
+dotnet/VoiceSwitch.Windows/SuperwhisperHandoff.cs RegisteredSuperwhisperHandoff
+dotnet/VoiceSwitch.Windows/Program.cs Program.Run
+dotnet/VoiceSwitch.Windows/Tray/ProductionRuntimeFactory.cs ProductionRuntimeFactory.StartAsync
+Sources/voice-switch/Config.swift Config
+Sources/voice-switch/Segmenter.swift Segmenter
+Sources/voice-switch/WakeSafety.swift NoWakePolicy.whisperSamples
+dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs VoiceSwitchConfig
+dotnet/VoiceSwitch.Windows.Core/Segmenter.cs Segmenter
+dotnet/VoiceSwitch.Windows.Core/DictationCore.cs DictationAudio
+dotnet/VoiceSwitch.Windows.Core/NoWakePolicy.cs NoWakePolicy.WhisperSamples
+dotnet/VoiceSwitch.Windows/DictationRuntime.cs DictationRuntime
+tests/parity/fixtures/segmenter.json
+tests/parity/run_parity.py
+tests/parity/swift/main.swift
+Sources/voice-switch/SuperwhisperModes.swift SuperwhisperRun
+Sources/voice-switch/SuperwhisperModes.swift awaitResult
+Sources/voice-switch/PaneRoute.swift deliverWakeDictation
+Sources/voice-switch/PaneRoute.swift deliverThenJournal
+Sources/voice-switch/WakeSafety.swift DictationHistory
+Sources/voice-switch/WakeSafety.swift DictationHistoryEntry
+Sources/voice-switch/MacApp.swift HUD.historyAvailable
+Sources/voice-switch/MacWakeUI.swift HistoryPanel
+dotnet/VoiceSwitch.Windows.Core/DictationHistory.cs
+dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs DictationHud.HistoryAvailable
+dotnet/VoiceSwitch.Windows/Tray/HistoryWindow.cs HistoryWindow
+Sources/voice-switch/TriageClassifier.swift
+Sources/voice-switch/TriageService.swift classify
+Sources/voice-switch/TriageService.swift start
+Sources/voice-switch/TriageService.swift sendChoices
+Sources/voice-switch/TriageExecution.swift TriageExecution
+Sources/voice-switch/main.swift
+scripts/wake_latency_eval.py
+scripts/triage_gate_eval.py
+scripts/journal_triage.py outcome
+scripts/journal_triage.py triage_answers
+Sources/voice-switch/TriageFiles.swift cached
