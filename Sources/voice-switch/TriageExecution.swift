@@ -60,7 +60,7 @@ public enum TriageExecution {
     }
 
     enum Event {
-        case classify(String, Verdict, verified: Bool, flagged: Bool)
+        case classify(String, Verdict, routeIndex: Int = 0, verified: Bool, flagged: Bool)
         case graceExpire(String)
         case sendNow(String, TriageKind?, routeIndex: Int = 0)
         case fix(String, TriageKind?, routeIndex: Int = 0)
@@ -135,13 +135,13 @@ public enum TriageExecution {
         }
     }
 
-    private static func shown(_ verdict: Verdict, verified: Bool, flagged: Bool, rules: Rules) -> Stage {
+    private static func shown(_ verdict: Verdict, at index: Int, verified: Bool, flagged: Bool, rules: Rules) -> Stage {
         switch verdict {
         case .filler: return .hidden
         case .thought: return .listed
         case .unjudged: return .review
         case .kind(let kind):
-            return (!rules.contains(kind, at: 0) || (rules.isHeavy(kind, at: 0) && !verified) || flagged)
+            return (!rules.contains(kind, at: index) || (rules.isHeavy(kind, at: index) && !verified) || flagged)
                 ? .review : .pending
         }
     }
@@ -149,7 +149,7 @@ public enum TriageExecution {
     private static func rowTransition(_ state: State, _ event: Event, rules: Rules) -> (String, Transition)? {
         let id: String
         switch event {
-        case .classify(let value, _, _, _), .graceExpire(let value), .sendNow(let value, _, _),
+        case .classify(let value, _, _, _, _), .graceExpire(let value), .sendNow(let value, _, _),
              .fix(let value, _, _), .switchDestination(let value, _, _, _),
              .dismiss(let value), .start(let value), .run(let value), .fail(let value),
              .record(let value), .retry(let value, _), .confirmDone(let value):
@@ -160,11 +160,11 @@ public enum TriageExecution {
         guard let row = state.rows[id] else { return nil }
         var next = Transition(row: row)
         switch (row.stage, event) {
-        case (.said, .classify(_, let verdict, let verified, let flagged)):
+        case (.said, .classify(_, let verdict, let index, let verified, let flagged)):
             next.row.verdict = verdict
-            next.row.verified = next.row.kind.map { rules.isHeavy($0, at: 0) && verified } ?? false
-            if let kind = next.row.kind, rules.contains(kind, at: 0) { next.row.routeIndex = 0 }
-            let stage = shown(verdict, verified: verified, flagged: flagged, rules: rules)
+            next.row.verified = next.row.kind.map { rules.isHeavy($0, at: index) && verified } ?? false
+            if let kind = next.row.kind, rules.contains(kind, at: index) { next.row.routeIndex = index }
+            let stage = shown(verdict, at: index, verified: verified, flagged: flagged, rules: rules)
             next.persist(id, stage)
             if stage == .pending { next.effects.append(.schedule(id)) }
         case (.pending, .graceExpire):
