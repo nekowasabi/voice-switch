@@ -57,6 +57,7 @@ class Coverage(unittest.TestCase):
         self.assertEqual(plain["candidates"], 3)
         self.assertEqual(plain["initial_review_rate"], 1 / 3)
         self.assertEqual(plain["pending_to_review"], 1)
+        self.assertEqual(plain["send_starts"], {"timer": 0, "manual": 0, "unknown": 1})
         self.labels.write_bytes(b'\n'.join([
             b'{"id":"private-b","outcome":"drop"}', b'{"id":"private-b","outcome":"memo"}',
             b'{"id":"private-c","target":["action:self_task"]}', b'{"id":"private-missing","expect":"memo"}',
@@ -68,6 +69,23 @@ class Coverage(unittest.TestCase):
         self.assertEqual(joined["labels"], {"pending": 1, "review": 1, "other": 1, "unlabeled_candidates": 1,
                                             "unmatched": 1, "unreadable_lines": 3})
         self.assertEqual({**joined, "labels": None}, plain)
+
+    def test_only_executing_counts_each_send_attempt(self):
+        events = [
+            ("a", "pending", None), ("a", "pending", None),
+            ("a", "executing", "timer"), ("a", "failed", "timer"),
+            ("a", "executing", "manual"), ("a", "done", "manual"),
+            ("b", "pending", None), ("b", "executing", "manual"),
+            ("c", "executing", "private-future"), ("c", "done", None),
+            ("d", "executing", []), ("e", "executing", None),
+        ]
+        self.history.write_text("\n".join(json.dumps({
+            "id": "private-" + key, "stage": stage, "sendTrigger": trigger, "deadline": 1, "updatedAt": 1,
+        }) for key, stage, trigger in events))
+        got = self.evaluate()
+        self.assertEqual(got["send_starts"], {"timer": 1, "manual": 2, "unknown": 3})
+        self.assertEqual((got["utterances"], got["candidates"]), (5, 2))
+        self.assertIsNone(got["accuracy"])
 
     def test_broken_or_unavailable_first_classification_does_not_become_a_candidate(self):
         self.history.write_bytes(b'\n'.join([
@@ -86,7 +104,9 @@ class Coverage(unittest.TestCase):
     def test_no_file_is_not_an_empty_history(self):
         self.evaluate(success=False)
         self.history.write_text("")
-        self.assertIsNone(self.evaluate()["initial_review_rate"])
+        empty = self.evaluate()
+        self.assertIsNone(empty["initial_review_rate"])
+        self.assertEqual(empty["send_starts"], {"timer": 0, "manual": 0, "unknown": 0})
         self.evaluate(self.labels, success=False)
         self.evaluate("--sweep", success=False)
         self.evaluate("--recorded", success=False)

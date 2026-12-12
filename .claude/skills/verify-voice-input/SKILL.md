@@ -49,13 +49,23 @@ sh "$v/verify.sh" doctor
 
 ## 初回確認率の集計
 
-集計の同期コミットは `7040d96f099a941fb1d5aaaf959c3aa7e36c1465`。
+初回確認率と送信開始の集計の同期コミットは `a617ef9455deab35887e36999755519ce70d705b`。
 
 [ProposalCounts.tla](ProposalCounts.tla) の `FirstDecision` は、同じ発話に行が増えても最初の判定を維持し、自動候補から確認待ちに移った発話を一度だけ数える規則。最後の行で上書きすると、送信中や完了になった依頼が分母から消える。
 
 - `Read` は `scripts/triage_gate_eval.py` の `_proposals` に対応する。モデルの範囲は [集計試験](../../../tests/test_triage_coverage.py) の固定した追記順。破損行・ラベルの有無・出力に識別子を含めないことは `python3 tests/test_triage_coverage.py` で確認する。
 - `sh "$v/verify.sh" model` で検査し、/statechart では [counts-view.mjs](counts-view.mjs) を使う。コピーで `IF first[id] = "none"` を `IF TRUE` に変えると、送信中を記録したときに規則が破れる。
 - `full` の `evidence=` の値を `out` として、`python3 scripts/triage_gate_eval.py --proposals "$out/triage/clear/home/Library/Application Support/voice-switch/proposals.jsonl"` を実行する。完了後でも初回の自動候補は 1 件、初回確認率は 0、ラベルと正答率は `null` になる。
+
+## 送信開始の集計
+
+[SendStarts.tla](SendStarts.tla) の `EachStartOnce` は、送信を開始した試行だけを開始契機ごとに一度ずつ数える規則。再起動後の手動完了まで数えると、本人が送信を開始した回数を過大に見積もる。
+
+1. 初回と PR 前は `make build` と `sh "$v/verify.sh" doctor` の後、`python3 -B "$v/routes.py" "$(mktemp -d)/triage"` を実行する。分類の回答と猶予が同じでも、`clear` は `timer`、`send-now` は `manual` のみを数える。違反したら `proposals.jsonl` の `executing` 行の `sendTrigger` と `sent.txt` を照合する。
+2. 変更ごとに `sh "$v/verify.sh" model` と `python3 tests/test_triage_coverage.py` を実行する。/statechart では [starts-view.mjs](starts-view.mjs) を使う。発話 1 件、やり直し 1 回まで。書き込み成功を仮定し、送信の成否や正解率は測らない。旧版や不明な値は集計試験で確認する。
+3. PR 前に `python3 tests/triage_service_cases.py` で復元、手動完了、やり直し、送り先変更後のタイマーと手動送信を確認する。コピーで `Start` の条件を `event # "sendNow"` に変えると、タイマー満了、失敗、やり直しの順で手動開始を取りこぼす。実装のコピーでもやり直しをタイマー扱いに変え、この試験が失敗することを確かめる。
+
+`Expire`、`Send`、`Retry` は `TriageExecution.rowTransition` が受理した操作から `TriageService.apply` の同期的な送信中の記録まで。`Persist` は `TriageFiles.append` と `scripts/triage_gate_eval.py` の `_proposals` に対応する。`Restart` は `TriageService.start` の成否不明への復元。`Finish` は送信成功と [送ったことにする] の両方を含む。
 
 ## Evidence と Cleanup
 
