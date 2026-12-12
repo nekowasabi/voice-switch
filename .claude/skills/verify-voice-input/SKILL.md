@@ -39,6 +39,14 @@ sh "$v/verify.sh" doctor
 - `Expire`、`Start`、`Run` は `TriageExecution.rowTransition` の `graceExpire`、`start`、`run`。配送後の保存は範囲外。
 - 結果は毎回 /statechart で読み、[view.mjs](view.mjs) を使う。違反時は同じ得点の `proposals.jsonl` の段階と `sent.txt` を照合する。実物が送らなければモデルとのずれを調べる。得点や規則を緩めない。
 
+## 判定の読み取りと再起動
+
+[AnswerReview.tla](AnswerReview.tla) の `OnlyTrustedAutomatic` は、不正な回答や、送り先の変更で確認に回した依頼を本人の操作なしに送信・メモ保存しないという規則。破ると誤った宛先に発話が届く。
+
+- `Read` は `TriageClassifier.complete` を通る応答、`TriageFiles.cached` のキャッシュ、`TriageService.start` の保存行を扱う。表の 7 問は正常とし、残り 2 問を百分率で与える。キャッシュを使えないときの再判定は画面への話に固定する。
+- `Changed` と `Restart` は、猶予中に送り先を変更して起動し、元に戻してもう一度起動する場合。保存する段階を `pending` に戻したコピーでは、2 回目の起動で猶予が復活し誤送信する。保存失敗と配送失敗はこのモデルの範囲外。
+- `sh "$v/verify.sh" model` で両モデルを検査する。/statechart では [answer-view.mjs](answer-view.mjs) を使う。`python3 tests/triage_service_cases.py` と `python3 tests/test_journal_triage_cache_gates.py` で応答・キャッシュ・復元と本人の再選択を照合する。
+
 ## Evidence と Cleanup
 
 `evidence=` に示す一時ディレクトリに各試験のログ、合成 WAV、録音の見本、隔離した送信記録が残る。長期保存時は作成済みの保存先を `TMPDIR` に指定する。実行ごとに新しいディレクトリを作る。常駐アプリを起動しない。子プロセスは終了し、証拠は残す。個人の設定や認証情報を試験へ持ち込まない。
@@ -47,4 +55,4 @@ sh "$v/verify.sh" doctor
 
 ## 同期
 
-同期コミットは `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
+依頼の同期コミットは `46d5b01754e865a2d1ffb94eae78f3507c0b46da`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。

@@ -13,7 +13,7 @@ Init == /\ sample \in Samples /\ stage = "input"
         /\ saved = IF Origin \in {"stored","changed"} THEN "pending" ELSE "none"
 
 \* TriageClassifier.complete, used by probabilities, TriageFiles.cached and start.
-Accepted == TRUE
+Accepted == \A i \in {2,3}: 0 <= sample[i] /\ sample[i] <= 100
 Read ==
     /\ stage = "input" /\ Origin # "changed"
     /\ stage' = IF ~Accepted THEN IF Origin = "cache" THEN "refresh" ELSE "review"
@@ -25,7 +25,7 @@ Refresh == /\ stage = "refresh" /\ stage' = "listed" /\ UNCHANGED <<sample, save
 \* TriageService.start sees that the saved route was replaced during shutdown.
 Changed ==
     /\ stage = "input" /\ Origin = "changed"
-    /\ stage' = "held" /\ saved' = "pending"
+    /\ stage' = "held" /\ saved' = "review"
     /\ UNCHANGED sample
 Restart ==
     /\ stage = "held" /\ stage' = saved
