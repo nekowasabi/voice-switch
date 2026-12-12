@@ -49,7 +49,7 @@ sh "$v/verify.sh" doctor
 
 ## 初回確認率の集計
 
-集計の同期コミットは `7040d96f099a941fb1d5aaaf959c3aa7e36c1465`。
+初回確認率と送信開始の集計の同期コミットは `a617ef9455deab35887e36999755519ce70d705b`。
 
 [ProposalCounts.tla](ProposalCounts.tla) の `FirstDecision` は、同じ発話に行が増えても最初の判定を維持し、自動候補から確認待ちに移った発話を一度だけ数える規則。最後の行で上書きすると、送信中や完了になった依頼が分母から消える。
 
@@ -61,7 +61,7 @@ sh "$v/verify.sh" doctor
 
 [SendStarts.tla](SendStarts.tla) の `EachStartOnce` は、送信を開始した試行だけを開始契機ごとに一度ずつ数える規則。再起動後の手動完了まで数えると、本人が送信を開始した回数を過大に見積もる。
 
-1. 初回と PR 前は `make build` と `sh "$v/verify.sh" doctor` の後、`python3 -B "$v/routes.py" "$(mktemp -d)/triage"` を実行する。分類の回答と猶予が同じでも、`clear` と `send-now` の開始契機が異なることを確認する。
+1. 初回と PR 前は `make build` と `sh "$v/verify.sh" doctor` の後、`python3 -B "$v/routes.py" "$(mktemp -d)/triage"` を実行する。分類の回答と猶予が同じでも、`clear` は `timer`、`send-now` は `manual` のみを数える。違反したら `proposals.jsonl` の `executing` 行の `sendTrigger` と `sent.txt` を照合する。
 2. 変更ごとに `sh "$v/verify.sh" model` と `python3 tests/test_triage_coverage.py` を実行する。/statechart では [starts-view.mjs](starts-view.mjs) を使う。発話 1 件、やり直し 1 回まで。書き込み成功を仮定し、送信の成否や正解率は測らない。旧版や不明な値は集計試験で確認する。
 3. PR 前に `python3 tests/triage_service_cases.py` で復元、手動完了、やり直し、送り先変更後のタイマーと手動送信を確認する。コピーで `Start` の条件を `event # "sendNow"` に変えると、タイマー満了、失敗、やり直しの順で手動開始を取りこぼす。実装のコピーでもやり直しをタイマー扱いに変え、この試験が失敗することを確かめる。
 
