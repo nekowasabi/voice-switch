@@ -50,4 +50,4 @@ python3 tests/triage_service_cases.py
 - `GraceExpire` は `TriageService.armTimer` から `execute` が送信を開始するまで。
 - `Config.swift` の `TriageSettings.Route` と、`TriagePanel.render` が使う `routeName` は Swift 試験で照合する。
 
-照合元は `5c5d895`。`TriageService.initialRouteIndex` を経て選んだ候補が `Selected` に対応する。変更時は実装の対応箇所と検査を照合してから記録を更新する。
+照合元は `923e383`。`TriageService.initialRouteIndex` で選んだ候補が `Selected` に対応する。助詞を伴う文の `requestsAction` と取り消しの `withdrawn` は `tests/triage_service/main.swift` の `checkCallNames` が検査する。変更時は対応箇所と検査を照合してから記録を更新する。
