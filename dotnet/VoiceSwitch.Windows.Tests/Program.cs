@@ -3338,12 +3338,14 @@ static bool DictationPhasesAndTargetAcrossTwoDictations()
     var frames = ThreeUtteranceFrames().ToList();
     AddFrames(frames, 12, loud: true);
     AddFrames(frames, 12, loud: false);
-    var observer = new PhaseRecorder();
+    // Why: a cold start can outlast a timed pause and batch the wake and stop into a single Ended notification.
+    using var phasePublished = new SemaphoreSlim(0);
+    var observer = new PhaseRecorder(_ => phasePublished.Release());
     var handoff = new RecordingDictationHandoff();
     var window = 0x41;
     var runtime = new WindowsDictationRuntime(
         DictationRuntimeTestConfig(endSilenceMs: 5000),
-        new FixturePcmCapture(frames, [24, 48, 72]),
+        new FixturePcmCapture(frames, [24, 48, 72]) { WaitAfterFrame = phasePublished.WaitAsync },
         Recognizing("wakebody", "stop", "wakebody", "stop"),
         handoff,
         dryRun: true,

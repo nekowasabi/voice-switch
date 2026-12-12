@@ -140,13 +140,13 @@ sealed class FixturePcmCapture : IPcmCapture
 {
     private readonly IReadOnlyList<PcmFrame> frames;
     private readonly IReadOnlyCollection<int> delayAfterFrames;
+    public Func<CancellationToken, Task> WaitAfterFrame { get; init; } = token => Task.Delay(100, token);
 
     public FixturePcmCapture(IReadOnlyList<PcmFrame> frames, int? delayAfterFrame = null)
         : this(frames, delayAfterFrame is int index ? [index] : [])
     {
     }
 
-    // A 100 ms pause after each listed frame lets a queued recognition land before the next frames arrive.
     public FixturePcmCapture(IReadOnlyList<PcmFrame> frames, IReadOnlyCollection<int> delayAfterFrames)
     {
         this.frames = frames;
@@ -161,7 +161,7 @@ sealed class FixturePcmCapture : IPcmCapture
             yield return frames[i];
             if (delayAfterFrames.Contains(i))
             {
-                await Task.Delay(100, cancellation);
+                await WaitAfterFrame(cancellation);
             }
 
             await Task.Yield();
