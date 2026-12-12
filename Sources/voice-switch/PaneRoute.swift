@@ -653,17 +653,18 @@ public func routeDictation(_ text: String) async -> RouteResult {
 /// text went before DictationHistory.add sees it, so a row a pane or Superwhisper's auto-paste delivered never reaches triage.
 /// Nil when nothing was routed (history refused the row).
 public func deliverWakeDictation(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int, policy: AutomaticTranscriptPolicy,
-                          history: DictationHistory = .shared, mayRoute: (String) -> Bool = dictationMayRouteToPane,
+                          originalRetained: Bool = false, history: DictationHistory = .shared, mayRoute: (String) -> Bool = dictationMayRouteToPane,
                           route: (String) async -> RouteResult = routeDictation) async -> RouteResult? {
     guard mayRoute(text) else {
         // No pane matches locally, so route never sends (decideRoute case 0); it still logs the scan.
         DictationJournal.note(id, delivery: .paste)
-        guard history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
+        guard history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy,
+                          originalRetained: originalRetained) else { return nil }
         return await route(text)
     }
     var result = RouteResult.notRouted
     guard await deliverThenJournal(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy,
-                                   history: history, attempt: {
+                                   originalRetained: originalRetained, history: history, attempt: {
         result = await route(text)
         // Wake audio runs in an auto-paste mode, so Superwhisper has pasted the text unless the pane took it.
         return .reached(.pane, delivered: result.disposition == .sent, superwhisperPasted: true)
@@ -686,10 +687,12 @@ extension JournalDelivery {
 /// Nil when history refused the text; the attempt has not run then.
 @discardableResult
 public func deliverThenJournal(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy,
-                               history: DictationHistory = .shared, attempt: () async -> JournalDelivery) async -> JournalDelivery? {
+                               originalRetained: Bool = false, history: DictationHistory = .shared,
+                               attempt: () async -> JournalDelivery) async -> JournalDelivery? {
     guard history.admits(text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
     let delivery = await attempt()
     DictationJournal.note(id, delivery: delivery)
-    history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy, attempted: true)
+    history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy, attempted: true,
+                originalRetained: originalRetained)
     return delivery
 }

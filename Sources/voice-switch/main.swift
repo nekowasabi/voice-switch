@@ -49,7 +49,7 @@ if mode == "--enroll-speaker" {
         ("processing", { hud.show(.idle); hud.deliver(.processing) }),
         ("failed", { hud.deliver(.failed) }),
         ("done", { hud.deliver(.done) }),
-        // historyAvailable relabels only when the newest history entry is automatic.
+        // An automatic recording shows the same saved glyph as a retained original.
         ("history", {
             hud.show(.idle)
             DictationHistory.shared.add(id: UUID(), text: "hud label proof", origin: WakeOrigin(rule: .autoB, inputIdleSeconds: nil))

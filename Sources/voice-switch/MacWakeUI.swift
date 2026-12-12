@@ -56,7 +56,8 @@ final class HistoryPanel: NSObject {
         if entries.isEmpty { stack.addArrangedSubview(NSTextField(labelWithString: "履歴はありません")) }
         for entry in entries {
             let preview = String(entry.text.replacingOccurrences(of: "\n", with: " ").prefix(100))
-            let button = HistoryCopyButton(title: "コピー [\(entry.origin.rule.rawValue)] \(preview)",
+            let title = entry.originalRetained ? "原文をコピー" : "コピー"
+            let button = HistoryCopyButton(title: "\(title) [\(entry.origin.rule.rawValue)] \(preview)",
                                            target: self, action: #selector(copyEntry(_:)))
             button.entryID = entry.id
             stack.addArrangedSubview(button)

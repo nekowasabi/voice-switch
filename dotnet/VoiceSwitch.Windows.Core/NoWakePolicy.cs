@@ -174,6 +174,36 @@ public static class NoWakePolicy
     public static int AgreedForGate(string a, string b) =>
         AgreedCharacters(AgreementText(a), AgreementText(b));
 
+    // Why: Require two 10 ms windows above room noise and ignore each peak so an isolated click cannot extend speech.
+    public static ReadOnlySpan<short> WhisperSamples(ReadOnlySpan<short> samples, float rms, bool padded = false)
+    {
+        const int window = 160; // 16 kHz
+        var first = samples.Length;
+        var last = 0;
+        var previous = false;
+        for (var start = 0; start < samples.Length; start += window)
+        {
+            var end = Math.Min(start + window, samples.Length);
+            float energy = 0, peak = 0;
+            foreach (var sample in samples[start..end])
+            {
+                var level = sample / 32768f;
+                var power = level * level;
+                energy += power;
+                peak = Math.Max(peak, power);
+            }
+            var above = energy - peak > rms * rms * (end - start - 1);
+            if (previous && above)
+            {
+                first = Math.Min(first, start - window);
+                last = end;
+            }
+            previous = above;
+        }
+        if (first >= last) return [];
+        return padded ? samples[Math.Max(0, first - 12 * window)..Math.Min(samples.Length, last + 15 * window)] : samples[first..last];
+    }
+
     // Active (non-quiet) span of samples between the first and last sample at or above the speech amplitude threshold.
     public static int ActiveSampleCount(ReadOnlySpan<short> samples)
     {

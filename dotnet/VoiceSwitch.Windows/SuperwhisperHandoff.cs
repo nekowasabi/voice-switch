@@ -24,6 +24,8 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
     private readonly Func<TimeSpan, Task> delay;
     private readonly Func<string, Task<RouteResult>>? onTranscribed;
     private readonly string? superwhisperMode;
+    private readonly string[]? preserveTranscriptModeNames;
+    private readonly IReadOnlyDictionary<string, string>? transcriptReplacements;
     private readonly string preferencesPath;
     private readonly string modesDir;
     private readonly Func<WakeAction, string, CancellationToken, Task> post;
@@ -43,7 +45,9 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         string? preferencesPath = null,
         string? modesDir = null,
         Func<WakeAction, string, CancellationToken, Task>? post = null,
-        string? sharedRoot = null)
+        string? sharedRoot = null,
+        string[]? preserveTranscriptModeNames = null,
+        IReadOnlyDictionary<string, string>? transcriptReplacements = null)
     {
         this.root = root;
         // Earlier versions put a non-ASCII profile's root there, and a crash may have left its mode recovery behind.
@@ -56,6 +60,8 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         this.delay = delay ?? (span => Task.Delay(span));
         this.onTranscribed = onTranscribed;
         this.superwhisperMode = string.IsNullOrWhiteSpace(superwhisperMode) ? null : superwhisperMode.Trim();
+        this.preserveTranscriptModeNames = preserveTranscriptModeNames;
+        this.transcriptReplacements = transcriptReplacements;
         this.preferencesPath = preferencesPath ?? WindowsPaths.SuperwhisperPreferencesPath();
         this.modesDir = modesDir ?? WindowsPaths.SuperwhisperModesPath();
         if (!dryRun)
@@ -75,6 +81,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
     {
         // Nobody asked for an automatic recording, so it may only enter a mode verified not to paste.
         var controlled = audio.Wake.IsAutomatic;
+        var protect = HasProtectedModes(preserveTranscriptModeNames);
         // Keeps the file write and process launch off the runtime loop even though they start synchronously.
         await Task.Yield();
         if (dryRun)
@@ -84,6 +91,9 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
 
         if (DictationHistory.Shared.Select(audio.SessionId) is not null)
             return new HandoffResult(HandoffStatus.RecordedLocally, audio.SessionId, null, "duplicate session already retained");
+        var wav = HandoffWav(audio);
+        if (wav is null)
+            return new HandoffResult(HandoffStatus.NoResult, audio.SessionId, null, "no speech above room noise");
         var historyGeneration = DictationHistory.Shared.Generation;
         var wavPath = Path.Combine(root, $"{audio.SessionId:N}.wav");
         if (BuildFileIntakeArgument(wavPath) is not { } argument)
@@ -109,6 +119,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
             return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "no verified no-auto-paste mode; local history required");
         var (modeRequested, previousMode) = await EnterModeAsync(wantedMode, audio.Target);
         string? text = null;
+        var originalRetained = false;
         HashSet<string> previousRuns = [];
         var launched = false;
         var since = 0L;
@@ -116,7 +127,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         {
             if (controlled && (!modeRequested || !SuperwhisperModes.HasAutoPasteDisabled(wantedMode, ReadModes())))
                 return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "controlled mode not confirmed; local history required");
-            if (controlled)
+            if (controlled || protect)
             {
                 try { previousRuns = Directory.Exists(recordingsDir) ? Directory.GetDirectories(recordingsDir).Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.Ordinal) : []; }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -129,7 +140,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
                 Directory.CreateDirectory(root);
                 ValidateOwnedState(root);
                 ownsWav = true;
-                await File.WriteAllBytesAsync(wavPath, Pcm16Wav.Encode(TrimQuietTail(TrimQuietHead(audio.Samples.AsSpan()))), cancellation);
+                await File.WriteAllBytesAsync(wavPath, wav, cancellation);
                 Launch(argument);
                 launched = true;
             }
@@ -152,17 +163,21 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
                 restoreFocus(audio.Target);
             }
 
-            var waitForLlm = previousMode is not null && SuperwhisperModes.UsesLanguageModel(wantedMode, ReadModes());
+            var waitForLlm = (previousMode is not null || protect)
+                && SuperwhisperModes.UsesLanguageModel(wantedMode, ReadModes(), protect ? ReadActiveMode() : null);
+            HashSet<string>? observedFolders = protect ? [] : null;
             for (var i = 0; i < 300 && text is null; i++)
             {
-                text = FindResult(recordingsDir, since, previousRuns, waitForLlm);
+                text = FindResult(recordingsDir, since, previousRuns, waitForLlm,
+                    preserveTranscriptModeNames: preserveTranscriptModeNames, transcriptReplacements: transcriptReplacements,
+                    observedFolders: observedFolders, onRetained: () => originalRetained = true);
                 if (text is null)
                 {
                     await delay(Tick);
                 }
             }
 
-            if (text is null) text = FindResult(recordingsDir, since, previousRuns, acceptPending: true);
+            if (text is null && !protect) text = FindResult(recordingsDir, since, previousRuns, acceptPending: true);
 
             if (text is not null)
             {
@@ -175,7 +190,8 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
             // recovery state stays, and the next handoff or launch restores it once nothing is in flight.
             if (previousMode is not null)
             {
-                if (!launched || text is not null || ReadRuns(recordingsDir, since, previousRuns).Any(meta => SuperwhisperRuns.Classify(meta) != SuperwhisperRun.Unjudged))
+                if (!launched || text is not null || (!protect
+                    && ReadRuns(recordingsDir, since, previousRuns).Any(meta => SuperwhisperRuns.Classify(meta) != SuperwhisperRun.Unjudged)))
                     await RecoverOwnedAsync(root, audio.Target);
                 else
                     Log.Info($"superwhisper mode: kept {wantedMode} until the run finishes sid={audio.SessionId}");
@@ -194,7 +210,8 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
             : audio.Action is not null ? JournalDelivery.Action
             : onTranscribed is null ? JournalDelivery.Paste : null;
         JournalNotes.Note(audio.SessionId, delivery: delivery);
-        if (!DictationHistory.Shared.Add(audio.SessionId, text, audio.Wake, historyGeneration, audio.TranscriptPolicy))
+        if (!DictationHistory.Shared.Add(audio.SessionId, text, audio.Wake, historyGeneration, audio.TranscriptPolicy,
+                originalRetained: originalRetained && !controlled && audio.Action is null))
             return new HandoffResult(HandoffStatus.RecordedLocally, audio.SessionId, null, "transcript discarded");
         if (controlled)
             return new HandoffResult(HandoffStatus.Transcribed, audio.SessionId, null, "Superwhisper result added to history");
@@ -246,11 +263,21 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
             }
         }
 
-        // Wake-word audio never switches mode, so Superwhisper has already pasted unless the pane took it.
-        if (SuperwhisperModes.Decide(modeRequested, route.Disposition) == DictationDelivery.Superwhisper)
+        // Why: Superwhisper may already have pasted its rewrite. Offer the original without a second paste.
+        if (originalRetained)
+            Log.Info($"dictation: original retained, no second paste sid={audio.SessionId}");
+        else if (SuperwhisperModes.Decide(modeRequested, route.Disposition) == DictationDelivery.Superwhisper)
             Log.Info("dictation delivered: superwhisper");
 
         return new HandoffResult(HandoffStatus.Transcribed, audio.SessionId, null, "Superwhisper result found; WAV deleted");
+    }
+
+    private static byte[]? HandoffWav(DictationAudio audio)
+    {
+        var samples = audio.Samples.AsSpan();
+        if (audio.WhisperRms is not float rms) return Pcm16Wav.Encode(TrimQuietTail(TrimQuietHead(samples)));
+        var speech = NoWakePolicy.WhisperSamples(samples, rms, padded: true);
+        return speech.IsEmpty ? null : Pcm16Wav.Encode(speech);
     }
 
     // Superwhisper drops the first sentence of quiet speech when the file opens with the session's 300 ms preroll of
@@ -570,27 +597,40 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern int GetShortPathName(string longPath, StringBuilder shortPath, int bufferLength);
 
+    private static bool HasProtectedModes(string[]? names) =>
+        names?.Any(name => !string.IsNullOrWhiteSpace(name)) == true;
+
     // Superwhisper writes one <unix-seconds>/meta.json per run; the newest run at or after `since` is ours.
     // waitForLlm: it writes `result` first and `llmResult` after its language model, and pastes per the mode active at that
     // second write, so a temporary mode must stay until then (restoring at the first write pasted automatic recordings).
-    internal static string? FindResult(string recordingsDir, long sinceUnixSeconds, IReadOnlySet<string>? previousRuns = null, bool waitForLlm = false, bool acceptPending = false)
+    internal static string? FindResult(string recordingsDir, long sinceUnixSeconds, IReadOnlySet<string>? previousRuns = null,
+        bool waitForLlm = false, bool acceptPending = false, string[]? preserveTranscriptModeNames = null,
+        IReadOnlyDictionary<string, string>? transcriptReplacements = null, HashSet<string>? observedFolders = null,
+        Action? onRetained = null)
     {
-        foreach (var meta in ReadRuns(recordingsDir, sinceUnixSeconds, previousRuns))
+        var protect = HasProtectedModes(preserveTranscriptModeNames);
+        if (protect) observedFolders ??= [];
+        foreach (var meta in ReadRuns(recordingsDir, sinceUnixSeconds, previousRuns, observedFolders))
         {
+            if (protect && SuperwhisperRuns.Classify(meta) == SuperwhisperRun.Unjudged) return null;
             foreach (var key in new[] { "llmResult", "result" })
             {
-                if (meta.TryGetProperty(key, out var value)
-                    && value.ValueKind == JsonValueKind.String
-                    && value.GetString() is { Length: > 0 } text)
-                {
-                    // Superwhisper pastes only at the language model's write; a transcribed run whose language
-                    // model is still to run is not a result yet, whichever mode the dictation ran in. (Waiting
-                    // used to need a temporary mode switch.) acceptPending is the timed-out caller's fallback
-                    // to the raw text, so it skips this wait.
-                    var pending = SuperwhisperRuns.Classify(meta) == SuperwhisperRun.Transcribed && SuperwhisperRuns.InFlight(meta);
-                    if (key == "result" && !acceptPending && (waitForLlm || pending) && !meta.TryGetProperty("languageModelProcessingTime", out _)) return null;
-                    return text;
-                }
+                var text = SuperwhisperRuns.Text(meta, key);
+                if (text.Length == 0) continue;
+                // A pending transcript can still be transformed or redacted after this write.
+                var pending = SuperwhisperRuns.Classify(meta) == SuperwhisperRun.Transcribed && SuperwhisperRuns.InFlight(meta);
+                var finished = meta.TryGetProperty("languageModelProcessingTime", out _);
+                if (key == "result" && !finished && (waitForLlm || pending)
+                    && (!acceptPending || protect)) return null;
+                if (!protect) return text;
+                // The active preference can change while processing. Only trust this recording's mode.
+                var modeName = SuperwhisperRuns.Text(meta, "modeName");
+                if (string.IsNullOrWhiteSpace(modeName) || preserveTranscriptModeNames?.Contains(modeName) != true)
+                    return key == "result" ? null : text;
+                var original = SuperwhisperRuns.Text(meta, "result");
+                if (key != "llmResult" || !SuperwhisperRuns.ChangedTranscript(original, text, transcriptReplacements)) return text;
+                onRetained?.Invoke();
+                return original;
             }
         }
 
@@ -598,7 +638,8 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
     }
 
     // Newest first; unreadable runs are skipped.
-    private static IEnumerable<JsonElement> ReadRuns(string recordingsDir, long sinceUnixSeconds, IReadOnlySet<string>? previousRuns)
+    private static IEnumerable<JsonElement> ReadRuns(string recordingsDir, long sinceUnixSeconds, IReadOnlySet<string>? previousRuns,
+        HashSet<string>? observedFolders = null)
     {
         string[] dirs;
         try
@@ -613,7 +654,13 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         var runs = dirs
             .Select(dir => (Dir: dir, Ok: long.TryParse(Path.GetFileName(dir), NumberStyles.None, CultureInfo.InvariantCulture, out var time), Time: time))
             .Where(run => run.Ok && run.Time >= sinceUnixSeconds && previousRuns?.Contains(Path.GetFileName(run.Dir)) != true)
-            .OrderByDescending(run => run.Time);
+            .OrderByDescending(run => run.Time).ToArray();
+        // Count folders across polls. A second writer may not have finished meta.json or may disappear.
+        if (observedFolders is not null)
+        {
+            observedFolders.UnionWith(runs.Select(run => run.Dir));
+            if (observedFolders.Count != 1) yield break;
+        }
         foreach (var run in runs)
         {
             JsonElement meta;
