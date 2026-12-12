@@ -6,6 +6,9 @@ and a journal "device" and "day" or an explicit "text". The latest label wins.
 Use only cached answers with context. --recorded separately scores the answers
 saved with each label, grouped by question hash. Never ask Jev or write a cache.
 Assumes light routes for every kind, before extra verification or route limits.
+
+With --proposals, count first recorded decisions instead. The optional labels
+file measures coverage only. Do not infer delivery, user action or accuracy.
 """
 from __future__ import annotations
 
@@ -136,17 +139,68 @@ def _recorded(
     return {digest: _routing(labels, values) for digest, values in by_hash.items()}
 
 
-def main() -> None:
-    """Count unavailable answers and reviews in the denominator of every score."""
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("labels", type=Path)
-    parser.add_argument("--root", type=Path, default=jt.configured_root())
-    parser.add_argument("--sweep", action="store_true")
-    parser.add_argument("--recorded", action="store_true")
-    args = parser.parse_args()
+def _label_coverage(
+    path: Path, first: dict[str, str], candidates: int,
+) -> jt.JsonObject:
+    outcomes = {"drop", "memo", *(f"route:{kind}" for kind in jt.KINDS)}
+    known: set[str] = set()
+    unreadable = 0
+    for key, row, _ in jt.records(path, strict=True, unread=True):
+        expected = row.get("expect") or row.get("outcome")
+        target = row.get("target")
+        valid = (isinstance(expected, str) and expected in outcomes) or (
+            expected is None and jt.valid_destinations(target)
+            and not target[0].startswith("unjudged:")
+        )
+        if key.strip() and jt.text(key) and valid:
+            known.add(key)
+        else:
+            unreadable += 1
+    counts = Counter(first.get(key, "unmatched") for key in known)
+    matched = counts["pending"] + counts["review"]
+    return {
+        "pending": counts["pending"], "review": counts["review"],
+        "other": len(known) - matched - counts["unmatched"],
+        "unlabeled_candidates": candidates - matched, "unmatched": counts["unmatched"],
+        "unreadable_lines": unreadable,
+    }
+
+
+def _proposals(path: Path, labels: Path | None) -> jt.JsonObject:
+    stages = ("pending", "review", "listed", "hidden")
+    first: dict[str, str] = {}
+    held: set[str] = set()
+    unreadable = 0
+    for key, row, _ in jt.records(path, strict=True, unread=True):
+        if not key.strip() or not jt.text(key):
+            unreadable += 1
+            continue
+        stage = row.get("stage")
+        # Why: a history starting mid-run cannot reveal the original decision.
+        if key not in first:
+            first[key] = (
+                stage if isinstance(stage, str) and stage in stages else "unknown"
+            )
+        elif first[key] == "pending" and stage == "review":
+            held.add(key)
+    counts = Counter(first.values())
+    candidates = counts["pending"] + counts["review"]
+    return {
+        "utterances": len(first),
+        "initial": {stage: counts[stage] for stage in (*stages, "unknown")},
+        "candidates": candidates,
+        "initial_review_rate": counts["review"] / candidates if candidates else None,
+        "pending_to_review": len(held), "unreadable_lines": unreadable,
+        "labels": _label_coverage(labels, first, candidates) if labels else None,
+        "accuracy": None,
+    }
+
+
+def _scores(args: argparse.Namespace) -> jt.JsonObject:
+    root = args.root or jt.configured_root()
     labels = _labels(args.labels, recorded=args.recorded)
-    bands = jt.read_thresholds(jt.triage_directory(args.root) / "thresholds.json")
-    rows = _journal_rows(args.root, labels, bands)
+    bands = jt.read_thresholds(jt.triage_directory(root) / "thresholds.json")
+    rows = _journal_rows(root, labels, bands)
     loose = {k: r for k, r in labels.items() if r.text and not r.day and not r.device}
     if loose:
         rows.update(_text_rows(loose, bands))
@@ -190,6 +244,35 @@ def main() -> None:
                 for n, _, lines in tried[:5]
             ],
         }
+    return result
+
+
+def main() -> None:
+    """Score labels or summarize only the supplied history without identifiers."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("labels", type=Path, nargs="?")
+    parser.add_argument("--proposals", type=Path)
+    parser.add_argument("--root", type=Path)
+    parser.add_argument("--sweep", action="store_true")
+    parser.add_argument("--recorded", action="store_true")
+    args, extra = parser.parse_known_args()
+    if extra:
+        parser.error("unexpected arguments")
+    if args.proposals is not None:
+        if args.root or args.sweep or args.recorded:
+            parser.error("--proposals accepts only an optional label file")
+        try:
+            if not args.proposals.is_file():
+                parser.error("proposal history unavailable")
+            if args.labels and not args.labels.is_file():
+                parser.error("label file unavailable")
+            result = {"proposals": _proposals(args.proposals, args.labels)}
+        except OSError:
+            parser.error("unable to read input files")
+    elif args.labels is not None:
+        result = _scores(args)
+    else:
+        parser.error("provide labels or --proposals")
     sys.stdout.write(json.dumps(result, ensure_ascii=False) + "\n")
 
 
