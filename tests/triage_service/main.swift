@@ -609,6 +609,10 @@ func checkCallNames() throws {
     try check("Museについて調べて", index: 0)
     try check("Muse と Grok Bot の違いを調べて", index: 0)
     try check("Muse、今日の予約をキャンセルして", kind: "delegate", index: 0)
+    for text in ["本人確認せずに使える機能を調べて", "登録しなくていい店を探して", "パスワードがいらない方法を教えて",
+                 "課金しないことを確認して", "電話しないで済む方法を調べて", "キャンセル料を調べて"] {
+        try check("ミューズ、" + text, index: 1)
+    }
     try check("Muse の料金を調べて", index: 0)
     try check("Museum、という単語の意味を調べて", index: 0)
     let legacy = #""look_up":[{"name":"Grok Bot","command":"grok","heavy":false},{"name":"Muse（依頼）","command":"muse","heavy":false}]"#
@@ -617,6 +621,9 @@ func checkCallNames() throws {
                  "Museじゃなくてグロックに頼む", "Museには送らないで", "ミューズ、調べないで", "ミューズ、明日の予報。訂正、グロックで",
                  "ミューズ、グロック 天気を調べて", "ミューズかグロック、どちらかで調べて", "ミューズ と グロック、調べて",
                  "ミューズ、かえで、天気を調べて",
+                 "Muse、送らずに確認を待って", "ミューズ、まだ送信せずに待って", "ミューズ、調べなくていいよ", "ミューズ、調べなくていい？",
+                 "ミューズ、もう調べなくてもいいです", "ミューズ、いらない", "Muse、もう要らないよ", "ミューズ、送信しないこと。",
+                 "ミューズ、送らないでください", "ミューズ、調査は不要です",
                  "ミューズ、Grok Botに頼んで", "ミューズ、やめて", "Muse, don't send this",
                  "ミューズ、送らないで", "ミューズ、やっぱり取り消し", "助手、天気は？", "Muse、"] {
         try check(text, stage: .review, index: nil, reason: "送り先の確認が必要")
