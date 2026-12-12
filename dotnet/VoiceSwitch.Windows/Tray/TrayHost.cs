@@ -40,6 +40,7 @@ public static class TrayHost
             var hotkeys = new DictationHotkeys();
             using var hud = new DictationHud();
             using var hook = new KeyboardHook(hotkeys, hud);
+            Action? showRetryNotice = null;
             var supervisor = new TrayRuntimeSupervisor(
                 options.ConfigPath,
                 options.Source,
@@ -56,6 +57,7 @@ public static class TrayHost
                     Hotkeys: hotkeys,
                     MicDevice: () => TraySettings.MicDevice,
                     OnDelivery: state => hud.Post(() => hud.Deliver(state)),
+                    OnHandoffBusy: () => hud.Post(() => showRetryNotice?.Invoke()),
                     // Posted before the phase it belongs to, so the pill opens with the action's icon.
                     OnActionIcon: action => hud.Post(() => hud.ActionIcon(action?.Icon)))),
                 instance.Key,
@@ -64,6 +66,7 @@ public static class TrayHost
                 userPaused: options.Paused);
 
             using var context = new VoiceSwitchTrayContext(supervisor);
+            if (!options.Source.SyntheticInput) showRetryNotice = context.ShowRetryNotice;
             using var wakeLabelHotkey = new WakeLabelHotkey(context.ShowHistory, hotkeys.RequestStart, PauseShortcut(options.ConfigPath),
                 () => { if (context.TogglePause() is { } paused) hud.Notify(paused); }, ActionShortcuts(options.ConfigPath), hotkeys.RequestAction);
             hud.HistoryRequested += context.ShowHistory;

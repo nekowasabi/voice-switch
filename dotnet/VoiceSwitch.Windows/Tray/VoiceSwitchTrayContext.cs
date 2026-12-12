@@ -117,6 +117,12 @@ public sealed class VoiceSwitchTrayContext : ApplicationContext
         historyWindow.Activate();
     }
 
+    public void ShowRetryNotice()
+    {
+        if (!disposed) notifyIcon.ShowBalloonTip(5000, "VoiceSwitch",
+            "前の入力の処理中に続けて話した内容は未送信です。処理が終わったらもう一度話してください。", ToolTipIcon.Warning);
+    }
+
     public TrayDiagnostics Diagnostics()
     {
         var observed = Volatile.Read(ref cachedDiagnostics);

@@ -140,13 +140,13 @@ sealed class FixturePcmCapture : IPcmCapture
 {
     private readonly IReadOnlyList<PcmFrame> frames;
     private readonly IReadOnlyCollection<int> delayAfterFrames;
+    public Func<CancellationToken, Task> WaitAfterFrame { get; init; } = token => Task.Delay(100, token);
 
     public FixturePcmCapture(IReadOnlyList<PcmFrame> frames, int? delayAfterFrame = null)
         : this(frames, delayAfterFrame is int index ? [index] : [])
     {
     }
 
-    // A 100 ms pause after each listed frame lets a queued recognition land before the next frames arrive.
     public FixturePcmCapture(IReadOnlyList<PcmFrame> frames, IReadOnlyCollection<int> delayAfterFrames)
     {
         this.frames = frames;
@@ -161,7 +161,7 @@ sealed class FixturePcmCapture : IPcmCapture
             yield return frames[i];
             if (delayAfterFrames.Contains(i))
             {
-                await Task.Delay(100, cancellation);
+                await WaitAfterFrame(cancellation);
             }
 
             await Task.Yield();
@@ -373,6 +373,8 @@ sealed class PhaseRecorder : IDictationRuntimeObserver
 
     public List<DictationPhase> Phases { get; } = new();
     public List<DeliveryState> Deliveries { get; } = new();
+    public int BusyNotices { get; private set; }
+    public void HandoffBusy() => BusyNotices++;
     public bool StopSound { get; init; }
 
     public void DeliveryChanged(DeliveryState state) => Deliveries.Add(state);
@@ -514,7 +516,7 @@ sealed class FixedResultHandoff(HandoffStatus status) : IDictationHandoff
     }
 }
 
-sealed class GatedHandoff : IDictationHandoff
+sealed class GatedHandoff(HandoffStatus status = HandoffStatus.DryRunSuppressed) : IDictationHandoff
 {
     private readonly TaskCompletionSource gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int count;
@@ -525,7 +527,7 @@ sealed class GatedHandoff : IDictationHandoff
     {
         Interlocked.Increment(ref count);
         await gate.Task;
-        return new HandoffResult(HandoffStatus.DryRunSuppressed, audio.SessionId, null, "gated fixture");
+        return new HandoffResult(status, audio.SessionId, null, "gated fixture");
     }
 
     public async Task ReleaseAfterAsync(TimeSpan delay)

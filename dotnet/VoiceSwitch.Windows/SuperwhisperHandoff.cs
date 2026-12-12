@@ -619,7 +619,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
                 if (text.Length == 0) continue;
                 // A pending transcript can still be transformed or redacted after this write.
                 var pending = SuperwhisperRuns.Classify(meta) == SuperwhisperRun.Transcribed && SuperwhisperRuns.InFlight(meta);
-                var finished = meta.TryGetProperty("languageModelProcessingTime", out _);
+                var finished = meta.TryGetProperty("languageModelProcessingTime", out var elapsed);
                 if (key == "result" && !finished && (waitForLlm || pending)
                     && (!acceptPending || protect)) return null;
                 if (!protect) return text;
@@ -628,7 +628,12 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
                 if (string.IsNullOrWhiteSpace(modeName) || preserveTranscriptModeNames?.Contains(modeName) != true)
                     return key == "result" ? null : text;
                 var original = SuperwhisperRuns.Text(meta, "result");
-                if (key != "llmResult" || !SuperwhisperRuns.ChangedTranscript(original, text, transcriptReplacements)) return text;
+                // Why: a plain transcript also reaches "result", but has no completed rewrite to recover.
+                var retained = key == "llmResult"
+                    ? SuperwhisperRuns.ChangedTranscript(original, text, transcriptReplacements)
+                    : elapsed.ValueKind == JsonValueKind.Number && elapsed.TryGetDouble(out var ms) && double.IsFinite(ms) && ms > 0
+                        && meta.TryGetProperty("llmResult", out var rewrite) && rewrite.ValueKind == JsonValueKind.String && rewrite.GetString() == "";
+                if (!retained) return text;
                 onRetained?.Invoke();
                 return original;
             }

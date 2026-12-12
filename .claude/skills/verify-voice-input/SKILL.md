@@ -56,3 +56,5 @@ sh "$v/verify.sh" doctor
 ## 同期
 
 依頼の同期コミットは `46d5b01754e865a2d1ffb94eae78f3507c0b46da`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
+
+このうち[整文が空で確定したときの原文の案内と、前の処理中に次の入力を送れなかったときの再発話案内](features/text.md)は `1ca29f27fceceaaf2b0d96a7d5ce85c6bd2ceb77` に同期。両方とも `sh "$v/preserve.sh"` で検査し、/statechart で読む。

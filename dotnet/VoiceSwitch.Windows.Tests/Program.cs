@@ -259,6 +259,8 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("the start sweep skips a shared root behind a linked ancestor and logs one line", StartSweepSkipsSharedRootBehindLinkedAncestor),
     ("runtime keeps listening after every handoff status", () => Check(RuntimeKeepsListeningAfterEveryHandoffStatus())),
     ("runtime drops dictation while handoff in flight and awaits it at EOF", () => Check(RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof())),
+    ("runtime reports a dropped dictation separately from an earlier success", () => Check(
+        RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof(HandoffStatus.Transcribed))),
     ("dictation dry-run keeps audio in memory", () => Check(DictationDryRunKeepsAudioInMemory())),
     ("production script parses configured words distinctly on Windows PowerShell", ProductionScriptParsesWordsOnWindowsPowerShell),
     ("resident fails on clean child exit before ready", () => Check(ResidentFailsOnCleanEarlyExit())),
@@ -3336,12 +3338,14 @@ static bool DictationPhasesAndTargetAcrossTwoDictations()
     var frames = ThreeUtteranceFrames().ToList();
     AddFrames(frames, 12, loud: true);
     AddFrames(frames, 12, loud: false);
-    var observer = new PhaseRecorder();
+    // Why: a cold start can outlast a timed pause and batch the wake and stop into a single Ended notification.
+    using var phasePublished = new SemaphoreSlim(0);
+    var observer = new PhaseRecorder(_ => phasePublished.Release());
     var handoff = new RecordingDictationHandoff();
     var window = 0x41;
     var runtime = new WindowsDictationRuntime(
         DictationRuntimeTestConfig(endSilenceMs: 5000),
-        new FixturePcmCapture(frames, [24, 48, 72]),
+        new FixturePcmCapture(frames, [24, 48, 72]) { WaitAfterFrame = phasePublished.WaitAsync },
         Recognizing("wakebody", "stop", "wakebody", "stop"),
         handoff,
         dryRun: true,
@@ -3352,7 +3356,8 @@ static bool DictationPhasesAndTargetAcrossTwoDictations()
         && handoff.Submissions.All(audio => audio.Reason == FinishReason.StandaloneStop)
         && observer.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Ended, DictationPhase.Recording, DictationPhase.Ended])
         // A dry-run handoff is not a Superwhisper result, so the HUD's Processing arc is dropped rather than turned into Done.
-        && observer.Deliveries.SequenceEqual([DeliveryState.Processing, DeliveryState.Dropped, DeliveryState.Processing, DeliveryState.Dropped]);
+        && observer.Deliveries.SequenceEqual([DeliveryState.Processing, DeliveryState.Dropped, DeliveryState.Processing, DeliveryState.Dropped])
+        && observer.BusyNotices == 0;
 }
 
 static bool DictationHotkeysParseShortcutNames() =>
@@ -4749,7 +4754,7 @@ static TestOutcome SuperwhisperResultFixture()
         var actual = RegisteredSuperwhisperHandoff.FindResult(recordings, 100, waitForLlm: true,
             preserveTranscriptModeNames: protectedModes, transcriptReplacements: replacements, onRetained: () => retained = true);
         if (normal != (llmResult.Length == 0 ? result : llmResult)
-            || retained != (item.GetProperty("keepOriginal").GetBoolean() && llmResult.Length > 0)
+            || retained != item.GetProperty("keepOriginal").GetBoolean()
             || actual != (item.GetProperty("keepOriginal").GetBoolean() ? result : llmResult))
             return TestOutcome.Fail(item.GetProperty("name").GetString()!);
     }
@@ -4769,8 +4774,19 @@ static TestOutcome SuperwhisperResultFixture()
     if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) is not null)
         return TestOutcome.Fail("an unknown mode cannot expose the original");
     WriteSuperwhisperMeta(recordings, "101", """{"modeName":"整文","duration":3000,"result":"原文"}""");
-    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) != "原文")
+    var marked = false;
+    if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes,
+            onRetained: () => marked = true) != "原文" || marked)
         return TestOutcome.Fail("a single protected plain recording is deliverable");
+    foreach (var extra in new[] { "\"languageModelProcessingTime\":200", "\"llmResult\":\"\"",
+        "\"llmResult\":\"\",\"languageModelProcessingTime\":0", "\"llmResult\":\"\",\"languageModelProcessingTime\":true",
+        "\"llmResult\":\"\",\"languageModelProcessingTime\":null" })
+    {
+        WriteSuperwhisperMeta(recordings, "101", $$"""{"modeName":"整文","duration":3000,"result":"原文",{{extra}}}""");
+        _ = RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes,
+            onRetained: () => marked = true);
+        if (marked) return TestOutcome.Fail("no recovery prompt without an explicit empty rewrite and a finished model");
+    }
     Directory.CreateDirectory(Path.Combine(recordings, "102"));
     if (RegisteredSuperwhisperHandoff.FindResult(recordings, 101, preserveTranscriptModeNames: protectedModes) is not null)
         return TestOutcome.Fail("an empty recording folder also prevents delivery");
@@ -6085,11 +6101,12 @@ static bool RuntimeKeepsListeningAfterEveryHandoffStatus()
     return true;
 }
 
-static bool RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof()
+static bool RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof(HandoffStatus status = HandoffStatus.DryRunSuppressed)
 {
     using var temp = RuntimeTemp();
-    var handoff = new GatedHandoff();
-    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(endSilenceMs: 5000), new WavPcmCapture(TwoDictationWav(temp.Dir), paced: false), TwoDictationRecognizer(), handoff, dryRun: false);
+    var observer = new PhaseRecorder();
+    var handoff = new GatedHandoff(status);
+    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(endSilenceMs: 5000), new WavPcmCapture(TwoDictationWav(temp.Dir), paced: false), TwoDictationRecognizer(), handoff, dryRun: false, observer);
     var code = RunWithCapturedConsole(runtime, TimeSpan.FromSeconds(10), out var output, line =>
     {
         if (line.Contains("dictation dropped: previous one still in flight")) _ = handoff.ReleaseAfterAsync(TimeSpan.FromMilliseconds(300));
@@ -6097,8 +6114,10 @@ static bool RuntimeDropsOverlappingDictationAndAwaitsInflightAtEof()
     return code == 0
         && handoff.Count == 1
         && handoff.Released
+        && observer.BusyNotices == 1
+        && observer.Deliveries.SequenceEqual([DeliveryState.Processing, status == HandoffStatus.Transcribed ? DeliveryState.Done : DeliveryState.Dropped])
         && output.Split('\n').Count(line => line.Contains("dictation dropped: previous one still in flight")) == 1
-        && output.Split('\n').Count(line => line.Contains("dictation handoff: DryRunSuppressed")) == 1;
+        && output.Split('\n').Count(line => line.Contains($"dictation handoff: {status}")) == 1;
 }
 
 static string TwoDictationWav(string dir)

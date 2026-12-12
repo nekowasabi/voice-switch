@@ -31,7 +31,7 @@ for c in cases {
                                    onRetained: { retained = true }) { events.append($0) }
     let ok = actual == (c.keepOriginal ? c.result : c.llm)
         && normal == (c.llm.isEmpty ? c.result : c.llm)
-        && disabled == normal && defaultUnmarked && retained == (c.keepOriginal && !c.llm.isEmpty)
+        && disabled == normal && defaultUnmarked && retained == c.keepOriginal
         && events.contains { $0.hasPrefix("result id=100 ") }
         && !events.contains { (!c.result.isEmpty && $0.contains(c.result)) || (!c.llm.isEmpty && $0.contains(c.llm)) }
     print(ok ? "PASS" : "FAIL", c.name, actual == c.result ? "original" : actual == c.llm ? "polished" : "other")
