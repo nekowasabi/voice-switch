@@ -2737,7 +2737,8 @@ final class HUD {
         bg.layer?.cornerRadius = 12
         glyphView.translatesAutoresizingMaskIntoConstraints = false
         glyphView.wantsLayer = true
-        bg.addGestureRecognizer(NSClickGestureRecognizer(target: HistoryPanel.shared, action: #selector(HistoryPanel.show)))
+        let history = MainActor.assumeIsolated { HistoryPanel.shared }
+        bg.addGestureRecognizer(NSClickGestureRecognizer(target: history, action: #selector(HistoryPanel.show)))
         bg.addSubview(glyphView)
         NSLayoutConstraint.activate([
             glyphView.centerXAnchor.constraint(equalTo: bg.centerXAnchor),
@@ -3016,7 +3017,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
-    @objc func showHistory() { HistoryPanel.shared.show() }
+    @MainActor @objc func showHistory() { HistoryPanel.shared.show() }
     @objc func showRequests() { Task { @MainActor in triagePanel?.show() } }
 
     @objc func toggleSound() {
