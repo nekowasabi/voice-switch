@@ -5,7 +5,6 @@ Sources/voice-switch/MacApp.swift:ActorIsolatedCall:call to main actor-isolated 
 Sources/voice-switch/MacApp.swift:ActorIsolatedCall:call to main actor-isolated instance method 'orderFrontRegardless()' in a synchronous nonisolated context:panel.orderFrontRegardless()
 Sources/voice-switch/MacApp.swift:ActorIsolatedCall:call to main actor-isolated instance method 'orderOut' in a synchronous nonisolated context:if hideNow { glyphView.stop(); panel.orderOut(nil); return }
 Sources/voice-switch/MacApp.swift:ActorIsolatedCall:call to main actor-isolated instance method 'runModal()' in a synchronous nonisolated context:a.runModal()
-Sources/voice-switch/MacApp.swift:ActorIsolatedCall:call to main actor-isolated instance method 'setAccessibilityLabel' in a synchronous nonisolated context:item.button?.setAccessibilityLabel(accessibility + (count == 0 ? "" : "、確認が要る依頼 \(count) 件"))
 Sources/voice-switch/MacApp.swift:ActorIsolatedCall:call to main actor-isolated instance method 'setFrame(_:display:)' in a synchronous nonisolated context:panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 12, width: size.width, height: size.height), display: true)
 Sources/voice-switch/MacApp.swift:ActorIsolatedCall:call to main actor-isolated instance method 'show' in a synchronous nonisolated context:glyphView.show(view.label)
 Sources/voice-switch/MacApp.swift:ActorIsolatedCall:call to main actor-isolated instance method 'stop()' in a synchronous nonisolated context:if hideNow { glyphView.stop(); panel.orderOut(nil); return }
