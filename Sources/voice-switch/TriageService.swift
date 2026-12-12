@@ -181,10 +181,12 @@ public final class TriageService {
         let punctuated = gap.contains(where: punctuation.contains)
         let topics = ["の", "を", "について", "に関", "とは", "って"]
         if !punctuated, topics.contains(where: body.hasPrefix) { return 0 }
-        if body.range(of: #"^(?:じゃな|ではな|でなく|以外|[にへ]は?(?:送|頼|依頼|お願い))"#, options: .regularExpression) != nil {
+        let indirect = !punctuated && (body.hasPrefix("に") || body.hasPrefix("へ"))
+        let request = indirect ? body.dropFirst().drop(while: \.isWhitespace) : body
+        if body.range(of: #"^(?:じゃな|ではな|でなく|以外)"#, options: .regularExpression) != nil {
             return nil
         }
-        for clause in body.split(whereSeparator: punctuation.contains) {
+        for clause in request.split(whereSeparator: punctuation.contains) {
             let words = clause.drop(while: \.isWhitespace)
             let join = names.contains(where: words.hasPrefix) ? nil
                 : ["と", "か", "や", "または", "or ", "and "].first(where: words.hasPrefix)
@@ -197,18 +199,31 @@ public final class TriageService {
             }
             if after.isEmpty || after.first?.isWhitespace == true || after.hasPrefix("に") || after.hasPrefix("へ") { return nil }
         }
-        guard !gap.isEmpty else { return 0 }
-        let correction = #"じゃなく|ではなく|訂正|やっぱり|取り消し|^(?:やめて|いや[、, ]|do not\b|don['’]t\b)"#
-        let noSend = #"(?:送ら|送信せ|転送せ)ず|(?:送ら|送信し|転送し)ないで"#
-        // Why: a negative inside a search term can be part of the request, e.g. 登録しなくていい店.
-        let withdrawal = #"(?:^キャンセル(?:して)?|ないで(?:ください|下さい|ほしい)?|なくても?(?:いい|良い|結構|大丈夫)"#
-            + #"|[い要]らない|不要|ないこと|送らない|送るな|送信するな)(?:ですか?|よね?|ね)? *(?:[、,。.!?]|$)"#
-        if [correction, noSend, withdrawal].contains(where: { body.range(of: $0, options: .regularExpression) != nil }) {
-            return nil
+        guard indirect || !gap.isEmpty else { return 0 }
+        guard !request.isEmpty, !Self.withdrawn(request) else { return nil }
+        if indirect, !Self.requestsAction(request) {
+            return request.range(of: #"^は?(?:送|頼|依頼|お願い)"#, options: .regularExpression) == nil ? 0 : nil
         }
         let candidates = routes[kind] ?? []
         let matches = candidates.indices.filter { candidates[$0].callNames.contains(name) }
         return matches.count == 1 ? matches[0] : nil
+    }
+
+    // Why: に alone also marks a product in a search, e.g. ミューズにログインする方法を調べて.
+    private static func requestsAction(_ body: Substring) -> Bool {
+        let ending = #"(?:させて|[てで]もら(?:う|って|いたい|える|えますか|えませんか)|聞いて|訊いて|頼んで|お願いして|依頼して)"#
+            + #"(?:ください|下さい|くれる|くれますか|ほしい|欲しい|おいて|ね)?[。.!? ]*$"#
+        return body.range(of: ending, options: .regularExpression) != nil
+    }
+
+    private static func withdrawn(_ body: Substring) -> Bool {
+        let correction = #"じゃなく|ではなく|訂正|やっぱり|取り消し|^(?:やめて|いや[、, ]|do not\b|don['’]t\b)"#
+        let noSend = #"(?:送ら|送信せ|転送せ)ず|(?:送ら|送信し|転送し)ないで"#
+        // Why: a negative inside a search term can be part of the request, e.g. 登録しなくていい店.
+        let withdrawal = #"(?:^キャンセル(?:して)?|(?:ないで|やめて)(?:ください|下さい|ほしい)?|なくても?(?:いい|良い|結構|大丈夫)"#
+            + #"|[い要]らない|不要|ないこと|(?:送ら|頼ま|依頼し|お願いし|聞か|させ)ない|送るな|送信するな)"#
+            + #"(?:ですか?|よね?|ね)? *(?:[、,。.!?]|$)"#
+        return [correction, noSend, withdrawal].contains { body.range(of: $0, options: .regularExpression) != nil }
     }
 
     private func routeName(_ route: TriageSettings.Route) -> String? {
