@@ -37,7 +37,7 @@ SCRIPT_READERS = {
     "pane_jev_probe.py": "not this boundary: the Jev response for the pane question",
     "pane_route_proof.py": "not this boundary: the pane route fixture",
     "superwhisper_mode_proof.py": "not this boundary: Superwhisper mode JSON",
-    "triage_gate_eval.py": "offline eval: journal_triage.py --format json output and the hand-written label JSONL",
+    "triage_gate_eval.py": "offline eval: labels and the first stage per id in proposals.jsonl (journal_triage.records)",
     "triage_probe.py": "not this boundary: the Jev response; journal rows come from journal_triage.journal_rows",
     "wake_acceptance.py": "not this boundary: the wake acceptance manifest",
     "wake_latency_eval.py": "not this boundary: its own manifest and results.jsonl",

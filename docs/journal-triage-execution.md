@@ -165,6 +165,24 @@ voice-switch  依頼                               [一時停止]
 
 利用者が [送る]、[送らない]、[種類を直す] を選ぶたびに、`.triage/labels/<端末>-app.jsonl` へ 1 行足す。本人が触らずに送られた行は、黙認か見落としか分からないので記録しない。
 
+### 全依頼候補のうち初回から確認が必要だった割合
+
+```sh
+python3 scripts/triage_gate_eval.py --proposals proposals.jsonl
+python3 scripts/triage_gate_eval.py --proposals proposals.jsonl labels.jsonl
+```
+
+`--proposals` は指定したファイルだけを読み、件数と割合を出す。発話ごとに、履歴の先頭から最初に現れた行の段階を `proposals.initial` に一度だけ数える。ラベルの有無で分母は変わらない。
+
+- `initial_review_rate` は初回の `review` 件数を、初回の `pending` と `review` の合計 `candidates` で割った値。候補がなければ `null`。依頼外の `listed` と `hidden` は分母に入らない。
+- 初回は自動送信候補の `pending` で、後から一度でも `review` になった発話を `pending_to_review` に数える。例として、初回が自動候補 3 件、確認 1 件なら初回確認率は 25% で、後から確認に回った件数は別に出す。
+- 先頭が送信中や完了など途中の段階、または段階が不明の発話は `initial.unknown` に数える。読めない行や ID のない行は `unreadable_lines` に数える。履歴の先頭が欠けているかは確定できない。
+- `labels` はラベルファイルを省くと `null`。指定すると有効なラベルがある発話数を初回の `pending`、`review`、それ以外の `other` に分ける。ラベルのない候補数は `unlabeled_candidates`、履歴にないラベルの発話数は `unmatched`。同じ ID のラベルは重ねて数えない。
+
+自動で進んだ依頼と本人が [すぐ送る] を選んだ依頼は同じ段階をたどることがある。この集計から操作の有無や実際の送信成否は判断できない。ラベルは有無だけを照合し、正答率 `accuracy` は `null` とする。
+
+### ラベルのある発話でしきい値を比較する
+
 `python3 scripts/triage_gate_eval.py <ラベルファイル> --sweep` は、発話 ID ごとに最後の操作を正解として、しきい値を変えたときの成績を比べる。
 
 - 現在の質問に対する文脈付きの回答をキャッシュから読む。日記や回答がない行は `missing`、本人の確認が必要な行は `review` として全件数に含める。`text` だけで渡した例も含めて外部に問い合わせず、キャッシュも書き換えない。

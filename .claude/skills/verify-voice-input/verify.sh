@@ -51,13 +51,15 @@ if [ "${mode}" != model ]; then
     -module-name voice_switch -package-name voice-switch "${skill}/main.swift" -o "${out}/text"
   check text "${out}/text" "${out}/recordings"
 fi
-cp "${skill}"/AutoRoute.* "${skill}"/AnswerReview.* "${out}/"
+cp "${skill}"/AutoRoute.* "${skill}"/AnswerReview.* "${skill}"/ProposalCounts.* "${out}/"
 cd "${out}"
 if [ "${checker}" = everystate ]; then
   check model everystate AutoRoute.tla
   check answers everystate AnswerReview.tla
+  check counts everystate ProposalCounts.tla
 else
   check model java -cp "${TLA2TOOLS_JAR}" tlc2.TLC AutoRoute.tla
   check answers java -cp "${TLA2TOOLS_JAR}" tlc2.TLC AnswerReview.tla
+  check counts java -cp "${TLA2TOOLS_JAR}" tlc2.TLC ProposalCounts.tla
 fi
 exit "${status}"
