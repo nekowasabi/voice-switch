@@ -2,10 +2,6 @@
 
 | 規則 | 何が強制するか |
 |---|---|
-| 新しい TLA+ モデルは 150 行まで。既存のモデルは 2026-11-22 の行数より増やさない | `tests/budget.sh`（`tests/check.sh` の最初の段） |
-| 検証スキルの SKILL.md に、コミットに結びつけた状態数や壊し版の数を足さない（書くたびに「同期コミットを進める」コミットが要る） | `tests/budget.sh` |
-| 変更ごとの検査 `sh tests/check.sh` は 120 秒以内。越えたら一番遅い段を PR 前の検査へ移す | `tests/check.sh` の時間の上限（`CHECK_BUDGET_SECONDS`） |
+| 変更のあとは `sh tests/check.sh` を走らせる（TLA+ のモデルは押す前に `.githooks/pre-push` が CHECK_FULL=1 で回すので、ここでの走りはスキップされる） | `.githooks/pre-push` が push 時に同じ検査を走らせる |
 | 検査は利用者に見える振る舞い（理由が表示されるか）を見る。理由の並びや件数そのものを == で比べない | なし（判断）。triage.py の (j) で直した |
-| Python のスクリプトと検査は 3.11 で動く構文だけを使い、python3 3.11 以上で走らせる（3.9 では無関係な Traceback で落ちる） | `tests/check.sh` の先頭の版の確認と、macOS の CI の `setup-python` 3.11 |
-| 検査は java と dotnet が動く PATH で走らせる（macOS の `/usr/bin/java` は中身の無い代役なので、あるだけでは足りない） | `tests/check.sh` の先頭で両方を実行する確認 |
 | 同じ検査が 2 回続けて落ちたら、3 回目の修正の前に、その検査が守る規則が今も利用者の求めるものかを書き出して確かめる | なし（判断） |
