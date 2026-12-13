@@ -98,9 +98,16 @@ expect(nested?.contains("macOS.actions[0].urll") == true, "--check names macOS.a
 
 // 4. Keys read by two containers on one decoder (a triage route: Route and WakeAction) are known.
 let route: [String: Any] = ["url": "https://example.com/?q={text}", "heavy": false, "graceSeconds": 5, "name": "search"]
+let called = route.merging(["callNames": ["Muse", "ミューズ"]]) { _, n in n }
 let triage = data(setting(json("config.example.json"), "dictation.triage",
-                          ["enabled": false, "graceSeconds": 60, "routes": ["look_up": [route]], "memo": ["command": "cat"]]))
+                          ["enabled": false, "graceSeconds": 60, "routes": ["look_up": [route, called], "delegate": called], "memo": ["command": "cat"]]))
 expect(check(triage) == nil, "dictation.triage routes and memo pass --check (\(check(triage) ?? ""))")
+
+for invalid: Any in ["Muse", ["Muse", 1], ["　"], NSNull()] {
+    let bad = setting(route, "callNames", invalid)
+    let config = data(setting(json("config.example.json"), "dictation.triage.routes", ["look_up": [bad]]))
+    expect(launch(config) == nil && check(config) != nil, "invalid callNames rejected at launch and --check")
+}
 
 // 5. Keys the Windows app reads and macOS intentionally does not (platform_parity.json gaps for macos) never warn.
 let contract = json("tests/parity/contracts/platform_parity.json")

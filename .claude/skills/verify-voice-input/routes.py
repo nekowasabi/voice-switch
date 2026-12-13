@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import sys
 
 sys.path.insert(0, ".claude/skills/verify-voice-switch-mac")
@@ -14,6 +15,7 @@ triage.EVID.mkdir()
 cases = [
     # name, wants_action, self_task, write_text, expected
     ("clear", .95, .95, .05, "done"),
+    ("send-now", .95, .95, .05, "done"),
     ("tie", .95, .85, .85, "review"),
     ("close", .95, .72, .69, "review"),
     ("runner-up", .95, .80, .93, "review"),
@@ -43,12 +45,19 @@ for name, overrides, expected, memo in trials:
     os.environ["CFFIXED_USER_HOME"] = str(h.home)
     answers = triage.sure("self_task") | overrides
     text = "下書きを明日用意して"
-    run = h.run({"answers": answers, "dictations": [text], "seconds": 2})
+    action = {"action": "send"} if name == "send-now" else {}
+    run = h.run({"answers": answers, "dictations": [text], "seconds": 2, **action})
     stages = [row["stage"] for row in h.proposals().values()]
     sends = h.lines("sent.txt")
     notes = h.lines("memo.txt")
     ok = (run["exit"] == 0 and text not in run["all"] and stages == [expected] and notes == ([text] if memo else [])
           and sends == ([text] if expected == "done" else []))
+    if expected == "done":
+        history = h.home / "Library/Application Support/voice-switch/proposals.jsonl"
+        result = subprocess.check_output([sys.executable, "scripts/triage_gate_eval.py", "--proposals", history])
+        starts = json.loads(result)["proposals"].get("send_starts")
+        ok = ok and starts == {"timer": int(not action), "manual": int(bool(action)), "unknown": 0}
+        print(name, "send_starts", starts, flush=True)
     print("PASS" if ok else "FAIL", name, stages, "sends", len(sends), "memos", len(notes), flush=True)
     if not ok:
         bad.append(name)

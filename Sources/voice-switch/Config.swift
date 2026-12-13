@@ -143,8 +143,9 @@ public struct TriageSettings: Decodable {
         /// What the destination is, in words. Shown in the window and sent to Jev for the heavy-route check, which
         /// cannot judge a destination it only knows as "コマンド".
         let name: String?
+        let callNames: [String]
 
-        private enum CodingKeys: String, CodingKey { case heavy, graceSeconds, name }
+        private enum CodingKeys: String, CodingKey { case heavy, graceSeconds, name, callNames }
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -154,6 +155,16 @@ public struct TriageSettings: Decodable {
             graceSeconds = try TriageSettings.grace(c)
             name = try c.decodeIfPresent(String.self, forKey: .name)
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+            callNames = try c.contains(.callNames) ? c.decode([String].self, forKey: .callNames).map(Self.callForm) : []
+            guard !callNames.contains("") else {
+                throw DecodingError.dataCorruptedError(forKey: .callNames, in: c,
+                    debugDescription: "callNames must not contain a blank name.")
+            }
+        }
+
+        static func callForm(_ text: String) -> String {
+            text.folding(options: [.caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
     }
 

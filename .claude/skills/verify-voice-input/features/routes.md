@@ -10,7 +10,7 @@
 
 ## Driving it with --simulate
 
-`full` の [routes.py](../routes.py) が `--simulate - --triage-fixture` で分類の返答を固定する。種類に迷う依頼は確認待ち、意図不明は一覧に残す。いずれも `sent.txt` は空。明確な対照例だけが一度届く。
+`full` の [routes.py](../routes.py) が `--simulate - --triage-fixture` で分類の返答を固定する。種類に迷う依頼は確認待ち、意図不明は一覧に残す。いずれも `sent.txt` は空。明確な対照例は同じ猶予 0 秒で、待つ場合と [すぐ送る] を選ぶ場合を試す。各 1 回だけ届き、`--proposals` の `send_starts` は順に `timer` と `manual` を 1 回ずつ数える。
 
 ## Gotchas
 
