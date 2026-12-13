@@ -315,8 +315,7 @@ func sendBodyCandidates(_ dictation: String, labels: [String]) -> [String] {
     var seen = Set<String>()
     func add(_ raw: String) {
         let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, t != full, !seen.contains(t) else { return }
-        seen.insert(t)
+        guard !t.isEmpty, t != full, seen.insert(t).inserted else { return }
         out.append(t)
     }
 
