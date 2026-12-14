@@ -1,6 +1,6 @@
 # Voice Switch を声だけで操作するための要件案
 
-実装開始前の認識合わせ用の草案。以下の行番号は開始時の `9fe7636` に対応する。利用者の目標と、[検証項目](voice-control-checks.md)・[状態図](voice-control-statecharts.md)・[操作手順](../voice-control.md)を区別して参照する。
+実装開始前の認識合わせ用の草案。以下の行番号は開始時の `9fe7636` に対応する。実装後の達成状況と残る課題は[検証結果](voice-control-results.md)にまとめた。[検証項目](voice-control-checks.md)・[状態図](voice-control-statecharts.md)・[操作手順](../voice-control.md)も参照できる。
 
 ## どの問題を解くか
 

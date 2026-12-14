@@ -67,4 +67,4 @@ macOSではアクセシビリティの許可が必要です。入力欄は編集
 
 送信結果が不明な場合や送信失敗の表示がある場合は、先に相手側で受信を確認してください。届いていれば「送信済みにする」で再送を避けられます。「未着のため再送」は同じ内容をもう一度送る操作です。
 
-[検証項目](requirements/voice-control-checks.md)と[状態図](requirements/voice-control-statecharts.md)には、入力先の取り違え、キャンセル、再試行などの試験範囲をまとめています。
+[検証結果](requirements/voice-control-results.md)で、HUDの反応時間、動画再生中の誤反応と聞き逃し、入力と送信が成功した件数を確認できます。[検証項目](requirements/voice-control-checks.md)と[状態図](requirements/voice-control-statecharts.md)には、入力先の取り違え、キャンセル、再試行などの試験範囲をまとめています。

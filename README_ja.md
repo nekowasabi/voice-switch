@@ -2,7 +2,7 @@
 
 Voice Switch は、声で録音を始めたり、入力先を選んだりできるアプリです。「開発用のチャットに、修正を確認しましたと入れて送信」のように、登録したウィンドウの指定欄への入力と送信を一度の発話で指示できます。
 
-[音声だけで入力・送信する手順](docs/voice-control.md) · [Macの設定例](config.example.macos-target.json) · [Windowsの設定例](config.example.windows-target.json) · [状態図](docs/requirements/voice-control-statecharts.md)
+[音声だけで入力・送信する手順](docs/voice-control.md) · [Macの設定例](config.example.macos-target.json) · [Windowsの設定例](config.example.windows-target.json) · [検証結果と制限](docs/requirements/voice-control-results.md) · [状態図](docs/requirements/voice-control-statecharts.md)
 
 [English](README.md)
 
