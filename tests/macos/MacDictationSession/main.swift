@@ -201,6 +201,22 @@ func checkPlaybackVerification() {
 
 checkPlaybackVerification()
 
+func checkAddressAndBody() {
+    let address: [Float] = [0.25, 0.125]
+    let pause = [Float](repeating: 0, count: 16 * frameLen)
+    let speech = [Float](repeating: 0.5, count: frameLen)
+    var body = pause + speech
+    var prefix: [Float]? = address
+    MacDictationSession.trimPreroll(&body, targetPrefix: &prefix, prerollMs: 300)
+    precondition(body == Array(pause.suffix(10 * frameLen)) + speech)
+    precondition((prefix ?? []) + body == address + pause + speech, "verify the address against the complete original recording")
+    var ordinary = pause + speech
+    var none: [Float]?
+    MacDictationSession.trimPreroll(&ordinary, targetPrefix: &none, prerollMs: 300)
+    precondition(none == nil && ordinary == body, "a shortcut or ordinary dictation must not acquire a spoken address")
+}
+checkAddressAndBody()
+
 func checkSpeechPrefix() async throws {
     let locale = Locale(identifier: "ja_JP")
     let pending = SpeechPrefix(locale: locale) { chunks, _ in
