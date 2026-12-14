@@ -52,6 +52,14 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(row["false_wakes"], 1)
         self.assertFalse(row["correct"])
 
+    def test_playback_requires_an_observed_reference(self):
+        row, = trial(case="video")
+        self.assertIsNone(row["correct"])
+        row, = trial((1300, "playback\t18\t18"), case="video")
+        self.assertTrue(row["correct"])
+        row, = trial((650, "phase\twaiting\t630"), (1300, "playback\t18\t12"), case="video")
+        self.assertFalse(row["correct"])
+
     def test_an_early_full_match_is_neither_a_miss_nor_a_latency_sample(self):
         wake, _ = trial((420, "recognition\t音声入力"), (430, "phase\twaiting\t390"))
         self.assertTrue(wake["correct"])
@@ -86,6 +94,7 @@ class ReplayTests(unittest.TestCase):
                 ({"dictation": {"superwhisperMode": "fixture"}}, {}, "expected plain"),
                 ({"skipWhileMicInUseBy": ["com.example.synthetic"]}, {}, "expected plain"),
                 ({"macOS": {}}, {}, "expected plain"),
+                ({"speakerEnrollment": "untrusted.json"}, {}, "expected plain"),
             ]:
                 with self.subTest(settings=settings, override=override):
                     config.write_text(json.dumps({**CONFIG, **settings}), encoding="utf-8")

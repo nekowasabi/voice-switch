@@ -32,6 +32,8 @@ CASES = {
     "quoted": (WAKE, 600, STOP + "という言葉を消して", 0, ""),
     "pause": (WAKE, 600, STOP + "[[slnc 120]]という言葉を消して", 0, ""),
     "near": ("", 0, "音声認識の精度を上げたい", 0, ""),
+    "video": ("", 0, "", 0, ""),
+    "overlap": (WAKE, 600, BODY, 450, STOP),
 }
 CONFIG = {"wakeWords": [WAKE, "音声"], "stopWords": [STOP], "earlyWakeMs": 300,
           "command": "", "dictation": {"echoCancellation": False}}
@@ -54,18 +56,33 @@ def fixture(case, folder):
         start, end = voiced[0][0], voiced[-1][1]
         samples += [0] * (pause * RATE // 1000) + clip[start * RATE // 1000:end * RATE // 1000]
         anchors[role] = len(samples) * 1000 / RATE
+    reference = None
+    if case in ("video", "overlap"):
+        reference = folder / "playback.wav"
+        if not reference.exists():
+            text = "音声入力。ニュースを読みます。入力ストップ。音声入力。明日の予定です。"
+            playback = say(text, 190, "[[pbas 44]]", str(Path.home() / "playback"))
+            write_wav(str(reference), playback)
+        playback = read_wav(str(reference))
+        if not segments(playback):
+            raise ValueError("empty playback source")
+        delay = RATE // 10
+        samples += [0] * max(0, len(playback) + delay - len(samples))
+        for i, sample in enumerate(playback):
+            samples[i + delay] = min(32767, max(-32768, samples[i + delay] + round(sample * 0.2)))
     wav = folder / (case + ".wav")
     if not wav.exists():
         write_wav(str(wav), samples)
     if read_wav(str(wav)) != samples:
         raise ValueError(f"{wav}: cached audio differs; use a fresh --audio-dir")
-    return wav, anchors, len(samples) * 1000 / RATE
+    return wav, reference, anchors, len(samples) * 1000 / RATE
 
 
 def grade(case, anchors, duration, output):
     wake, _, body, _, stop = CASES[case]
     phases, heard, errors, cuts = [], [], 0, []
     showing = start = transcript = None
+    active = suppressed = 0
     complete = drained = False
     for line in output.splitlines():
         if not line.startswith("replay\t"):
@@ -97,9 +114,13 @@ def grade(case, anchors, duration, output):
             cuts.append(args[0])
         elif event == "body":
             transcript = args[0]
+        elif event == "playback":
+            active, suppressed = map(int, args)
         elif event == "end":
             complete = True
 
+    if case in ("video", "overlap") and active == 0:
+        complete = False
     openings = [p for i, p in enumerate(phases) if p["phase"] in ("waiting", "recording")
                 and (not i or phases[i - 1]["phase"] in ("idle", "ended"))]
     ends = [p for p in phases if p["phase"] == "ended"]
@@ -137,7 +158,8 @@ def grade(case, anchors, duration, output):
         row.update(source="replay", context=case, painted_ms=None, recognition_errors=errors, complete=complete)
         if row["kind"] != "wake":
             row.update(preview_ms=preview.get("decision_ms"), preview_draw_ms=preview.get("draw_ms"))
-    rows[0].update(phases=phases, recognitions=heard, cuts=cuts)
+    rows[0].update(phases=phases, recognitions=heard, cuts=cuts,
+                   playback_frames=active, suppressed_frames=suppressed)
     return rows
 
 
@@ -155,14 +177,17 @@ def main():
     for case in dict.fromkeys(args.case or CASES):
         with tempfile.TemporaryDirectory(dir=folder) as home:
             config = Path(home) / "config.json"
-            config.write_text(json.dumps(CONFIG), encoding="utf-8")
+            settings = dict(CONFIG, dictation={"echoCancellation": case in ("video", "overlap")})
+            config.write_text(json.dumps(settings), encoding="utf-8")
             os.environ.clear()
             os.environ.update(PATH="/usr/bin:/bin", HOME=home, CFFIXED_USER_HOME=home, VOICE_SWITCH_CONFIG=str(config))
             anchors, duration, key = {}, None, None
             try:
-                wav, anchors, duration = fixture(case, folder)
-                key = hashlib.sha256(wav.read_bytes()).hexdigest()
+                wav, reference, anchors, duration = fixture(case, folder)
+                key = hashlib.sha256(wav.read_bytes() + (reference.read_bytes() if reference else b"")).hexdigest()
                 command = [str(args.binary.resolve()), "--simulate", str(wav), "replay"]
+                if reference:
+                    command += ["--reference", str(reference)]
                 run = subprocess.run(command, text=True, capture_output=True, timeout=45)
                 output = run.stdout
                 error = f"exit {run.returncode}" if run.returncode else None
