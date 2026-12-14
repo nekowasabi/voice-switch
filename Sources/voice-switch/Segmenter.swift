@@ -76,6 +76,8 @@ public struct Segmenter {
     /// buffered audio when a short internal gap (2 silent frames, 60 ms) just closed or `earlyWakeMs` of audio
     /// accumulated since the last probe, so the caller can run STT before the hangover. nil when off or not due.
     private var lastProbe = 0
+    private var pendingBare: Transcript?
+    private var quietVoiceResumed = false
     /// Silence that closes a wake word which is also the start of a longer one ("音声" / "音声入力"). 150 ms is longer
     /// than the ~90 ms gaps inside 音声入力, so "音声" followed by this much silence is the whole word.
     // ponytail: fixed 150 ms from synthetic speech; make it a config knob if real voices pause longer inside the word.
@@ -89,15 +91,28 @@ public struct Segmenter {
     /// One Silero window score (32 ms), with Silero's own hysteresis: voice at 0.5, silence below 0.35.
     public mutating func noteVoice(_ p: Float) {
         guard !utt.isEmpty else { return }
-        if p >= 0.5 { voiceSilentMs = 0; return }
+        if p >= 0.5 {
+            if voiceSilentMs != 0 {
+                pendingBare = nil
+                quietVoiceResumed = energySilent > 0
+            }
+            voiceSilentMs = 0
+            return
+        }
         guard p < 0.35, let ms = voiceSilentMs else { return }
         voiceSilentMs = ms + 32
         let prefixMs = Segmenter.prefixGapFrames * 30
         voiceEdge = voiceEdge || ms == 0 || (ms < prefixMs && ms + 32 >= prefixMs)
     }
 
-    /// Tail silence for the probe verdict: the later of the HAL/energy silence and Silero's.
-    public var probeSilentFrames: Int { max(silent, (voiceSilentMs ?? 0) / 30) }
+    /// Why: Apple Speech can predict 音声入力 during the 90 ms gap before く. Wait for Silero release
+    /// or the full gap or that last syllable becomes the first word of the dictation.
+    public var probeSilentFrames: Int {
+        // A quiet syllable heard only by Silero interrupts the gap that energy alone still counts.
+        if quietVoiceResumed { return (voiceSilentMs ?? 0) / 30 }
+        if voiceSilentMs == 0, silent < Self.prefixGapFrames { return 0 }
+        return max(silent, (voiceSilentMs ?? 0) / 30)
+    }
 
     public mutating func probe() -> [Float]? {
         defer { voiceEdge = false }
@@ -111,13 +126,26 @@ public struct Segmenter {
         return Array(utt.joined())
     }
 
+    /// Only silence may be added to an already recognized bare word. A miss gets a fresh second probe.
+    public mutating func recognizeProbe(_ recognize: ([Float]) async throws -> Transcript) async rethrows
+        -> (samples: [Float], transcript: Transcript, reused: Bool)? {
+        guard let samples = probe() else { return nil }
+        if let pendingBare { return (samples, pendingBare, true) }
+        let tr = try await recognize(samples)
+        if energySilent > 0, silent > 0 || (voiceSilentMs ?? 0) > 0 {
+            let text = tr.text
+            if wakeSets(cfg).contains(where: { $0.words.map(normalize).contains(text) }) { pendingBare = tr }
+        }
+        return (samples, tr, false)
+    }
+
     /// Frames of silence at the tail of the open utterance (0 while speech continues).
     public var tailSilentFrames: Int { silent }
 
     /// Drop the open utterance after an early wake fired, so the hangover does not report it a second time.
     public mutating func reset() {
         utt = []; ring = []; skipping = false; silent = 0; energySilent = 0; lastProbe = 0
-        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false
+        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false
     }
 
     public mutating func push(_ f: [Float], voice: Bool = false) -> Event? {
@@ -127,6 +155,10 @@ public struct Segmenter {
         let maxFrames = Int((cfg.maxSeconds ?? 2.5) * rate) / frameLen
         let speech = isSpeech(f, voice: voice)
         lastWasSpeech = speech
+        if lastWasEnergy || (voice && silent > 0) {
+            pendingBare = nil
+            quietVoiceResumed = false
+        }
         if utt.isEmpty {
             ring.append(f)
             if ring.count > preroll { ring.removeFirst() }
@@ -164,7 +196,7 @@ public struct Segmenter {
         let done = !skipping && utt.count - hangover >= minFrames ? Event.utterance(Array(utt.joined()))
             : skipping && !tailFrames.isEmpty ? Event.tail(Array(tailFrames.joined())) : nil
         utt = []; ring = []; tailFrames = []; skipping = false; lastProbe = 0
-        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false
+        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false
         return done
     }
 }

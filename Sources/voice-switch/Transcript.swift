@@ -62,8 +62,10 @@ func dictationStart(_ t: Transcript, wakeWords: [String], longerWords: [String])
         var word = ""
         var i = next
         while i < t.runs.count, acc.count <= longest {
-            acc += normalize(t.runs[i].text)
+            let part = normalize(t.runs[i].text)
             i += 1
+            guard !part.isEmpty else { continue }
+            acc += part
             if targets.contains(acc) { matched = i; word = acc }
         }
         guard let matched else { break }
@@ -78,11 +80,12 @@ func dictationStart(_ t: Transcript, wakeWords: [String], longerWords: [String])
     // Read it as a wake only when a pause follows it: a "、" run, or a gap of 150 ms or more before the next run.
     if longer.contains(where: { $0.count > lastWord.count && $0.hasPrefix(lastWord) }) {
         let after = t.runs[next]
-        let comma = after.text.contains(where: punctuation.contains)
+        let comma = t.runs[next - 1].text.last(where: { !$0.isWhitespace }).map(punctuation.contains) == true
+            || after.text.first(where: { !$0.isWhitespace }).map(punctuation.contains) == true
         let gap = (after.start ?? 0) - (wakeEnd ?? .infinity)
         guard comma || gap >= 0.15 else { return nil }
     }
     // The run right after the wake word is often the pause ("、"), so cutting at its start keeps the first syllable whole.
-    guard let cutAt = t.runs[next].start ?? wakeEnd.map({ $0 + 0.05 }) else { return nil }
+    guard let cutAt = t.runs[next].start ?? wakeEnd else { return nil }
     return (cutAt, rest)
 }

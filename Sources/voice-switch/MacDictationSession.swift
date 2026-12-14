@@ -12,6 +12,7 @@ package struct MacDictationSession {
     private var phraseEnergy = 0
     private var phraseHAL = 0
     private var phraseVoice = 0
+    private var phraseJointVoice = 0
     private var phrasePeak: Float = 0
     // The last reason this phrase did not open a session, or empty once logged.
     package var phraseOutcome = ""
@@ -67,6 +68,7 @@ package struct MacDictationSession {
             phraseEnergy = 0
             phraseHAL = 0
             phraseVoice = 0
+            phraseJointVoice = 0
             phrasePeak = 0
             phraseForOtherApp = false
         }
@@ -75,6 +77,7 @@ package struct MacDictationSession {
         if energy { phraseEnergy += 1 }
         if hal { phraseHAL += 1 }
         if voice { phraseVoice += 1 }
+        if voice && hal { phraseJointVoice += 1 }
         phrasePeak = max(phrasePeak, rms)
     }
 
@@ -87,11 +90,10 @@ package struct MacDictationSession {
         gapFrames > frames(ms: hangoverMs ?? 300)
     }
 
-    /// The open phrase has sounded like a voice for 90 ms (< 0.1 s): Silero, and the HAL detector too when it runs (it
-    /// drops speaker playback, Silero drops typing and knocks). Fast enough to start automatic dictation under 0.1 s.
+    /// Require 90 ms of agreement on the same frames. Separate bursts of HAL and Silero are not joint evidence.
     package func heardVoice(halRequired: Bool) -> Bool {
         let need = frames(ms: 90)
-        return hasSpeech && phraseVoice >= need && (!halRequired || phraseHAL >= need)
+        return hasSpeech && (halRequired ? phraseJointVoice : phraseVoice) >= need
     }
 
     /// Gate for opening an automatic dictation: 90 ms of Silero(+HAL) voice when Silero is available,
@@ -99,6 +101,13 @@ package struct MacDictationSession {
     package func readyForAutomaticStart(halRequired: Bool, sileroAvailable: Bool, minSpeechMs: Int?) -> Bool {
         if sileroAvailable { return heardVoice(halRequired: halRequired) }
         return hasReachedMinimumSpeech(minSpeechMs)
+    }
+
+    /// A bare word can leave HAL on. During the chime, require voice and energy together so a
+    /// short reply is not lost to the entire 600 ms mute window.
+    package static func startsBody(energy: Bool, hal: Bool, voice: Bool?, chime: Bool) -> Bool {
+        if chime { return energy && voice == true }
+        return energy || (hal && voice != false)
     }
 
     package func hasReachedMinimumSpeech(_ minSpeechMs: Int?) -> Bool {

@@ -1,0 +1,103 @@
+import Foundation
+
+var failures = 0
+func check(_ success: Bool, _ message: String) {
+    if !success { failures += 1; print("FAIL \(message)") }
+}
+
+let config = try JSONDecoder().decode(Config.self, from: Data(#"""
+{"wakeWords":["音声入力"],"command":"true","macOS":{"actions":[{"name":"short","wakeWords":["音声"],"command":"true"}]}}
+"""#.utf8))
+let sets = wakeSets(config)
+let short = Transcript(runs: [("音声", 0, 0.3)])
+let long = Transcript(runs: [("音声入力", 0, 0.6)])
+func match(_ tr: Transcript, gap: Int) -> WakeVerdict? {
+    wakeVerdict(tr, sets: sets, tailSilentFrames: gap, closed: false)
+}
+check(match(short, gap: 2) == nil, "a gap inside the longer word must not open the action")
+check(match(short, gap: 5)?.action?.name == "short", "a complete prefix word opens its own action")
+check(match(long, gap: 1) != nil && match(long, gap: 1)?.action == nil, "the complete long word has its own destination")
+let body = Transcript(runs: long.runs + [("本文", 0.6, 0.8)])
+check(match(body, gap: 0)?.start?.cutAt == 0.6, "a one-breath body starts at its first syllable")
+let pause = Transcript(runs: short.runs + [("、", 0.3, 0.35), ("本文", 0.35, 0.6)])
+check(match(pause, gap: 0)?.start?.rest == "本文", "a separate comma after a short word marks a body")
+let joined = Transcript(runs: [("音声、", 0, 0.3), ("本文", 0.3, 0.6)])
+check(match(joined, gap: 0)?.start?.rest == "本文", "a comma attached to the wake word also marks a body")
+let missingStart = Transcript(runs: long.runs + [("本文", nil, 0.8)])
+check(match(missingStart, gap: 0)?.start?.cutAt == 0.6, "a missing body timestamp must not skip a fixed prefix")
+let compound = Transcript(runs: short.runs + [("認識。", 0.3, 0.5)])
+check(match(compound, gap: 5) == nil, "punctuation at the end of a compound is not a boundary after the wake word")
+
+var session = MacDictationSession()
+for n in 0..<6 { session.noteSpeech(energy: true, hal: n < 3, voice: n >= 3, rms: 0.1) }
+check(!session.heardVoice(halRequired: true), "disjoint HAL and Silero detections must not open automatic recording")
+for _ in 0..<3 { session.noteSpeech(energy: true, hal: true, voice: true, rms: 0.1) }
+check(session.heardVoice(halRequired: true), "90 ms of joint detection is enough")
+
+func startsBody(_ energy: Bool, _ hal: Bool, _ silero: Bool?, chime: Bool) -> Bool {
+    MacDictationSession.startsBody(energy: energy, hal: hal, voice: silero, chime: chime)
+}
+check(!startsBody(false, true, false, chime: false), "the HAL hangover after a bare word is not the body")
+check(!startsBody(true, true, false, chime: true), "the confirmation tone alone must not start a body")
+check(startsBody(true, false, true, chime: true), "brief speech over the confirmation tone must be retained")
+check(startsBody(false, true, nil, chime: false), "without Silero keep the existing HAL fallback")
+
+@MainActor func probeTrace(resume: Bool, heard: Transcript) async -> (calls: Int, verdict: WakeVerdict?) {
+    var seg = Segmenter(cfg: config)
+    let voiced = [Float](repeating: 0.1, count: frameLen)
+    let quiet = [Float](repeating: 0, count: frameLen)
+    let gap = Array(repeating: quiet, count: 5)
+    let input = Array(repeating: voiced, count: 10) + (resume ? [quiet, quiet, voiced] : []) + gap
+    var calls = 0
+    for (index, frame) in input.enumerated() {
+        _ = seg.push(frame)
+        guard let probe = await seg.recognizeProbe({ _ in
+            calls += 1
+            return calls == 1 ? heard : resume ? long : short
+        }) else { continue }
+        if let result = match(probe.transcript, gap: seg.probeSilentFrames) {
+            check(index == 14, "a partial or interrupted word must not fire early")
+            return (calls, result)
+        }
+    }
+    return (calls, nil)
+}
+let bare = await probeTrace(resume: false, heard: short)
+check(bare.calls == 1 && bare.verdict?.action?.name == "short", "continuous silence reuses one recognition of the bare prefix")
+let resumed = await probeTrace(resume: true, heard: short)
+check(resumed.calls == 2 && resumed.verdict != nil && resumed.verdict?.action == nil, "new sound discards the pending prefix")
+let retry = await probeTrace(resume: false, heard: Transcript(runs: []))
+check(retry.calls == 2 && retry.verdict?.action?.name == "short", "an empty first probe must be retried")
+// A synthetic 音声入力 has a 90 ms energy gap before its final syllable. Silero still hears voice.
+@MainActor func longWordTrace(release: Int) async {
+    var seg = Segmenter(cfg: config)
+    var calls = 0
+    for index in 0..<22 {
+        let gap = (10...12).contains(index) || index >= 17
+        _ = seg.push([Float](repeating: gap ? 0 : 0.1, count: frameLen))
+        seg.noteVoice(index < release ? 0.95 : 0.05)
+        guard let probe = await seg.recognizeProbe({ _ in calls += 1; return long }),
+              match(probe.transcript, gap: seg.probeSilentFrames) != nil else { continue }
+        check(index == min(21, release), "the wake word's last syllable must not be passed to dictation")
+        check(calls == 2, "speech discards the first candidate and continuous silence reuses the second")
+        return
+    }
+    check(false, "a complete word must eventually open dictation")
+}
+await longWordTrace(release: 19)
+await longWordTrace(release: 30)
+// Silero catches a quiet syllable that never crossed the energy threshold.
+var rebound = Segmenter(cfg: config)
+var firedAt: Int?
+for index in 0..<18 {
+    _ = rebound.push([Float](repeating: index < 10 ? 0.1 : 0, count: frameLen))
+    rebound.noteVoice(index < 10 || index == 12 ? 0.9 : 0.1)
+    if let probe = await rebound.recognizeProbe({ _ in short }),
+       match(probe.transcript, gap: rebound.probeSilentFrames) != nil {
+        firedAt = index
+        break
+    }
+}
+check(firedAt == 17, "a soft syllable must restart the silence required by the short word")
+if failures > 0 { exit(1) }
+print("PASS wake word, one-breath body, automatic start")

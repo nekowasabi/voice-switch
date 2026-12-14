@@ -197,15 +197,18 @@ func check(_ paths: [String], cfg: Config) async throws {
         var silero = SileroStream()
         var verdicts: [String] = []
         var earlyHit = false // one early verdict per utterance; the hangover verdict still follows for comparison
+        var probeReadyMs = 0
         for i in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen) {
             let frame = Array(samples[i ..< i + frameLen])
             let event = seg.push(frame)
-            if !(cfg.macOS?.actions ?? []).isEmpty { for p in silero.push(frame) { seg.noteVoice(p) } }
-            if event == nil, !earlyHit, let buf = seg.probe() {
-                let began = Date()
-                let tr = try await transcribe(buf, locale: locale)
-                let stt = Int(Date().timeIntervalSince(began) * 1000)
-                let at = (i + frameLen) * 1000 / Int(rate) // audio ms at which this probe could fire
+            for p in silero.push(frame) { seg.noteVoice(p) }
+            let probeBegan = Date()
+            if event == nil, !earlyHit, let probe = try await seg.recognizeProbe({ try await transcribe($0, locale: locale) }) {
+                let tr = probe.transcript
+                let at = (i + frameLen) * 1000 / Int(rate)
+                // The frame loop waits for earlier probes even when this probe reuses their result.
+                probeReadyMs = max(at, probeReadyMs) + Int(Date().timeIntervalSince(probeBegan) * 1000)
+                let stt = probeReadyMs - at
                 if let early = wakeVerdict(tr, sets: sets, tailSilentFrames: seg.probeSilentFrames, closed: false) {
                     let action = early.action.map { " action=\($0.name)" } ?? ""
                     verdicts.append(early.start.map { "early-dictate@\(at)ms+stt\(stt):\($0.rest)\(action)" } ?? "early-wake@\(at)ms+stt\(stt)\(action)")
@@ -1844,6 +1847,7 @@ final class Listener {
         var echoCanceller = PlaybackEchoCanceller()
         var dictation: Dictation?
         var shown = Phase.idle
+        var shownIcon: String?
         // One stop chime per dictation: a later stop check can drop .stopping back to .recording before the cut ends it.
         var stopRung = false
         var session = MacDictationSession()
@@ -1878,6 +1882,8 @@ final class Listener {
                 seg = Segmenter(cfg: config.cfg); silero = SileroStream(); echoCanceller.reset(); dictation = nil; session.clearFollowup()
                 session.clearRecentSpeech(); Hotkeys.end()
                 activeGeneration = currentGeneration
+                shown = .idle
+                shownIcon = nil
                 phaseCont.yield((.idle, nil))
             }
             let wake = frame.generation == Self.stopWake
@@ -1914,12 +1920,15 @@ final class Listener {
                     ?? (listening ? .waiting : session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
                 // .ended hides itself after a moment; the idle that follows it is not a change.
                 if dictation == nil, !endedByUser { stopRung = false }
-                if phase != shown, !(shown == .ended && phase == .idle) {
+                let icon = dictation?.action?.icon ?? dictation?.sticky?.appPath
+                if phase != shown || icon != shownIcon, !(shown == .ended && phase == .idle),
+                   localHistoryState.withLock({ $0.generation == generation }) {
                     // The stop sound goes with the stop glyph, which .stopping shows as soon as the word is heard. Playing it on the
                     // later cut lagged the HUD by the 0.5 s wait, and a stop that ended another way after .stopping played none.
                     shown = phase
                     if Replay.enabled { Replay.mark("phase\t\(phase)\t\(replaySamples * 1000 / Int(rate))") }
-                    phaseCont.yield((phase, dictation?.action?.icon ?? dictation?.sticky?.appPath))
+                    shownIcon = icon
+                    phaseCont.yield((phase, icon))
                     if phase == .stopping || phase == .ended {
                         if !stopRung, !Replay.enabled { playStopSound() }
                         stopRung = true
@@ -1949,22 +1958,49 @@ final class Listener {
             let event = seg.push(f, voice: hal)
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
             let sileroProbs = silero.push(f)
-            if dictation == nil {
+            let listensForWake = dictation?.origin.isAutomatic != false && !playbackSuppressed
+            if listensForWake {
                 for p in sileroProbs { seg.noteVoice(p) }
             }
             let energy = seg.lastWasEnergy
             let speaking = seg.lastWasSpeech
-            // The automatic session opens on voice activity before any transcript, so a spoken wake word replaces it with the
-            // dictation the user asked for. The idle path below transcribes the same utterance again and opens that dictation.
-            var heardDuringAutomatic: Transcript?
-            if dictation?.origin.isAutomatic == true, case let .utterance(u)? = event,
-               let heard = try? await transcribe(u, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) {
+            // Automatic capture starts before the wake word is complete. Keep probing the same utterance.
+            var earlyMatch: (samples: [Float], transcript: Transcript, verdict: WakeVerdict, stt: Int)?
+            let probeBegan = Date()
+            if listensForWake, event == nil,
+               let probe = try? await seg.recognizeProbe({ try await transcribe($0, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) }) {
                 guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
-                if speaksWake(heard) {
+                let tr = probe.transcript
+                let stt = Int(Date().timeIntervalSince(probeBegan) * 1000)
+                let early = wakeVerdict(tr, sets: wakeSets(config.cfg), tailSilentFrames: seg.probeSilentFrames, closed: false)
+                if let early { earlyMatch = (probe.samples, tr, early, stt) }
+                if !probe.reused {
+                    let earlyOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds())
+                    log("dictation recognition: complete id=\(takeRecognitionId()) \(earlyOrigin.fields) \(sidField(nil))")
+                }
+                // No transcript text: this line is logged with noWakeWord on too.
+                log("wake probe: sttMs=\(stt) energySilentMs=\(seg.energySilent * 30) silentMs=\(seg.tailSilentFrames * 30) sileroSilentMs=\(seg.voiceSilentMs.map(String.init) ?? "-") bufMs=\(probe.samples.count * 1000 / Int(rate)) reused=\(probe.reused) hit=\(early != nil)")
+            }
+            var heardDuringAutomatic: Transcript?
+            var automaticBegan: Date?
+            if dictation?.origin.isAutomatic == true {
+                let audio: (samples: [Float], closed: Bool)? = switch event {
+                case let .utterance(u)?: (u, true)
+                case let .head(u)?: (u, false)
+                default: nil
+                }
+                var replaceAutomatic = earlyMatch != nil
+                if let audio {
+                    automaticBegan = Date()
+                    heardDuringAutomatic = try? await transcribe(audio.samples, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
+                    guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
+                    if let heardDuringAutomatic {
+                        replaceAutomatic = wakeVerdict(heardDuringAutomatic, sets: wakeSets(config.cfg), tailSilentFrames: 0, closed: audio.closed) != nil
+                    }
+                }
+                if replaceAutomatic {
                     dictation = nil; session.clearSpeech(); Hotkeys.end()
                     log("dictation session: automatic replaced by wake word")
-                } else {
-                    heardDuringAutomatic = heard
                 }
             }
             if var d = dictation {
@@ -2044,10 +2080,14 @@ final class Listener {
                     session.resetStopCheck()
                 }
                 guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
-                if d.deafFrames > 0 { d.deafFrames -= 1 } else if !d.heardSpeech && speaking {
-                    // Drop the wait before the text, keeping a preroll so the first syllable is whole.
-                    d.samples = Array(d.samples.suffix(frames(ms: config.cfg.prerollMs ?? 300) * frameLen + frameLen))
-                    d.heardSpeech = true
+                if !d.heardSpeech {
+                    let voice = silero.isAvailable ? sileroProbs.contains { $0 >= SpeechGate.threshold } : nil
+                    if MacDictationSession.startsBody(energy: energy, hal: hal, voice: voice, chime: d.deafFrames > 0) {
+                        // Drop the wait before the text, keeping a preroll so the first syllable is whole.
+                        d.samples = Array(d.samples.suffix(frames(ms: config.cfg.prerollMs ?? 300) * frameLen + frameLen))
+                        d.heardSpeech = true
+                    }
+                    if d.deafFrames > 0 { d.deafFrames -= 1 }
                 }
                 dictation = d
                 if !d.heardSpeech {
@@ -2126,7 +2166,7 @@ final class Listener {
                     : !modeSet ? "superwhisperMode unset"
                     : idle == nil ? "input idle unavailable" : origin == nil ? "NoWakePolicy.onSpeech nil" : "allowed but no audio"
             }
-            if let origin {
+            if let origin, earlyMatch == nil, heardDuringAutomatic == nil {
                 if session.phraseForOtherApp {
                     session.phraseOutcome = "automatic wake blocked: phrase began while another app held the microphone"
                 } else if !automaticWakeAllowed(playbackActive: playbackActive, playbackSuppressed: playbackSuppressed) {
@@ -2149,36 +2189,26 @@ final class Listener {
                     }
                 }
             }
-            // Experimental early wake (cfg.earlyWakeMs): STT on the open utterance before the hangover. A transcript that
-            // starts with a wake word and continues opens the dictation now; a bare wake word at a short gap fires now.
-            if event == nil, let buf = seg.probe() {
-                let began = Date()
-                let energySilentMs = seg.energySilent * frameLen * 1000 / Int(rate)
-                let voiceSilentMs = seg.voiceSilentMs
-                guard let tr = try? await transcribe(buf, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) else { continue }
-                guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
-                let earlyOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds())
-                log("dictation recognition: complete id=\(takeRecognitionId()) \(earlyOrigin.fields) \(sidField(nil))")
-                let stt = Int(Date().timeIntervalSince(began) * 1000)
-                let early = wakeVerdict(tr, sets: wakeSets(config.cfg), tailSilentFrames: seg.probeSilentFrames, closed: false)
-                // No transcript text: this line is logged with noWakeWord on too, where speech text stays out of the log.
-                log("wake probe: sttMs=\(stt) energySilentMs=\(energySilentMs) silentMs=\(seg.tailSilentFrames * frameLen * 1000 / Int(rate)) sileroSilentMs=\(voiceSilentMs.map(String.init) ?? "-") bufMs=\(buf.count * 1000 / Int(rate)) hit=\(early != nil)")
-                guard let early else { continue }
+            if let (buf, tr, early, stt) = earlyMatch {
                 let hit = early.start
                 let earlyAction = early.action
                 let start = config.cfg.dictation == nil && earlyAction == nil ? nil : hit
                 guard start != nil || hit == nil else { continue } // a continuing transcript without dictation is not a wake
                 if earlyAction != nil, handoffBusy.withLock({ $0 }) { log("action skipped: previous dictation still in flight"); continue }
+                if !Replay.enabled, earlyAction == nil, let excluded = config.cfg.dictation?.excludeBundleIDs, !excluded.isEmpty,
+                   let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, excluded.contains(id) {
+                    log("dictation skipped: \(id) is excluded"); continue
+                }
                 if let busy = micInUse(by: config.cfg.skipWhileMicInUseBy ?? []) { log("skipped: \(busy) is using the microphone"); continue }
                 if earlyAction?.target == nil, config.cfg.dictation?.noWakeWord?.enabled != true { log("early: \(tr.text)\(earlyAction.map { " action=\($0.name)" } ?? "")  [buf \(buf.count * 1000 / Int(rate)) ms, stt \(stt) ms]") }
+                let stickyCapture: StickySession? = early.sticky ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
+                guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
                 seg.reset()
                 if let start {
-                    let stickyCapture: StickySession? = early.sticky ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
                     dictation = Dictation(samples: trimmed(buf, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, action: earlyAction, sticky: stickyCapture)
                     log("dictation started early (cut at \(Int(start.cutAt * 1000)) ms)\(earlyAction.map { " action=\($0.name)" } ?? "")")
                     Hotkeys.begin()
                 } else if config.cfg.dictation != nil || earlyAction != nil {
-                    let stickyCapture: StickySession? = early.sticky ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
                     dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: earlyAction, sticky: stickyCapture)
                     if earlyAction != nil, UserDefaults.standard.bool(forKey: soundKey) {
                         actionWakeChime?.play()
@@ -2203,8 +2233,11 @@ final class Listener {
             }
             seg.cfg = config.cfg
             let transcript: Transcript
-            let began = Date()
-            do { transcript = try await transcribe(u, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) } catch {
+            let began = automaticBegan ?? Date()
+            do {
+                if let heardDuringAutomatic { transcript = heardDuringAutomatic }
+                else { transcript = try await transcribe(u, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) }
+            } catch {
                 log(config.cfg.dictation?.noWakeWord?.enabled == true ? "transcribe failed" : "transcribe failed: \(error)")
                 // Over-cap head that timed out / failed STT: same trap as empty/no-wake; lift the floor (Windows RebaseFloor).
                 if isHead { rebaseFloorAfterNoWake(&seg) }
@@ -2295,12 +2328,12 @@ final class Listener {
                config.cfg.dictation?.excludeBundleIDs?.contains(id) == true {
                 log("dictation skipped: \(id) is excluded"); continue
             }
+            let stickyCapture: StickySession? = verdict?.sticky == true ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
+            guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
             if let start {
-                let stickyCapture: StickySession? = verdict?.sticky == true ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
                 dictation = Dictation(samples: trimmed(u, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, sticky: stickyCapture)
                 log("dictation started (cut at \(Int(start.cutAt * 1000)) ms)")
             } else {
-                let stickyCapture: StickySession? = verdict?.sticky == true ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
                 dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, sticky: stickyCapture)
                 // Only here: in a one-breath dictation the user is already talking and the sound would be recorded.
                 if !Replay.enabled, UserDefaults.standard.bool(forKey: soundKey) {
