@@ -508,7 +508,10 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
         mac,
         [
             "let controlled = origin.isAutomatic",
-            "let wantedMode = controlled ? cfg.superwhisperMode : action == nil ? nil : action?.superwhisperMode ?? cfg.superwhisperMode",
+            "let wantedMode = controlled ? cfg.superwhisperMode : action == nil ? nil : action?.superwhisperMode ?? cfg.superwhisperMode ?? readSuperwhisperActiveMode()",
+            "let exclusive = controlled || stickySession != nil || action != nil",
+            "guard modeRequested, superwhisperAutoPasteDisabled(enteredMode",
+            "requireSingleRecording: exclusive",
             "enterSuperwhisperMode(wantedMode, target: target)",
             "preserveTranscriptModeNames: cfg.preserveTranscriptModeNames",
             "transcriptReplacements: cfg.transcriptReplacements",
@@ -545,7 +548,10 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
             [
                 "Func<string, Task<RouteResult>>",
                 "var controlled = audio.Wake.IsAutomatic;",
-                "var wantedMode = controlled ? superwhisperMode : audio.Action is null ? null : actionMode ?? superwhisperMode;",
+                "var wantedMode = controlled ? superwhisperMode : audio.Action is null ? null : actionMode ?? superwhisperMode ?? ReadActiveMode();",
+                "var exclusive = controlled || audio.Action is not null;",
+                "if (exclusive && (!modeRequested || !SuperwhisperModes.HasAutoPasteDisabled",
+                "observedFolders = protect || exclusive ? [] : null;",
                 "SuperwhisperModes.Decide(modeRequested, route.Disposition)",
             ],
         )
