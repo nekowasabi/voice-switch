@@ -2232,6 +2232,8 @@ final class Listener {
                 let window = seg.stopWindow(for: d.samples.count, closed: closedCount)
                 let extended = closedCount.map { window.count > $0 } ?? false
                 let stopAudio: (u: [Float], heard: Transcript?, kind: String)? = switch event {
+                case _ where closedCount != nil && (extended || heardDuringAutomatic == nil)
+                    && !d.stop.shouldRecheckClosed(window.count, at: d.samples.count, energySilentFrames: seg.energySilent): nil
                 case .utterance? where extended, .tail? where extended:
                     (Array(d.samples.suffix(window.count)), nil, "utterance")
                 case let .utterance(u)?: (u, heardDuringAutomatic, "utterance")

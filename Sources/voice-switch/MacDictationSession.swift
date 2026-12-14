@@ -386,6 +386,11 @@ package struct StopWordCheck {
         heard && (quietFrames >= 2 || sileroQuiet)
     }
 
+    package func shouldRecheckClosed(_ count: Int, at sampleCount: Int, energySilentFrames: Int) -> Bool {
+        // Why: a short hangover can close before confirmation. Recheck new speech or wider quote context only.
+        !heard || count > Segmenter.stopWindowLimit || sampleCount - checkedSamples > energySilentFrames * frameLen
+    }
+
     package func shouldProbe(sampleCount: Int, energySilentFrames: Int, sileroWasQuiet: Bool,
                              skipping: Bool, fading: Bool = false) -> Bool {
         let quiet = energySilentFrames > 0 || sileroQuiet
