@@ -44,15 +44,15 @@ public sealed record VoiceTargetCommand(string Body, bool Send)
                 || targetWords?.Any(word => plain.Contains(TextMatching.Normalize(word), StringComparison.Ordinal)) == true) return null;
         }
 
-        var tail = string.Concat(text[(verb.Index + verb.Length)..].Where(c => !Separator(c)));
-        if (tail == "ください" || tail.EndsWith("てください", StringComparison.Ordinal) || tail.EndsWith("でください", StringComparison.Ordinal))
-            tail = tail[..^"ください".Length];
-        if (tail is "送信" or "送信して" or "送って") return new(body, true);
-        if (tail.Length == 0) return new(body, false);
+        var suffix = string.Concat(text[(verb.Index + verb.Length)..].Where(c => !Separator(c)));
+        if (suffix == "ください" || suffix.EndsWith("てください", StringComparison.Ordinal) || suffix.EndsWith("でください", StringComparison.Ordinal))
+            suffix = suffix[..^"ください".Length];
+        if (suffix is "送信" or "送信して" or "送って") return new(body, true);
+        if (suffix.Length == 0) return new(body, false);
         foreach (var denial in Denials)
         {
-            if (!tail.EndsWith(denial, StringComparison.Ordinal)) continue;
-            var prefix = tail[..^denial.Length];
+            if (!suffix.EndsWith(denial, StringComparison.Ordinal)) continue;
+            var prefix = suffix[..^denial.Length];
             if (prefix.EndsWith("やっぱり", StringComparison.Ordinal)) prefix = prefix[..^"やっぱり".Length];
             if (prefix is "" or "送信" or "送信して" or "送って") return new(body, false);
         }
