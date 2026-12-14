@@ -117,6 +117,14 @@ package struct MacDictationSession {
         samples.removeLast(max(0, quiet - keep))
     }
 
+    package static func trimPreroll(_ samples: inout [Float], targetPrefix: inout [Float]?, prerollMs: Int?) {
+        let keep = frames(ms: prerollMs ?? 300) * frameLen + frameLen
+        guard samples.count > keep else { return }
+        // Why: shortening the pause after the address changed 修正 to 忠誠 in the full recognition.
+        targetPrefix?.append(contentsOf: samples.dropLast(keep))
+        samples = Array(samples.suffix(keep))
+    }
+
     package var hasSpeech: Bool { speechFrames > 0 }
 
     package mutating func noteSpeech(energy: Bool, hal: Bool, voice: Bool, rms: Float) {

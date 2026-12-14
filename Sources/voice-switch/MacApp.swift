@@ -1786,7 +1786,7 @@ final class Listener {
 
     struct Dictation {
         var samples: [Float]
-        let targetPrefix: [Float]?
+        var targetPrefix: [Float]?
         var silentFrames: Int
         /// False while waiting for the text after a lone wake word; silence then means "nothing came", not "done".
         var heardSpeech: Bool
@@ -2187,7 +2187,7 @@ final class Listener {
                     let voice = silero.isAvailable ? !d.awaitingWakeRelease && sileroProbs.contains { $0 >= SpeechGate.threshold } : nil
                     if MacDictationSession.startsBody(energy: energy, hal: hal, voice: voice, chime: d.deafFrames > 0) {
                         // Drop the wait before the text, keeping a preroll so the first syllable is whole.
-                        d.samples = Array(d.samples.suffix(frames(ms: config.cfg.prerollMs ?? 300) * frameLen + frameLen))
+                        MacDictationSession.trimPreroll(&d.samples, targetPrefix: &d.targetPrefix, prerollMs: config.cfg.prerollMs)
                         d.heardSpeech = true
                     }
                     if d.deafFrames > 0 { d.deafFrames -= 1 }
