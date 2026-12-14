@@ -15,6 +15,8 @@ REQUIRED = {"AudioGate", "EchoTail", "PlaybackCheck", "ReferenceGap", "Trigger",
 
 # Each non-default configuration names the invariant it must break, or None for a full pass.
 CONFIGS = {
+    "StopRecovery": {"StopRecovery": None, "Energy": "Progress", "Discard": "Stable",
+                     "Early": "Safe", "Stale": "Fresh", "Twice": "Once"},
     "StopDeadline": {"StopDeadline": None, "Strict": "Deadline", "Rush": "NoFalseStop", "Stuck": "Bounded"},
     "ConfigLaunch": {"Design": None, "Mutant": "NoLockout"},
     "HudBlip": {"HudBlip-mac": None, "HudBlip-windows": None},

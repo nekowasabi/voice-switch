@@ -35,8 +35,9 @@ def doctor():
 
 
 def models():
-    for name, fault in check.CONFIGS["StopDeadline"].items():
-        check.check(HERE / "StopDeadline.tla", HERE / (name + ".cfg"), fault)
+    for model in ("StopDeadline", "StopRecovery"):
+        for name, fault in check.CONFIGS[model].items():
+            check.check(HERE / (model + ".tla"), HERE / (name + ".cfg"), fault)
     for model in ("Trigger", "TargetDelivery", "TargetPreparation", "SessionHandoff"):
         check.check(TESTS / (model + ".tla"), TESTS / (model + ".cfg"))
     subprocess.run(["sh", "tests/macos/StopWord/run.sh"], cwd=ROOT, check=True)
