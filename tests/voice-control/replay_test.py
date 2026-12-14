@@ -38,6 +38,13 @@ class ReplayTests(unittest.TestCase):
         self.assertIsNone(stop["confirmed_ms"])
         self.assertIsNone(stop["draw_ms"])
 
+    def test_premature_stop_feedback_does_not_win_the_timer(self):
+        _, stop = trial((520, "phase\twaiting\t510"), (900, "phase\trecording\t900"),
+                        (2740, "phase\tstopping\t2730"), (2800, "phase\trecording\t2790"),
+                        (3050, "phase\tstopping\t3030"), (3210, "phase\tended\t3210"))
+        self.assertEqual((stop["preview_count"], stop["early_previews"], stop["preview_ms"]), (2, 1, 3050))
+        self.assertTrue(stop["correct"])
+
     def test_failed_early_missing_and_incomplete_trials(self):
         wake, stop = trial((440, "phase\twaiting\t420"), (500, "recognition-error"))
         self.assertTrue(wake["premature"])

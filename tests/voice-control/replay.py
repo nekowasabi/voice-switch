@@ -29,21 +29,45 @@ CASES = {
     "inline": (WAKE, 0, BODY, 0, STOP),
     "prefix": ("音声", 0, "", 0, ""),
     "alone": (WAKE, 0, "", 0, ""),
+    "natural": (WAKE, 0, "", 0, ""),
     "stop-alone": (WAKE, 0, "", 600, STOP),
     "quoted": (WAKE, 600, STOP + "という言葉を消して", 0, ""),
     "pause": (WAKE, 600, STOP + "[[slnc 120]]という言葉を消して", 0, ""),
     "near": ("", 0, "音声認識の精度を上げたい", 0, ""),
     "topic": ("", 0, "音声入力の設定を開く", 0, ""),
     "video": ("", 0, "", 0, ""),
+    "video-gap": ("", 0, "", 0, ""),
     "overlap": (WAKE, 600, BODY, 450, STOP),
     "auto": ("", 0, BODY, 0, ""),
     "auto-video": ("", 0, "", 0, ""),
+    "auto-gap": ("", 0, "", 0, ""),
+    "auto-room": ("", 0, "", 0, ""),
     "auto-clicks": ("", 0, "", 0, ""),
 }
-WITH_PLAYBACK = {"video", "auto-video", "overlap"}
+WITH_PLAYBACK = {"video", "video-gap", "auto-video", "auto-gap", "auto-room", "overlap"}
 WHISPER = Path("Library/Application Support/voice-switch/models/ggml-large-v3-turbo-q5_0.bin")
 CONFIG = {"wakeWords": [WAKE, "音声"], "stopWords": [STOP], "earlyWakeMs": 300,
           "command": "", "dictation": {"echoCancellation": False}}
+
+
+def utterance(text, folder):
+    path = folder / (hashlib.sha256(text.encode()).hexdigest() + ".wav")
+    if not path.exists():
+        write_wav(str(path), say(text, None, "", str(Path.home() / "render")))
+    clip = read_wav(str(path))
+    voiced = segments(clip)
+    if not voiced:
+        raise ValueError(f"{path}: no synthetic speech")
+    start, end = voiced[0][0], voiced[-1][1]
+    return clip, start * RATE // 1000, end * RATE // 1000
+
+
+def cached(path, samples):
+    if not path.exists():
+        write_wav(str(path), samples)
+    if read_wav(str(path)) != samples:
+        raise ValueError(f"{path}: cached audio differs; use a fresh --audio-dir")
+    return path
 
 
 def fixture(case, folder):
@@ -57,17 +81,14 @@ def fixture(case, folder):
     for role, pause, text in (("wake", 0, wake), ("body", before, body), ("stop", after, stop)):
         if not text:
             continue
-        path = folder / (hashlib.sha256(text.encode()).hexdigest() + ".wav")
-        if not path.exists():
-            clip = say(text, None, "", str(Path.home() / "render"))
-            write_wav(str(path), clip)
-        clip = read_wav(str(path))
-        voiced = segments(clip)
-        if not voiced:
-            raise ValueError(f"{path}: no synthetic speech")
-        start, end = voiced[0][0], voiced[-1][1]
-        samples += [0] * (pause * RATE // 1000) + clip[start * RATE // 1000:end * RATE // 1000]
-        anchors[role] = len(samples) * 1000 / RATE
+        clip, start, end = utterance(text, folder)
+        samples += [0] * (pause * RATE // 1000)
+        if case == "natural":
+            anchors[role] = (len(samples) + end) * 1000 / RATE
+            samples += clip
+        else:
+            samples += clip[start:end]
+            anchors[role] = len(samples) * 1000 / RATE
     reference = None
     if case in WITH_PLAYBACK:
         reference = folder / "playback.wav"
@@ -79,14 +100,23 @@ def fixture(case, folder):
         if not segments(playback):
             raise ValueError("empty playback source")
         delay = RATE // 10
+        if case in ("auto-gap", "video-gap"):
+            clip, start, end = utterance(WAKE, folder)
+            at = RATE * 24 // 10
+            playback = playback[:at] + clip[start:end] + playback[RATE:RATE + RATE // 2]
+            # Only the reference drops out. The simulated speaker keeps playing the wake word.
+            reference = cached(folder / "reference-gap.wav",
+                               playback[:at] + [0] * (RATE * 3 // 4) + playback[at + RATE * 3 // 4:])
         samples += [0] * max(0, len(playback) + delay - len(samples))
+        paths = [(2, 0.4), (5, -0.22), (63, 0.13)] if case in ("auto-gap", "video-gap", "auto-room") else []
+        if case == "auto-room":
+            paths += [(271, 0.58), (659, 0.36)]
+        gain = 0.42 if case == "auto-room" else 0.2
         for i, sample in enumerate(playback):
-            samples[i + delay] = min(32767, max(-32768, samples[i + delay] + round(sample * 0.2)))
-    wav = folder / (case + ".wav")
-    if not wav.exists():
-        write_wav(str(wav), samples)
-    if read_wav(str(wav)) != samples:
-        raise ValueError(f"{wav}: cached audio differs; use a fresh --audio-dir")
+            reflected = sum(playback[i - lag] * factor for lag, factor in paths if i >= lag)
+            echo = (sample + reflected) * gain
+            samples[i + delay] = min(32767, max(-32768, samples[i + delay] + round(echo)))
+    wav = cached(folder / (case + ".wav"), samples)
     return wav, reference, anchors, len(samples) * 1000 / RATE
 
 
@@ -139,7 +169,9 @@ def grade(case, anchors, duration, output):
     openings = [p for i, p in enumerate(phases) if p["phase"] in ("waiting", "recording")
                 and (not i or phases[i - 1]["phase"] in ("idle", "ended"))]
     ends = [p for p in phases if p["phase"] == "ended"]
-    preview = next((p for p in phases if p["phase"] == "stopping"), {})
+    previews = [p for p in phases if p["phase"] == "stopping"]
+    early_previews = sum(p["decision_ms"] < anchors.get("stop", 0) for p in previews)
+    preview = previews[early_previews] if early_previews < len(previews) else {}
     rows = []
     for kind, cue, matches in (("wake", wake, openings), ("stop", stop, ends)):
         if not cue:
@@ -179,7 +211,8 @@ def grade(case, anchors, duration, output):
     for row in rows:
         row.update(source="replay", context=case, painted_ms=None, recognition_errors=errors, complete=complete)
         if row["kind"] != "wake":
-            row.update(preview_ms=preview.get("decision_ms"), preview_draw_ms=preview.get("draw_ms"))
+            row.update(preview_ms=preview.get("decision_ms"), preview_draw_ms=preview.get("draw_ms"),
+                       early_previews=early_previews, preview_count=len(previews))
     rows[0].update(phases=phases, recognitions=heard, cuts=cuts,
                    playback_frames=active, suppressed_frames=suppressed)
     return rows
