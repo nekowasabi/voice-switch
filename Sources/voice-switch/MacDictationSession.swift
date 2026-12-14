@@ -387,8 +387,16 @@ package struct StopWordCheck {
             && !samples.dropLast(frameLen).suffix(frameLen).contains { abs($0) > threshold }
     }
 
-    package func cut(sampleCount: Int, energySilentFrames: Int, canSend: Bool = false) -> Int? {
+    package mutating func cut(sampleCount: Int, energySilentFrames: Int, canSend: Bool = false) -> Int? {
         guard let match else { return nil }
+        // Why: a partial or missing timestamp may hide a correction after a pause inside the reported stop.
+        if canSend, checkedSamples - match.cut < resumedAt {
+            let lastVoice = sampleCount - energySilentFrames * frameLen
+            guard let tail = match.tail, checkedSamples - tail + frames(ms: 60) * frameLen >= lastVoice else {
+                self.match = nil
+                return nil
+            }
+        }
         // Why: a settled word timestamp and Silero silence preceded a correction by 210 ms, including after a long body.
         if canSend || sampleCount > Segmenter.stopWindowLimit, energySilentFrames * frameLen < Int(rate) / 4 { return nil }
         guard match.window, let tail = match.tail else { return match.cut }
