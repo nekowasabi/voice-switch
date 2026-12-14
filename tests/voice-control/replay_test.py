@@ -17,6 +17,15 @@ def trial(*events, complete=True, case="separate"):
 
 
 class ReplayTests(unittest.TestCase):
+    def test_file_short_read_cannot_pass_as_full_exposure(self):
+        expected = 3100 * 16
+        full, = trial((0, f"input\t{expected}"), case="near")
+        short, = trial((0, f"input\t{expected - 512}"), case="near")
+        self.assertTrue(full["correct"])
+        self.assertFalse(short["complete"])
+        self.assertIsNone(short["correct"])
+        self.assertIsNone(short["exposure_ms"])
+
     def test_separate_clocks_and_draws(self):
         wake, stop = trial((530, "recognition\t音声入力"), (560, "phase\twaiting\t510"),
                            (590, "show\twaiting"), (620, "draw\twaiting"),

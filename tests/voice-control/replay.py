@@ -125,13 +125,16 @@ def grade(case, anchors, duration, output):
     wake, _, body, _, stop = CASES[case]
     captures = []
     phases, heard, errors, cuts = [], [], 0, []
-    showing = start = transcript = None
+    showing = start = transcript = loaded = None
     active = suppressed = 0
     complete = drained = False
     for line in output.splitlines():
         if not line.startswith("replay\t"):
             continue
         _, clock, event, *args = line.split("\t")
+        if event == "input":
+            loaded = int(args[0])
+            continue
         if event == "begin":
             start = int(clock)
             continue
@@ -166,6 +169,8 @@ def grade(case, anchors, duration, output):
             complete = True
 
     if case in WITH_PLAYBACK and active == 0:
+        complete = False
+    if loaded is not None and (duration is None or loaded != round(duration * RATE / 1000)):
         complete = False
     openings = [p for i, p in enumerate(phases) if p["phase"] in ("waiting", "recording")
                 and (not i or phases[i - 1]["phase"] in ("idle", "ended", "listening", "autoRecording"))]
@@ -219,7 +224,7 @@ def grade(case, anchors, duration, output):
         if row["kind"] != "wake":
             row.update(preview_ms=preview.get("decision_ms"), preview_draw_ms=preview.get("draw_ms"),
                        early_previews=early_previews, preview_count=len(previews))
-    rows[0].update(phases=phases, recognitions=heard, cuts=cuts,
+    rows[0].update(phases=phases, recognitions=heard, cuts=cuts, loaded_samples=loaded,
                    playback_frames=active, suppressed_frames=suppressed)
     return rows
 
