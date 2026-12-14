@@ -156,6 +156,24 @@ func checkRepeatedStop() {
 }
 checkRepeatedStop()
 
+func checkClippedEnd() {
+    let t = Transcript(runs: [("散歩に行こうと思っています。", 0.0, 1.98), ("入力ストップ", 1.98, 3.0)])
+    let session = UUID(), offset = 5880 * 16
+    let result = StopWordMatch(t, words: words, sampleCount: 3 * 16000, window: true, clipped: true)
+    var stop = StopWordCheck()
+    stop.noteSilero(0.99, threshold: 0.5, energy: true)
+    stop.start(at: offset)
+    stop.receive((session, 7, result), session: session, generation: 7)
+    for p: Float in [0.96, 0.30, 0.065, 0.02] { stop.noteSilero(p, threshold: 0.5, energy: false) }
+    check(stop.heard && stop.sileroQuiet, "recognize and acknowledge the clipped candidate")
+    check(stop.cut(sampleCount: offset + 6 * frameLen, energySilentFrames: 6) == nil, "keep the 210 ms continuation")
+    var resumed = stop
+    resumed.resumeSpeech(at: offset + 6 * frameLen)
+    check(resumed.cut(sampleCount: offset + 9 * frameLen, energySilentFrames: 9) == nil, "the continuation invalidates the candidate")
+    check(stop.cut(sampleCount: offset + 9 * frameLen, energySilentFrames: 9) == 16320, "a true stop still cuts at the same sample")
+}
+checkClippedEnd()
+
 func checkLateOnset() {
     let quiet = [Float](repeating: 0, count: frameLen)
     var onset = quiet
