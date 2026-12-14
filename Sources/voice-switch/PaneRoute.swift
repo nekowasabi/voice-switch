@@ -46,14 +46,30 @@ func parsePanes(_ text: String) -> [PaneLabel]? {
     return panes
 }
 
-/// A pane hits when any non-empty label is a case-insensitive substring of the utterance.
+/// A label must occur outside the quoted body of a request that has not been withdrawn.
 /// Labels are the title, the window name, `pane_current_command`, and any allowlisted agent
 /// name in `agents` for that pane id. `lowercased()` matches Python `str.casefold` for the proof utterances.
 /// `agents` is injected by the caller. On Linux, `discoverAgentNames()` fills it from `/proc`.
 /// Mac has no `/proc`, so the map stays empty and only title, window, and current command match
 /// until a Mac equivalent exists. No Mac build is claimed.
 func matchingPanes(_ utterance: String, _ panes: [PaneLabel], agents: [String: [String]] = [:]) -> [PaneLabel] {
-    let folded = utterance.lowercased()
+    var instruction = ""
+    var quotes: [Character] = []
+    for ch in utterance {
+        if ch == "「" || ch == "『" {
+            quotes.append(ch == "「" ? "」" : "』")
+            instruction.append(" ")
+        } else if ch == "」" || ch == "』" {
+            guard quotes.popLast() == ch else { return [] }
+        } else if quotes.isEmpty {
+            instruction.append(ch)
+        }
+    }
+    let blocked = #"(?:送ら|貼ら|入れ|貼り付け)(?:な[いく]|ず)|(?:送信|転送|入力|貼り付け)(?:は|を)?(?:しな[いく]|せず|するな|禁止|不要)"#
+        + #"|送るな|貼るな|入れるな|キャンセル|取り?消[しす]|やめて|やっぱり|(?:じゃ|では)な[いく]|訂正"#
+        + #"|(?:^|[、。])メモ|メモ(?:$|[、。.!?！？]|だけ|として|して|する|に(?:残|保存))"#
+    guard quotes.isEmpty, instruction.filter({ !$0.isWhitespace }).range(of: blocked, options: .regularExpression) == nil else { return [] }
+    let folded = instruction.lowercased()
     return panes.filter { pane in
         var labels = [pane.title, pane.window, pane.command]
         labels.append(contentsOf: agents[pane.id] ?? [])
@@ -578,10 +594,7 @@ func scanLog(_ panes: [PaneLabel], matchKey: String) -> String {
     return "tmux: scan panes=\(n) cand=[\(shown.joined(separator: " "))] key=\"\(key)\""
 }
 
-/// One log line per dictation, e.g. `tmux: hits=2 jev=%2@0.87 -> send %2 (jev narrowed)`.
-/// Returns the same RouteResult Windows `TmuxPaneRouter.RouteAsync` does (the disposition for Decide).
-/// False when no tmux pane matches locally. Then routeDictation never sends to a pane (decideRoute case 0), so the
-/// journal can record superwhisper's paste before DictationHistory.add. True leaves the route to routeDictation.
+/// A preview of the current catalog only. Delivery uses its own single snapshot.
 public func dictationMayRouteToPane(_ text: String) -> Bool {
     guard let panes = fetchPanes() else { return false }
     return !matchingPanes(text, panes, agents: discoverAgentNames()).isEmpty
@@ -593,7 +606,7 @@ public func routeDictation(_ text: String) async -> RouteResult {
     let hits = matchingPanes(text, panes, agents: agents)
     let pick: JevPick?
     let jevField: String
-    switch await jevPick(text, panes, agents: agents) {
+    switch hits.isEmpty ? .off : await jevPick(text, panes, agents: agents) {
     case .off:
         pick = nil
         jevField = "off"
@@ -652,15 +665,8 @@ public func routeDictation(_ text: String) async -> RouteResult {
 /// text went before DictationHistory.add sees it, so a row a pane or Superwhisper's auto-paste delivered never reaches triage.
 /// Nil when nothing was routed (history refused the row).
 public func deliverWakeDictation(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int, policy: AutomaticTranscriptPolicy,
-                          originalRetained: Bool = false, history: DictationHistory = .shared, mayRoute: (String) -> Bool = dictationMayRouteToPane,
+                          originalRetained: Bool = false, history: DictationHistory = .shared,
                           route: (String) async -> RouteResult = routeDictation) async -> RouteResult? {
-    guard mayRoute(text) else {
-        // No pane matches locally, so route never sends (decideRoute case 0); it still logs the scan.
-        DictationJournal.note(id, delivery: .paste)
-        guard history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy,
-                          originalRetained: originalRetained) else { return nil }
-        return await route(text)
-    }
     var result = RouteResult.notRouted
     guard await deliverThenJournal(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy,
                                    originalRetained: originalRetained, history: history, attempt: {
