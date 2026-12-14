@@ -94,7 +94,7 @@ func tmuxSocketPath() -> String? {
 
 /// Walk `/proc/*/environ` for `TMUX_PANE=%N` on this tmux socket. The process command is `comm`
 /// and argv0's basename, each cut to 16 characters, and only the allowlist is kept.
-/// Returns pane id -> agent names. Empty when `/proc` is absent (Mac).
+/// Mac has no `/proc`, so only the pane's title, window and command are available there.
 func discoverAgentNames() -> [String: [String]] {
     let proc = "/proc"
     var isDir: ObjCBool = false

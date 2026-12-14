@@ -613,7 +613,7 @@ func stickyFocusIs(_ pid: pid_t, _ element: AXUIElement) -> Bool {
                     if AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success,
                         let win, CFGetTypeID(win) == AXUIElementGetTypeID()
                     {
-                        window = win as! AXUIElement
+                        window = (win as! AXUIElement)
                     }
                 } else {
                     kind = .noField
@@ -1263,7 +1263,7 @@ func audioDeviceID(uid: String) -> AudioDeviceID? {
     return status == noErr && id != 0 ? id : nil
 }
 
-private func audioProperty<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ initial: T,
+private func audioProperty<T: BitwiseCopyable>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ initial: T,
                               scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> T? {
     var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     var value = initial
@@ -2568,10 +2568,11 @@ final class Listener {
             }
             var d = d
             d.samples = SpeakerGate.withoutOtherSpeakers(d.samples, cfg: config.cfg)
+            let generation = d.captureGeneration
             reportDelivery(.processing)
             let outcome = await handoff(d.samples, cfg: cfg, target: d.target,
                                         action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
-                                        stillCurrent: { self.localHistoryState.withLock { $0.generation == d.captureGeneration }
+                                        stillCurrent: { self.localHistoryState.withLock { $0.generation == generation }
                                             && DictationHistory.shared.generation == d.historyGeneration }, sticky: d.sticky, whisperRMS: whisperRMS)
             if outcome == .notDispatched { await storeLocal(d) }
             let fellBack = d.sticky?.state.phase == .fellBack
