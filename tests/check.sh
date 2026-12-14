@@ -46,6 +46,7 @@ step "superwhisper mode proof (source anchors)" python3 scripts/superwhisper_mod
 step "grokbot swift mirror (baseline)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py baseline
 step "grokbot swift mirror (grokbot)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py grokbot
 step "sticky anchors (model to code)" sh .claude/skills/verify-sticky-mode/anchors.sh
+model "voice control statecharts and Swift traces" python3 tests/voice-control/check.py
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
 # side-by-side steps: verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
 model "tla+ send path" sh .claude/skills/verify-triage-execution/check.sh design
@@ -87,6 +88,13 @@ step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
 step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.sh
 step "journal append" bash .claude/skills/verify-journal-append/run.sh check
 step "swift macOS dictation session" sh tests/macos/MacDictationSession/run.sh
+step "wake timing and word boundaries" sh tests/macos/WakeStart/run.sh
+step "stop timing and cancellation" sh tests/macos/StopWord/run.sh
+step "playback reference and output changes" sh tests/macos/SystemAudioTap/run.sh
+step "voice control scoring" python3 tests/voice-control/test_score.py
+if [ "${full}" = false ]; then
+    step "Jev memo and Muse routes" python3 tests/triage_muse_cases.py
+fi
 step "swift playback echo canceller" sh tests/macos/PlaybackEchoCanceller/run.sh
 step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
 step "swift HUD view" sh tests/macos/HudView/run.sh
@@ -104,6 +112,7 @@ step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
 # dotnet/VoiceSwitch.Windows.Core into the same obj/ as the wake allowances step, so both start after those end.
 wait
 step "swift --check names unknown keys (real binary)" sh tests/macos/ConfigUnknownKeys/binary.sh
+step "isolated replay and HUD timing" python3 tests/voice-control/replay_test.py
 step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
 wait
 failed=""

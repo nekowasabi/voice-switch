@@ -12,7 +12,7 @@ func checkRoutes() throws {
 
     func check(_ text: String, _ scores: [String: Double], _ stage: TriageExecution.Stage, _ sends: [String],
                candidate: String? = nil, using custom: String? = nil, automatic: Bool = false,
-               verification: Double? = nil, memo: Bool = true) throws {
+               verification: Double? = nil, memo: Bool = true, traceCall: String? = nil) throws {
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("triage-muse-\(UUID())")
         let note = memo ? #""memo":{"command":"memo"},"# : ""
         let json = #"{"enabled":true,"graceSeconds":0,\#(note)"routes":{\#(custom ?? routes)}}"#
@@ -45,7 +45,9 @@ func checkRoutes() throws {
         let row = try files.loadProposals()[id]
         checked += 1
         let sent = commands.isEmpty ? "-" : commands.joined(separator: ",")
-        print("J1 \(checked) \(row?.stage.rawValue ?? "-") \(row?.kind?.rawValue ?? "-") \(row?.routeIndex.map(String.init) ?? "-") \(sent)")
+        if let traceCall {
+            print("J1 \(traceCall) \(row?.stage.rawValue ?? "-") \(row?.kind?.rawValue ?? "-") \(row?.routeIndex.map(String.init) ?? "-") \(sent)")
+        }
         if row?.stage != stage || commands != sends || row?.routeName != candidate || (stage == .review && row?.deadline != nil) {
             failures += 1
             print("FAIL \(checked) \(text) stage=\(row?.stage.rawValue ?? "-") route=\(row?.routeName ?? "-") sent=\(commands) reasons=\(row?.reasons ?? [])")
@@ -76,7 +78,7 @@ func checkRoutes() throws {
 
     try check("今日は改善できた、メモ", ["wants_action": 0.05, "keep_note": 0.7], .listed, ["memo"])
     try check("会議の話", ["wants_action": 0.05, "keep_note": 0.79], .listed, [], automatic: true)
-    try check("明日の天気を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
+    try check("明日の天気を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）", traceCall: "none")
     try check("明日の予定を登録して", ["kind_delegate": 0.95], .done, ["assistant"], candidate: "Muse（依頼）")
     try check("予定をお願い", ["keep_note": 0.72], .review, [], candidate: "Muse（依頼）")
     try check("お願いしたいことがある", [:], .review, [], candidate: "Muse（依頼）")
@@ -84,7 +86,7 @@ func checkRoutes() throws {
     try check("明日の用事をどうしよう", ["wants_action": 0.5, "keep_note": 0.85], .review, [])
     try check("自分で牛乳を買う", ["kind_self_task": 0.95, "keep_note": 0.85], .done, ["task"], candidate: "task")
     try check("下書きを考えて", ["kind_write_text": 0.95], .review, [], candidate: "Muse（依頼）")
-    try check("Search Bot、天気を調べて", lookup, .done, ["search"], candidate: "Search Bot（調査）")
+    try check("Search Bot、天気を調べて", lookup, .done, ["search"], candidate: "Search Bot（調査）", traceCall: "named")
     try check("検索君、天気を調べて", lookup, .done, ["search"], candidate: "Search Bot（調査）",
               using: routes.replacingOccurrences(of: #""command":"search""#, with: #""callNames":["検索君"],"command":"search""#))
     try check("天気を調べて。送らないで", lookup, .review, [])
