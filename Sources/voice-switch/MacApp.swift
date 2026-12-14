@@ -1911,11 +1911,13 @@ final class Listener {
                     && NoWakePolicy.onSpeech(config.cfg.dictation?.noWakeWord, idleSeconds: 0, inFollowupWindow: session.inFollowupWindow) != nil
                     && !session.phraseForOtherApp && (lastAutomaticBlock == nil || lastAutomaticBlock == Listener.noVoiceActivity)
                     && (voiceOnset || session.heardVoice(halRequired: halRequired))
+                // Why: automatic capture often starts during the wake word. Its preview must change when the word is accepted.
                 let phase: Phase = endedByUser ? .ended
-                    : dictation.map { !$0.heardSpeech || !$0.confirmed ? .waiting
+                    : dictation.map { !$0.confirmed ? .listening
+                        : !$0.heardSpeech ? .waiting
                         : $0.stop.heard ? .stopping
                         : $0.origin.isAutomatic ? .autoRecording : .recording }
-                    ?? (listening ? .waiting : session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
+                    ?? (listening ? .listening : session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
                 // .ended hides itself after a moment; the idle that follows it is not a change.
                 let icon = dictation?.action?.icon ?? dictation?.sticky?.appPath
                 if phase != shown || icon != shownIcon, !(shown == .ended && phase == .idle),
@@ -2169,7 +2171,7 @@ final class Listener {
             let modeSet = !(config.cfg.dictation?.superwhisperMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             // Why: keep the first indication through gaps in this phrase; 30 ms frames can miss a 32 ms score.
             let onset = previousEnergy && energy && (!halRequired || hal) && sileroProbs.contains { $0 >= SpeechGate.threshold }
-            voiceOnset = !longEnough && !playbackActive && session.hasSpeech && (onset || shown == .waiting)
+            voiceOnset = !longEnough && !playbackActive && session.hasSpeech && (onset || shown == .listening)
                 && modeSet && options?.enabled == true && !session.inOtherSpeakerCooldown && automaticWakeBlock(requireVoice: false) == nil
             let idle = speaking && longEnough && modeSet && !session.inOtherSpeakerCooldown
                 ? (Replay.enabled ? 0 : MacInputActivity.idleSeconds()) : nil
@@ -2736,7 +2738,8 @@ final class HUDGlyphView: NSView {
 
     private func color(for glyph: HUDLabel) -> NSColor {
         switch glyph {
-        case .waiting: return Ink.white.withAlphaComponent(0.65)
+        case .listening: return Ink.white.withAlphaComponent(0.65)
+        case .waiting: return Ink.white
         case .recording, .failed: return Ink.red
         case .autoRecording: return Ink.blue
         case .stopping: return NSColor(srgbRed: 1, green: 179 / 255, blue: 64 / 255, alpha: 1)
@@ -2759,6 +2762,13 @@ final class HUDGlyphView: NSView {
     private func drawGlyph() {
         let color = color(for: glyph)
         switch glyph {
+        case .listening:
+            let waveform = NSBezierPath()
+            for (i, height) in [4, 10, 16, 10, 4].enumerated() {
+                waveform.move(to: NSPoint(x: 4 + 4 * i, y: 12 - height / 2))
+                waveform.line(to: NSPoint(x: 4 + 4 * i, y: 12 + height / 2))
+            }
+            stroke(waveform, color, width: 2)
         case .waiting:
             mic(color)
         case .resumed:
@@ -2917,7 +2927,7 @@ final class HUD {
     }
 
     func historyAvailable() {
-        guard phase != .recording && phase != .autoRecording && phase != .stopping && phase != .waiting && phase != .followup,
+        guard phase == .idle || phase == .ended,
               DictationHistory.shared.snapshot().first?.showsSavedIndicator == true else { return }
         deliver(.saved)
     }

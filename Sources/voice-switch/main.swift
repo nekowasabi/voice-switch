@@ -43,6 +43,7 @@ if mode == "--enroll-speaker" {
     let hud = HUD()
     let steps: [(String, () -> Void)] = [
         ("followup", { hud.show(.followup) }),
+        ("listening", { hud.show(.listening) }),
         ("waiting", { hud.show(.waiting) }),
         ("recording", { hud.show(.recording) }),
         ("autoRecording", { hud.show(.autoRecording) }),
@@ -90,6 +91,8 @@ if mode == "--enroll-speaker" {
     }
     // Each step: what to do, how long to let timers run, and what the HUD must then show.
     let sequences: [(String, [(String, (HUD) -> Void, TimeInterval, String)])] = [
+        ("wake-during-auto", [("listening", { $0.show(.listening) }, 0.1, HUDLabel.listening.rawValue),
+                              ("waiting", { $0.show(.waiting) }, 0.1, HUDLabel.waiting.rawValue)]),
         ("stop-resumed", [("stopping", { $0.show(.stopping) }, 0.1, HUDLabel.stopping.rawValue),
                           ("recording", { $0.show(.recording) }, 0.1, HUDLabel.recording.rawValue)]),
         ("ended-then-done", [("ended", { $0.show(.ended) }, 0.3, HUDLabel.processing.rawValue),
