@@ -125,6 +125,32 @@ func checkUnverifiedPlayback() {
 }
 checkUnverifiedPlayback()
 
+func checkTargetPlayback() {
+    var seg = Segmenter(cfg: config)
+    let sound = [Float](repeating: 0.09, count: frameLen)
+    let silence = [Float](repeating: 0, count: frameLen)
+    for _ in 0..<9 { _ = seg.push(sound, playback: true, independent: true, referenceAudible: true) }
+    _ = seg.push(silence, playback: true)
+    var recording = seg.targetPlayback
+    seg.reset()
+    check(recording == .playing && seg.targetPlayback == .clear, "the address carries playback into this recording only")
+    recording.observe(playing: false, audible: false, speaking: false, onset: false)
+    check(recording == .playing, "silence at the end of playback permits an already completed command")
+    var resumed = recording
+    resumed.observe(playing: false, audible: false, speaking: true, onset: false)
+    check(resumed == .unverified, "ongoing speech after a reference dropout is unverified")
+    recording.observe(playing: true, audible: false, speaking: true, onset: true)
+    recording.observe(playing: true, audible: true, speaking: true, onset: true)
+    check(recording == .unverified, "restoring playback after a video appended 送信 cannot make the command trustworthy")
+    _ = seg.push(sound)
+    check(seg.targetPlayback == .clear, "speech without playback remains usable")
+    _ = seg.push(sound, playback: true, referenceAudible: true)
+    _ = seg.push(silence, playback: true)
+    _ = seg.push(sound, playback: true)
+    check(seg.targetPlayback == .unverified, "the same check protects a one-breath command")
+}
+checkTargetPlayback()
+
 // A muted gap in the first syllable can precede the two independent frames. Keep only a short lead for recognition.
 for (onset, gap, minimum, keep) in [(7, 1, 300, true), (2, 5, 300, true), (6, 1, 180, false), (10, 1, 900, false)] {
     var cfg = config
