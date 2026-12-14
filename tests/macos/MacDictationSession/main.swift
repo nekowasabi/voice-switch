@@ -151,6 +151,21 @@ func checkTmuxHang() {
     }
 }
 
+func checkQuietEnding() {
+    let speech = [Float](repeating: 0.1, count: 12 * frameLen)
+    let ending = [Float](repeating: 0.003, count: 2 * frameLen)
+    var sentence = speech + ending + [Float](repeating: 0, count: 8 * frameLen)
+    MacDictationSession.trimSilence(&sentence, frames: 10, minSpeechMs: 300)
+    precondition(sentence == speech + ending)
+    var fragment = Array(speech.prefix(9 * frameLen)) + ending
+    MacDictationSession.trimSilence(&fragment, frames: 2, minSpeechMs: 300)
+    precondition(fragment.count == 9 * frameLen, "quiet padding must not promote short noise")
+    var brief = speech + [0.001]
+    MacDictationSession.trimSilence(&brief, frames: 0, minSpeechMs: nil)
+    precondition(brief.count == speech.count + 1)
+}
+
+checkQuietEnding()
 try checkFollowup()
 checkHeldPhrase()
 checkHeardVoice()
