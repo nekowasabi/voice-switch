@@ -74,6 +74,34 @@ exercise("overlap+gain", gain: 0.08, changedGain: 0.4, speak: true)
 exercise("overlap+delay", gain: 0.2, changedDelay: 3250, speak: true)
 exercise("overlap+gap", gain: 0.2, gap: 100..<103, speak: true)
 
+// The direct path can be within the delay limit while a reflection arrives beyond it.
+for delay in [400, 4460] {
+    for speak in [false, true] {
+        var room = PlaybackEchoCanceller()
+        var hits = 0, leaks = 0
+        for frame in 0..<frames {
+            let start = frame * frameSize
+            let range = start..<(start + frameSize)
+            let mic: [Float] = range.map { i in
+                let j = i - delay
+                var echo = j >= 0 ? reference[j] : 0
+                if j >= 2 { echo += 0.4 * reference[j - 2] }
+                if j >= 7 { echo -= 0.22 * reference[j - 7] }
+                if j >= 43 { echo += 0.13 * reference[j - 43] }
+                if j >= 232 { echo += 0.9 * reference[j - 232] }
+                if j >= 751 { echo -= 0.639 * reference[j - 751] }
+                return 0.31 * echo + (speak && overlap.contains(frame) ? voice[i] : 0)
+            }
+            let result = room.process(mic: mic, ref: Array(reference[range]))
+            if result.playbackSuppressed { continue }
+            if !speak || frame < overlap.lowerBound || frame > overlap.upperBound + 6 { leaks += 1 }
+            if overlap.contains(frame) { hits += 1 }
+        }
+        check(leaks == 0, "reflected playback passed for \(leaks) frames at delay \(delay)")
+        if speak { check(hits * 10 >= overlap.count * 9, "less than 90% of overlapping voice retained at delay \(delay)") }
+    }
+}
+
 var canceller = PlaybackEchoCanceller()
 let mic = Array(voice.prefix(frameSize))
 for ref in [[], [Float](repeating: 0, count: frameSize)] {
