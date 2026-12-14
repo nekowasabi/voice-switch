@@ -4,6 +4,19 @@ using VoiceSwitch.Windows.Core;
 
 internal static class VoiceControlTests
 {
+    public static bool ProbeExcludesPreroll()
+    {
+        var segmenter = new Segmenter(Config with { EarlyWakeMs = 300, PrerollMs = 300 });
+        var probes = new List<int>();
+        for (var i = 0; i < 12; i++) segmenter.Push(new float[Segmenter.FrameLength]);
+        for (var i = 1; i <= 20; i++)
+        {
+            segmenter.Push(Enumerable.Repeat(0.1f, Segmenter.FrameLength).ToArray());
+            if (segmenter.Probe() != null) probes.Add(i);
+        }
+        return probes.SequenceEqual([10, 20]);
+    }
+
     private static readonly VoiceSwitchConfig Config = new(["音声入力"], "ja-JP", "wake",
         StopWords: ["ストップ", "入力ストップ"], StopCommand: "stop", Dictation: new());
 

@@ -89,6 +89,7 @@ step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.
 step "journal append" bash .claude/skills/verify-journal-append/run.sh check
 step "swift macOS dictation session" sh tests/macos/MacDictationSession/run.sh
 step "wake timing and word boundaries" sh tests/macos/WakeStart/run.sh
+step "wake completion after the last syllable" sh tests/macos/WakePrediction/run.sh
 step "stop timing and cancellation" sh tests/macos/StopWord/run.sh
 step "playback reference and output changes" sh tests/macos/SystemAudioTap/run.sh
 step "voice control scoring" python3 tests/voice-control/test_score.py

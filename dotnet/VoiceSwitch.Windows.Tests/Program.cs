@@ -45,6 +45,7 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("automatic delivery tries Superwhisper first and keeps only history; wake delivery skips history", () => Check(NoWakeTests.AutomaticDelivery())),
     ("wake telemetry records idle contexts without transcript text", () => Check(NoWakeTests.Telemetry())),
     ("stop verdict names standalone, trailing, window, tail and a probe's heard stop", () => Check(StopWindowTests.VerdictNamesTheStopKind())),
+    ("voice control excludes silent preroll from the periodic wake probe", () => Check(VoiceControlTests.ProbeExcludesPreroll())),
     ("voice control trims the longest stop with the first body, even in one breath", () => Check(VoiceControlTests.FirstBodyStop())),
     ("voice control keeps quoted commands and a stop followed by more words", () => Check(VoiceControlTests.QuotedAndEmbeddedWords())),
     ("voice control opens the wake wait during automatic recording before the utterance closes", () => Check(VoiceControlTests.EarlyAutomaticWake())),

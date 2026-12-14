@@ -9,6 +9,23 @@ let config = try JSONDecoder().decode(Config.self, from: Data(#"""
 {"wakeWords":["音声入力"],"command":"true","macOS":{"actions":[{"name":"short","wakeWords":["音声"],"command":"true"}]}}
 """#.utf8))
 let sets = wakeSets(config)
+var probeConfig = config
+probeConfig.earlyWakeMs = 300
+probeConfig.prerollMs = 300
+var continuous = Segmenter(cfg: probeConfig)
+for _ in 0..<12 { _ = continuous.push([Float](repeating: 0, count: frameLen)) }
+var probes: [Int] = []
+for n in 1...20 {
+    _ = continuous.push([Float](repeating: 0.1, count: frameLen))
+    if continuous.probe() != nil { probes.append(n) }
+}
+check(probes == [10, 20], "preroll is not elapsed speech: \(probes)")
+for text in ["「音声入力」", "「音声入力」と書いて", "  「音声入力」の記述"] {
+    let phrase = Transcript(runs: [(text, 0, 0.6)])
+    check(wakeVerdict(phrase, sets: sets, tailSilentFrames: 6, closed: true) == nil, "quoted wake: \(text)")
+}
+let quoted = Transcript(runs: [("「", 0, 0), ("音声入力", 0, 0.6), ("」", 0.6, 0.6), ("と書いて", 0.6, 0.9)])
+check(wakeVerdict(quoted, sets: sets, tailSilentFrames: 6, closed: true) == nil, "quotation split across runs")
 let short = Transcript(runs: [("音声", 0, 0.3)])
 let long = Transcript(runs: [("音声入力", 0, 0.6)])
 func match(_ tr: Transcript, gap: Int) -> WakeVerdict? {
