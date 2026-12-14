@@ -91,6 +91,22 @@ do {
     let (notifications, continuation) = AsyncStream<Int>.makeStream()
     var queue = notifications.makeAsyncIterator()
     let slot = LatestRecognition<Int>(onSequence: { continuation.yield($0) })
+    slot.submit { await sleepMs(100); return 0 }
+    slot.cancel()
+    check(!slot.pending && slot.take() == nil, "changing microphones frees the slot synchronously")
+    slot.submit { 1 }
+    guard let older = await queue.next() else { fatalError("missing first notification") }
+    slot.cancel()
+    check(!slot.pending && slot.take(sequence: older) == nil, "retiring the recording drops an untaken result")
+    slot.submit { 3 }
+    guard let current = await queue.next() else { fatalError("missing new recording") }
+    check(slot.take(sequence: current) == 3, "the new recording can start immediately")
+}
+
+do {
+    let (notifications, continuation) = AsyncStream<Int>.makeStream()
+    var queue = notifications.makeAsyncIterator()
+    let slot = LatestRecognition<Int>(onSequence: { continuation.yield($0) })
     slot.submit { 1 }
     guard let older = await queue.next() else { fatalError("missing first notification") }
     slot.submit { 2 }

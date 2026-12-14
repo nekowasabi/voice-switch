@@ -35,6 +35,15 @@ func checkHeldPhrase() {
     var expired = session
     expired.advance(sampleCount: Int(rate) * 5)
     precondition(expired.takeHeldPhrase().isEmpty, "the held phrase expires at five seconds")
+    var switched = session
+    switched.clearRecentSpeech()
+    switched.appendRecent(speech, prerollMs: nil)
+    precondition(switched.takeHeldPhrase().isEmpty && switched.recent == speech, "a new microphone cannot inherit held audio")
+    switched.holdPhraseForVoice()
+    switched.clearRecentSpeech()
+    switched.appendRecent(preroll, prerollMs: nil)
+    switched.finishIdlePhrase()
+    precondition(switched.takeHeldPhrase().isEmpty, "a reset also cancels the request to hold an open phrase")
     precondition(session.takeHeldPhrase() == preroll + speech + preroll, "the held phrase excludes the frame that closed it")
     precondition(session.takeHeldPhrase().isEmpty, "the held phrase can only be used once")
 }
