@@ -373,7 +373,8 @@ public static class ConfigLoader
             var others = actions.Where(item => item != action);
             var shortcut = action.Shortcut is { } key ? DictationHotkeys.Parse(key) : null;
             var reserved = config.WakeWords.Concat(config.StopWords ?? []).Concat(others.SelectMany(item => item.WakeWords));
-            if (others.Any(item => item.Name == action.Name || shortcut is not null && item.Shortcut is { } other && DictationHotkeys.Parse(other) == shortcut)
+            if (action.Shortcut is not null && (shortcut is null || config.PauseShortcut is { } pause && DictationHotkeys.Parse(pause) == shortcut)
+                || others.Any(item => item.Name == action.Name || shortcut is not null && item.Shortcut is { } other && DictationHotkeys.Parse(other) == shortcut)
                 || action.WakeWords.Select(TextMatching.Normalize).Intersect(reserved.Select(TextMatching.Normalize)).Any())
                 throw new InvalidDataException("windows.actions with a target need a unique name, wake words and shortcut.");
         }

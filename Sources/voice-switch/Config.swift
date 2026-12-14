@@ -279,12 +279,21 @@ public final class ConfigFile {
         config.applyDefaultStopWords()
         let actions = config.macOS?.actions ?? []
         for action in actions {
-            guard action.target != nil else { continue }
+            guard let target = action.target else { continue }
             let others = actions.filter { $0.name != action.name }
             let reserved = config.wakeWords + (config.stopWords ?? []) + (config.macOS?.stickyWakeWords ?? [])
             guard others.count == actions.count - 1,
                   Set(action.wakeWords.map(normalize)).isDisjoint(with: (reserved + others.flatMap(\.wakeWords)).map(normalize)) else {
                 throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Target action needs a unique name and wake words."))
+            }
+            let shortcuts = ([config.pauseShortcut] + actions.map(\.shortcut)).compactMap { $0.flatMap(PauseShortcut.parse) }
+            if let name = action.shortcut {
+                guard let chord = PauseShortcut.parse(name), shortcuts.filter({ $0 == chord }).count == 1 else {
+                    throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Target shortcut is invalid or already assigned."))
+                }
+            }
+            if let send = target.sendKey.flatMap({ PauseShortcut.parse($0.rawValue) }), shortcuts.contains(where: { $0 == send }) {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Target sendKey conflicts with a global shortcut."))
             }
         }
         return (config, Result { try UnknownConfigKeys.paths(in: data) })
