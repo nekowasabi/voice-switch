@@ -53,7 +53,7 @@ def main() -> int:
         check_speech_gate_behavior(result, args.require_swift)
     check_mutation_gate(result, repo, contract)
 
-    result.note("macOS runtime execution skipped: Apple Speech, AVFoundation, and the macOS SDK are not available in this WSL environment.")
+    result.note("The parity suite does not exercise microphone capture or the live macOS speech recognizer.")
     result.print()
     return 1 if result.failures else 0
 
@@ -608,7 +608,9 @@ def check_swift_runtime_call_chain(result: Result, repo: SourceTree) -> None:
             "var seg = Segmenter(cfg: config.cfg)",
             "let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive,",
             "detectedVoice: detectedVoice, independent: !playbackSuppressed && echoCanceller.independent)",
-            "guard let event, seg.commandAllowed else { continue }",
+            "if listensForWake, seg.wakeAllowed, event == nil",
+            "if let audio, seg.wakeAllowed",
+            "guard let event, seg.wakeAllowed else { continue }",
             "if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords",
             "transcript = try await transcribe",
             "let verdict = wakeVerdict(transcript, sets: wakeSets(config.cfg), tailSilentFrames: 0, closed: !isHead)",
