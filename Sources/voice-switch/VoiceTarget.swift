@@ -7,6 +7,13 @@ struct TargetCommand: Equatable {
     let body: String
     let send: Bool
 
+    // Why: a long leading pause made both readings of 3時半 agree on 短時半. Keep a frame before the first sound in the body check.
+    static func verificationAudio(_ samples: [Float], whisperRMS: Float?) -> [Float] {
+        let threshold = min(whisperRMS ?? 0.005, 0.005)
+        guard let first = samples.firstIndex(where: { abs($0) > threshold }), first >= 2 * frameLen else { return samples }
+        return Array(samples.dropFirst((first / frameLen - 1) * frameLen))
+    }
+
     func matches(_ full: Transcript, target: VoiceTarget, sets: [WakeSet], targetWords: [String]) -> Bool {
         guard let verdict = wakeVerdict(full, sets: sets, tailSilentFrames: 0, closed: true),
               verdict.action?.target == target, let cut = verdict.start?.cutAt,

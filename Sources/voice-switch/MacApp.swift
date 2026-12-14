@@ -2628,7 +2628,8 @@ final class Listener {
                 let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
                 let speakerAllowed = SpeakerGate.accepts(d.samples, cfg: config.cfg)
                 let targetWords = config.cfg.macOS?.actions?.filter { $0.target != nil }.flatMap(\.wakeWords) ?? []
-                guard let transcript = try? await transcribe(d.samples, locale: locale) else {
+                let body = d.targetPrefix == nil ? d.samples : TargetCommand.verificationAudio(d.samples, whisperRMS: whisperRMS)
+                guard let transcript = try? await transcribe(body, locale: locale) else {
                     reportDelivery(.failed)
                     return
                 }
