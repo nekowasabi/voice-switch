@@ -2699,7 +2699,7 @@ final class Listener {
                 reportDelivery(.processing)
                 let generation = d.captureGeneration
                 let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
-                let speakerAllowed = SpeakerGate.accepts(d.samples, cfg: config.cfg)
+                let speakerAllowed = SpeakerGate.accepts(d.samples, cfg: config.cfg, forTarget: true)
                 guard speakerAllowed else {
                     log("dictation dropped: target speaker not verified \(sidField(d.sessionID))")
                     reportDelivery(.failed)

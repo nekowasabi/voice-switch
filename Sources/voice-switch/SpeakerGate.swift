@@ -59,7 +59,13 @@ public enum SpeakerGate {
         evaluate(samples, speakerEnrollment: cfg.speakerEnrollment, speakerThreshold: cfg.speakerThreshold)
     }
 
-    public static func evaluate(_ samples: [Float], speakerEnrollment: String?, speakerThreshold: Double?) -> Verdict {
+    package static func minimumScore(_ base: Double, voicedSamples: Int, forTarget: Bool) -> Double {
+        // Why: the short-utterance allowance for listening admitted other voices below the configured score for sending.
+        forTarget || voicedSamples >= minSamples ? base : max(-1.0, base - shortThresholdMargin)
+    }
+
+    public static func evaluate(_ samples: [Float], speakerEnrollment: String?, speakerThreshold: Double?,
+                                forTarget: Bool = false) -> Verdict {
         guard let path = speakerEnrollment else { return .unconfigured }
         let voiced = voicedOnly(samples)
         let voicedMs = voiced.count * 1000 / Int(rate)
@@ -69,9 +75,7 @@ public enum SpeakerGate {
         var stage = "enrollment"
         do {
             let (enrolled, baseThreshold) = try load(path, speakerThreshold: speakerThreshold, stage: &stage)
-            let threshold = voiced.count >= minSamples
-                ? baseThreshold
-                : max(-1.0, baseThreshold - shortThresholdMargin)
+            let threshold = minimumScore(baseThreshold, voicedSamples: voiced.count, forTarget: forTarget)
             let began = DispatchTime.now().uptimeNanoseconds
             let vector = try embedding(voiced)
             let ms = (DispatchTime.now().uptimeNanoseconds - began) / 1_000_000
@@ -87,8 +91,8 @@ public enum SpeakerGate {
         }
     }
 
-    public static func accepts(_ samples: [Float], cfg: Config) -> Bool {
-        switch evaluate(samples, cfg: cfg) {
+    public static func accepts(_ samples: [Float], cfg: Config, forTarget: Bool = false) -> Bool {
+        switch evaluate(samples, speakerEnrollment: cfg.speakerEnrollment, speakerThreshold: cfg.speakerThreshold, forTarget: forTarget) {
         case .unconfigured: return cfg.speakerEnrollment == nil
         case .accept: return true
         case .tooShort, .reject: return false
