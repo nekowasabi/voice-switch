@@ -2165,9 +2165,11 @@ final class Listener {
             if var d = dictation {
                 if session.hasSpeech, !session.phraseOutcome.isEmpty { endPhrase("dictation opened \(d.origin.fields) \(sidField(d.sessionID))") }
                 let dc = config.cfg.dictation ?? DictationConfig()
-                if (energy && energyWasQuiet) || (speaking && d.silentFrames > 0) {
-                    d.stop.resumeSpeech(at: d.heardSpeech ? d.samples.count : 0)
-                }
+                let onset = (energy && energyWasQuiet) || (speaking && d.silentFrames > 0)
+                let possibleEcho = playbackActive && !capturedVoice && !echoCanceller.independent && d.heardSpeech
+                    && !d.origin.isAutomatic && d.action == nil && d.sticky == nil
+                d.stop.observeFrame(onset: onset, speaking: speaking, possibleEcho: possibleEcho,
+                                    at: d.heardSpeech ? d.samples.count : 0)
                 d.samples += audioFrame
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1

@@ -313,6 +313,7 @@ package struct StopWordCheck {
     package typealias Result = (session: UUID, generation: Int, match: StopWordMatch?)
     private var checkedSamples = 0
     private var resumedAt = 0
+    private var unverifiedOnset: Int?
     private var match: StopWordMatch?
     private var sileroSawVoice = false
     private var sileroSilentMs = 0
@@ -342,6 +343,18 @@ package struct StopWordCheck {
         pending = false
         match = nil
         sileroSilentMs = 0
+    }
+
+    package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int) {
+        // Why: a lone echo after a recognized stop was mistaken for a new word. Always cancel the old result.
+        if let start = unverifiedOnset {
+            unverifiedOnset = nil
+            if speaking { resumeSpeech(at: start) }
+        }
+        if onset {
+            unverifiedOnset = possibleEcho && heard ? sample : nil
+            resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
+        }
     }
 
     package mutating func noteSilero(_ p: Float, threshold: Float, energy: Bool) {
@@ -395,7 +408,7 @@ package struct StopWordCheck {
     }
 
     package mutating func cut(sampleCount: Int, energySilentFrames: Int, canSend: Bool = false) -> Int? {
-        guard let match else { return nil }
+        guard unverifiedOnset == nil, let match else { return nil }
         // Why: a partial or missing timestamp may hide a correction after a pause inside the reported stop.
         if canSend, checkedSamples - match.cut < resumedAt {
             let lastVoice = sampleCount - energySilentFrames * frameLen
