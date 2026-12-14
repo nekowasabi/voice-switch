@@ -1870,6 +1870,23 @@ final class Listener {
         var replaySamples = 0
         var replayBody: [Float]?
         var replayPlayback = 0, replaySuppressed = 0
+        func prepareTarget(_ d: inout Dictation, proposedCut: Int? = nil) {
+            guard d.action?.target != nil, d.heardSpeech, d.targetRead == nil, SpeakerGate.evaluator(config.cfg) == nil else { return }
+            var audio = d.samples
+            if let proposedCut {
+                audio.removeLast(session.stopCutCount(proposedCut, sampleCount: audio.count))
+            } else {
+                MacDictationSession.trimSilence(&audio, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
+            }
+            guard audio.count >= frames(ms: config.cfg.minSpeechMs ?? 300) * frameLen else { return }
+            let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
+            func read(_ audio: [Float]) -> SpeechPrefix {
+                SpeechPrefix(locale: locale, complete: audio) { try await transcribeUnbounded($0, locale: $1) }
+            }
+            // Why: a stop word or the last 300 ms of silence may still be followed by a correction. Only recognize here.
+            let body = d.targetPrefix == nil ? audio : TargetCommand.verificationAudio(audio, whisperRMS: seg.whisperRMS)
+            d.targetRead = (read(body), d.targetPrefix.map { read($0 + audio) })
+        }
         func submitAndArm(_ d: Dictation, cfg: DictationConfig, reason: String) {
             session.armFollowup(isAutomatic: d.origin.isAutomatic, hasAction: d.action != nil, options: cfg.noWakeWord)
             session.clearRecentSpeech()
@@ -1991,8 +2008,12 @@ final class Listener {
                 return localHistoryState.withLock { $0.generation == generation }
             }
             func finishStop(_ d: inout Dictation) -> Bool {
-                guard let cut = d.stop.cut(sampleCount: d.samples.count, energySilentFrames: max(seg.energySilent, d.silentFrames)),
-                      !StopWordCheck.mayBeResuming(d.samples, threshold: seg.threshold) else { return false }
+                guard let cut = d.stop.cut(sampleCount: d.samples.count, energySilentFrames: max(seg.energySilent, d.silentFrames),
+                                           canSend: d.action?.target?.sendKey != nil) else {
+                    if let proposed = d.stop.proposedCut { prepareTarget(&d, proposedCut: proposed) }
+                    return false
+                }
+                guard !StopWordCheck.mayBeResuming(d.samples, threshold: seg.threshold) else { return false }
                 guard closeForDelivery(d) else { return true }
                 d.samples.removeLast(session.stopCutCount(cut, sampleCount: d.samples.count))
                 endedByUser = true
@@ -2223,18 +2244,8 @@ final class Listener {
                 }
                 let silenceMs = d.silentFrames * frameLen * 1000 / Int(rate)
                 let endSilence = (d.origin.isAutomatic ? dc.noWakeWord?.endSilenceMs : nil) ?? dc.endSilenceMs ?? 1200
-                // Why: use the last 300 ms of the existing wait for recognition only. A correction may still cancel the send.
-                if d.action?.target != nil, d.heardSpeech, d.targetRead == nil, speakerEval == nil,
-                   !d.stop.heard, !d.stop.pending, silenceMs >= 300, silenceMs < endSilence, endSilence - silenceMs <= 300 {
-                    var audio = d.samples
-                    MacDictationSession.trimSilence(&audio, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
-                    if audio.count >= frames(ms: config.cfg.minSpeechMs ?? 300) * frameLen {
-                        func read(_ audio: [Float]) -> SpeechPrefix {
-                            SpeechPrefix(locale: locale, complete: audio) { try await transcribeUnbounded($0, locale: $1) }
-                        }
-                        let body = d.targetPrefix == nil ? audio : TargetCommand.verificationAudio(audio, whisperRMS: seg.whisperRMS)
-                        d.targetRead = (read(body), d.targetPrefix.map { read($0 + audio) })
-                    }
+                if !d.stop.heard, !d.stop.pending, silenceMs >= 300, silenceMs < endSilence, endSilence - silenceMs <= 300 {
+                    prepareTarget(&d)
                 }
                 dictation = d
                 if !d.heardSpeech {
