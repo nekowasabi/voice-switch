@@ -2126,7 +2126,7 @@ final class Listener {
             }
             let probeBegan = Date()
             if listensForWake, seg.wakeAllowed, event == nil,
-               let probe = try? await seg.recognizeProbe({
+               let probe = try? await seg.recognizeProbe(automatic: dictation?.origin.isAutomatic == true, {
                    let prepared = speechPrefix?.take($0, locale: locale)
                    speechPrefix = nil
                    return try await transcribe($0, locale: locale, prepared: prepared)
