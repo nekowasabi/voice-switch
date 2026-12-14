@@ -6,6 +6,16 @@ using VoiceSwitch.Windows.Core;
 
 internal static class NoWakeTests
 {
+    public static bool EnrolledSpeakerRequired()
+    {
+        var config = new VoiceSwitchConfig(["wake"], "en-US", "unused");
+        var enrolled = config with { SpeakerEnrollment = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")) };
+        ImmutableArray<short> samples = [.. new short[SpeakerGate.MinSamples]];
+        return SpeakerGate.Accepts(samples, config)
+            && !SpeakerGate.Accepts([1, 2, 3], enrolled, _ => { })
+            && !SpeakerGate.Accepts(samples, enrolled, _ => { });
+    }
+
     public static bool Telemetry()
     {
         var report = new WakeTelemetrySummary();

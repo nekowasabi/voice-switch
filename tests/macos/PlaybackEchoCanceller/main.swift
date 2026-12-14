@@ -23,6 +23,7 @@ do {
     assert(!res.playbackSuppressed, "silent ref must keep playbackSuppressed=false")
     assert(res.cleaned == mic, "silent ref must pass mic samples unchanged")
     assert(res.vadAudio == mic, "silent ref must pass vadAudio unchanged")
+    assert(res.speechInput.detection == mic && res.speechInput.recording == mic, "no playback must preserve speech")
 }
 
 // 2. Delayed linear echo (delay ~ 2800 samples, broadband speech-like signal):
@@ -52,6 +53,11 @@ do {
     for idx in 0..<(totalSamples / 480) {
         let s = idx * 480
         let res = aec.process(mic: Array(mic[s..<s+480]), ref: Array(ref[s..<s+480]))
+        if res.playbackSuppressed {
+            let silence = [Float](repeating: 0, count: 480)
+            assert(res.speechInput.detection == silence && res.speechInput.recording == silence,
+                   "rejected playback must keep time without reaching any keyword or recording")
+        }
         if idx >= 40 { // after initial delay lock & convergence (~1.2s)
             micPowSum += Double(res.micRms) * Double(res.micRms)
             resPowSum += Double(res.residualRms) * Double(res.residualRms)
@@ -126,7 +132,11 @@ do {
         let s = idx * 480
         let res = aec.process(mic: Array(mic[s..<s+480]), ref: Array(ref[s..<s+480]))
         if s >= dtStart && s + 480 <= dtEnd {
-            if res.doubleTalk && !res.playbackSuppressed { dtHits += 1 }
+            if res.doubleTalk && !res.playbackSuppressed {
+                assert(res.speechInput.detection == res.vadAudio && res.speechInput.recording == res.cleaned,
+                       "double-talk must keep both processed signals")
+                dtHits += 1
+            }
             cleanedRmsSum += Double(res.residualRms)
             dtFrames += 1
         }
