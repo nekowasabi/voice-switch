@@ -193,6 +193,7 @@ package struct StopWordMatch: Sendable {
 package struct StopWordCheck {
     package typealias Result = (session: UUID, generation: Int, match: StopWordMatch?)
     private var checkedSamples = 0
+    private var resumedAt = 0
     private var match: StopWordMatch?
     private var sileroSawVoice = false
     private var sileroSilentMs = 0
@@ -211,10 +212,13 @@ package struct StopWordCheck {
     package mutating func receive(_ result: Result, session: UUID, generation: Int) {
         guard pending, result.session == session, result.generation == generation else { return }
         pending = false
+        // Why: even a new recognition can repeat a stop word from before speech resumed.
+        if let tail = result.match?.tail, checkedSamples - tail <= resumedAt { return }
         match = result.match
     }
 
-    package mutating func resumeSpeech() {
+    package mutating func resumeSpeech(at sample: Int? = nil) {
+        if let sample { resumedAt = sample }
         pending = false
         match = nil
         sileroSilentMs = 0
@@ -241,6 +245,13 @@ package struct StopWordCheck {
         // HAL can stay high for hundreds of milliseconds. Begin recognition on the first quiet energy frame.
         return energySilentFrames == 1 || (sileroQuiet && !sileroWasQuiet)
             || ((skipping || quiet) && sampleCount - checkedSamples >= Int(rate) / 10)
+    }
+
+    // Why: a new syllable in the last milliseconds can be below threshold over the whole frame.
+    // Wait just one frame for the usual speech detector to confirm or dismiss it.
+    package static func mayBeResuming(_ samples: [Float], threshold: Float) -> Bool {
+        samples.count >= 2 * frameLen && samples.suffix(frameLen).contains { abs($0) > threshold }
+            && !samples.dropLast(frameLen).suffix(frameLen).contains { abs($0) > threshold }
     }
 
     package func cut(sampleCount: Int, energySilentFrames: Int) -> Int? {

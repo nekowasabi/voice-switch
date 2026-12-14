@@ -1925,6 +1925,7 @@ final class Listener {
             }
             func finishStop(_ d: inout Dictation) -> Bool {
                 guard let cut = d.stop.cut(sampleCount: d.samples.count, energySilentFrames: max(seg.energySilent, d.silentFrames)),
+                      !StopWordCheck.mayBeResuming(d.samples, threshold: seg.threshold),
                       localHistoryState.withLock({ $0.generation == generation }) else { return false }
                 dictation = nil; session.clearRecentSpeech(); seg.reset()
                 // Why: a cancel can arrive even on the audio-less wake. Check it under the lock that disarms the tap.
@@ -2007,8 +2008,10 @@ final class Listener {
                     session.clearFollowup()
                     log("dictation cancelled \(sidField(d.sessionID))"); continue
                 }
+                if (energy && energyWasQuiet) || (speaking && d.silentFrames > 0) {
+                    d.stop.resumeSpeech(at: d.heardSpeech ? d.samples.count : 0)
+                }
                 d.samples += audioFrame
-                if (energy && energyWasQuiet) || (speaking && d.silentFrames > 0) { d.stop.resumeSpeech() }
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
                 for p in sileroProbs { d.stop.noteSilero(p, threshold: SpeechGate.threshold, energy: energy) }
