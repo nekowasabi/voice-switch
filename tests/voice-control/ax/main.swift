@@ -23,7 +23,10 @@ guard response.readData(ofLength: 1) == Data([1]),
 else { fail("試験用アプリを一意に特定できません") }
 
 let send = CommandLine.arguments.contains("--send")
-let blocked = !AXIsProcessTrusted() || IsSecureEventInputEnabled()
+let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+let locked = session?["CGSSessionScreenIsLocked"] as? Bool == true
+    || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.loginwindow"
+let blocked = locked || !AXIsProcessTrusted() || IsSecureEventInputEnabled()
 let history = DictationHistory.shared
 let body = "修正を確認しました"
 let origin = WakeOrigin(rule: .strict, inputIdleSeconds: nil)
@@ -58,7 +61,7 @@ print(String(decoding: response.readDataToEndOfFile(), as: UTF8.self), terminato
 receiver.waitUntilExit()
 guard receiver.terminationStatus == 0 else { fail("受け手の検査に失敗しました") }
 if blocked {
-    print("PASS 保護中の入力拒否と履歴からの本文回収。SKIP AX 未許可またはセキュア入力中のため正例と個別の照合条件は未検証")
+    print("PASS 保護中の入力拒否と履歴からの本文回収。SKIP ロック中=\(locked) AX許可=\(AXIsProcessTrusted()) セキュア入力=\(IsSecureEventInputEnabled()) のため正例と個別の照合条件は未検証")
     exit(77)
 }
 print("PASS 重複・セキュア欄・既存本文・無効欄・不一致・再試行・履歴回収・背面入力")
