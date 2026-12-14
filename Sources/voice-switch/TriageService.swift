@@ -339,6 +339,7 @@ public final class TriageService {
     public func confirmDone(_ id: String) {
         guard var proposal = proposals[id] else { return }
         proposal.outcome = .sent
+        proposal.failureReason = nil
         _ = apply(.confirmDone(id), updated: proposal)
     }
 

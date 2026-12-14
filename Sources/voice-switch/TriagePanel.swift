@@ -82,14 +82,14 @@ final class TriagePanel {
             let stage = service.stage(of: proposal.id)
             if stage == .unknown || stage == .failed {
                 let reason = proposal.failureReason.map { "送信に失敗（\($0)）" } ?? "送信に失敗"
-                stack.addArrangedSubview(label(stage == .unknown ? "送ったか不明" : reason, secondary: true))
-                var buttons = [
-                    button("やり直す", enabled: service.canRetry(proposal)) { [weak service] in service?.retry(proposal.id) },
+                let status = stage == .unknown ? "送信結果が不明" : reason
+                let heading = [service.routeName(proposal), status].compactMap { $0 }.joined(separator: " · ")
+                stack.addArrangedSubview(label(heading + "。二重送信を防ぐため、先に送信先で受信を確認してください。", secondary: true))
+                let buttons = [
+                    button("送信済みにする") { [weak service] in service?.confirmDone(proposal.id) },
+                    button("未着のため再送", enabled: service.canRetry(proposal)) { [weak service] in service?.retry(proposal.id) },
                     button("送らない") { [weak service] in service?.dismiss(proposal.id) },
                 ]
-                if stage == .unknown {
-                    buttons.insert(button("送ったことにする") { [weak service] in service?.confirmDone(proposal.id) }, at: 0)
-                }
                 stack.addArrangedSubview(NSStackView(views: buttons))
                 continue
             }

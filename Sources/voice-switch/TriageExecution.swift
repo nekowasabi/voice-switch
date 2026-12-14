@@ -217,7 +217,7 @@ public enum TriageExecution {
             next.row.runKind = row.kind
             next.row.runRouteIndex = row.routeIndex
             next.persist(id, .failed)
-        case (.ran, .record), (.unknown, .confirmDone):
+        case (.ran, .record), (.unknown, .confirmDone), (.failed, .confirmDone):
             next.persist(id, .done)
         case (.unknown, .retry(_, let kind)), (.failed, .retry(_, let kind)):
             guard let kind, row.kind == kind else { return nil }
