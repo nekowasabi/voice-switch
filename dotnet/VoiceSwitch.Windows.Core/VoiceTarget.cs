@@ -64,7 +64,7 @@ public sealed record VoiceTargetCommand(string Body, bool Send)
         for (var i = 0; i <= Math.Min(5, voiced.Count - 5); i++)
         {
             var recent = voiced.Skip(i).Take(5).Select(p => p.Hz).Order().ElementAt(2);
-            var earlier = voiced.Where(p => p.Frame - voiced[i].Frame is >= 8 and < 18 && p.Hz * 1.7 > recent)
+            var earlier = voiced.Where(p => p.Frame - voiced[i].Frame is >= 7 and < 18 && p.Hz * 1.7 > recent)
                 .Select(p => p.Hz).Order().ToArray();
             if (earlier.Length == 0) continue;
             if (recent > semitone * earlier[(earlier.Length - 1) / 3]) return true;

@@ -90,7 +90,7 @@ struct TargetCommand: Equatable {
         let semitone = pow(2.0, 1.0 / 12.0)
         for i in 0...min(5, voiced.count - 5) {
             let recent = voiced[i..<(i + 5)].map(\.hz).sorted()[2]
-            let earlier = voiced.filter { (8..<18).contains($0.frame - voiced[i].frame) && $0.hz * 1.7 > recent }
+            let earlier = voiced.filter { (7..<18).contains($0.frame - voiced[i].frame) && $0.hz * 1.7 > recent }
                 .map(\.hz).sorted()
             guard !earlier.isEmpty else { continue }
             if recent > semitone * earlier[(earlier.count - 1) / 3] { return true }
