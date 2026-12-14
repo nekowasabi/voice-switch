@@ -68,9 +68,9 @@ public struct Segmenter {
     }
     public var isSkipping: Bool { skipping }
 
-    package static let stopWindowLimit = 3 * Int(rate)
+    static let stopWindowLimit = 3 * Int(rate)
 
-    package func stopWindow(for sampleCount: Int) -> (count: Int, clipped: Bool) {
+    public func stopWindow(for sampleCount: Int) -> (count: Int, clipped: Bool) {
         guard sampleCount > Self.stopWindowLimit else { return (sampleCount, false) }
         // Why: after a pause the new utterance has a fixed start. A rolling window would discard the ongoing recognition.
         let length = utt.count * frameLen
