@@ -47,7 +47,7 @@ func parsePanes(_ text: String) -> [PaneLabel]? {
 }
 
 /// Why: a quoted denial can be the message. Only words outside balanced quotes control delivery.
-public func deliveryInstruction(_ utterance: String) -> String? {
+func unquotedInstruction(_ utterance: String) -> String? {
     var instruction = ""
     var quotes: [Character] = []
     for ch in utterance {
@@ -60,7 +60,12 @@ public func deliveryInstruction(_ utterance: String) -> String? {
             instruction.append(ch)
         }
     }
-    return quotes.isEmpty && !withdrawsDelivery(instruction) ? instruction : nil
+    return quotes.isEmpty ? instruction : nil
+}
+
+public func deliveryInstruction(_ utterance: String) -> String? {
+    guard let instruction = unquotedInstruction(utterance), !withdrawsDelivery(instruction) else { return nil }
+    return instruction
 }
 
 func matchingPanes(_ utterance: String, _ panes: [PaneLabel], agents: [String: [String]] = [:]) -> [PaneLabel] {

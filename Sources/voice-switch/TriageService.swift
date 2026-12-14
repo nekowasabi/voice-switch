@@ -178,11 +178,9 @@ public final class TriageService {
         return candidates[index]
     }
 
-    // Why: a bot-only configuration still uses its ordered defaults. The preference applies to memo triage.
-    private lazy var museKinds: [TriageKind] = {
-        guard settings.memo != nil || routes[.selfTask]?.isEmpty == false || routes[.writeText]?.isEmpty == false else { return [] }
-        return [.delegate, .lookUp].filter { routes[$0]?.contains { $0.destinationNames.contains("muse") } == true }
-    }()
+    private lazy var museKinds: [TriageKind] = [TriageKind.delegate, .lookUp].filter {
+        routes[$0]?.contains { $0.destinationNames.contains("muse") } == true
+    }
 
     private func names(_ route: TriageSettings.Route) -> [String] {
         museKinds.isEmpty ? route.callNames : route.destinationNames
@@ -239,7 +237,7 @@ public final class TriageService {
         let names = Set(routes.values.flatMap { $0.flatMap(self.names) }).sorted { $0.count > $1.count }
         guard let name = names.first(where: phrase.hasPrefix) else {
             // Why: Jev can recognize an instruction to someone else as an action even when its kind is clear.
-            let other = #"^[^、,。.:!?「」]+(?:さん|様|くん|君|ちゃん|先生|ボット|bot) *[、,。.:!?]"#
+            let other = #"^[^、,。.:!?「」]+(?:さん|様|くん|君|ちゃん|先生|ボット|bot) *(?:[へに] *)?[、,。.:!?]"#
             if !museKinds.isEmpty, phrase.range(of: other, options: .regularExpression) != nil { return .blocked }
             return .unspecified
         }
@@ -252,7 +250,8 @@ public final class TriageService {
         let topics = ["の", "を", "について", "に関", "とは", "って"]
         if !punctuated, topics.contains(where: body.hasPrefix) { return .unspecified }
         let indirect = !punctuated && (body.hasPrefix("に") || body.hasPrefix("へ"))
-        let request = indirect ? body.dropFirst().drop(while: \.isWhitespace) : body
+        let afterName = indirect ? body.dropFirst().drop(while: \.isWhitespace) : body
+        let request = afterName.drop { $0.isWhitespace || punctuation.contains($0) }
         if body.range(of: #"^(?:じゃな|ではな|でなく|以外)"#, options: .regularExpression) != nil {
             return .blocked
         }
@@ -271,7 +270,7 @@ public final class TriageService {
         }
         guard indirect || !gap.isEmpty else { return .unspecified }
         guard !request.isEmpty, !Self.withdrawn(request) else { return .blocked }
-        if indirect, !Self.requestsAction(request) {
+        if indirect, request.startIndex == afterName.startIndex, !Self.requestsAction(request) {
             return request.range(of: #"^は?(?:送|頼|依頼|お願い)"#, options: .regularExpression) == nil ? .unspecified : .blocked
         }
         return .named(name)
@@ -293,13 +292,14 @@ public final class TriageService {
 
     // Why: に alone also marks a product in a search, e.g. ミューズにログインする方法を調べて.
     private static func requestsAction(_ body: Substring) -> Bool {
-        let ending = #"(?:させて|[てで]もら(?:う|って|いたい|える|えますか|えませんか)|聞いて|訊いて|頼んで|お願いして|依頼して)"#
+        let ending = #"(?:させて|[てで](?:ほしい|欲しい|ください|下さい|もら(?:う|って|いたい|える|えますか|えませんか))|聞いて|訊いて|頼んで|お願いして|依頼して)"#
             + #"(?:ください|下さい|くれる|くれますか|ほしい|欲しい|おいて|ね)?[。.!? ]*$"#
         return body.range(of: ending, options: .regularExpression) != nil
     }
 
-    private static func withdrawn(_ body: Substring) -> Bool {
-        if explicitDeliveryHold(String(body)) { return true }
+    private static func withdrawn(_ phrase: Substring) -> Bool {
+        guard let body = unquotedInstruction(String(phrase)) else { return true }
+        if explicitDeliveryHold(body) { return true }
         let correction = #"じゃなく|ではなく|訂正|やっぱり|取り消し|^(?:やめて|いや[、, ]|do not\b|don['’]t\b)"#
         let noSend = #"(?:送ら|送信せ|転送せ)ず|(?:送ら|送信し|転送し)ないで"#
         // Why: a negative inside a search term can be part of the request, e.g. 登録しなくていい店.
