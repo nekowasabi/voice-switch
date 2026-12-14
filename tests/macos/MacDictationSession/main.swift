@@ -252,6 +252,22 @@ func checkSpeechPrefix() async throws {
     precondition(pending.take([1, 2, 3, 4], locale: locale) == nil, "a recognition can be consumed only once")
     let transcript = try await job.value
     precondition(transcript.text == "確認")
+
+    let completed = SpeechPrefix(locale: locale, complete: [1, 2]) { chunks, _ in
+        var heard: [Float] = []
+        for await chunk in chunks { heard += chunk }
+        precondition(heard == [1, 2])
+        return Transcript(runs: [("送信", 0, 1)])
+    }
+    completed.feed([3])
+    precondition(completed.take([1, 2, 3], locale: locale) == nil, "a correction after silence must be recognized too")
+    precondition(completed.take([1, 3], locale: locale) == nil, "a revised ending invalidates the result")
+    precondition(completed.take([1], locale: locale) == nil, "a stop word can shorten the recording")
+    precondition(completed.take([1, 2], locale: Locale(identifier: "en_US")) == nil)
+    guard let exact = completed.take([1, 2], locale: locale) else { fatalError("missing exact read") }
+    precondition(completed.take([1, 2], locale: locale) == nil)
+    let original = try await exact.value
+    precondition(original.text == "送信")
 }
 try await checkSpeechPrefix()
 checkQuietEnding()
