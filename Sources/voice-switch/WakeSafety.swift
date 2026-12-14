@@ -226,6 +226,12 @@ public final class DictationHistory {
         return deliveriesInFlight.insert(id).inserted
     }
 
+    func cancelDelivery(_ id: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        if deliveriesInFlight.remove(id) != nil { _ = DictationJournal.take(id) }
+    }
+
     private static func acceptsText(_ text: String, origin: WakeOrigin, policy: AutomaticTranscriptPolicy) -> Bool {
         text.utf16.count <= 100_000 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !policy.rejects(text, origin: origin)
     }

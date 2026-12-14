@@ -46,13 +46,8 @@ func parsePanes(_ text: String) -> [PaneLabel]? {
     return panes
 }
 
-/// A label must occur outside the quoted body of a request that has not been withdrawn.
-/// Labels are the title, the window name, `pane_current_command`, and any allowlisted agent
-/// name in `agents` for that pane id. `lowercased()` matches Python `str.casefold` for the proof utterances.
-/// `agents` is injected by the caller. On Linux, `discoverAgentNames()` fills it from `/proc`.
-/// Mac has no `/proc`, so the map stays empty and only title, window, and current command match
-/// until a Mac equivalent exists. No Mac build is claimed.
-func matchingPanes(_ utterance: String, _ panes: [PaneLabel], agents: [String: [String]] = [:]) -> [PaneLabel] {
+/// Why: a quoted denial can be the message. Only words outside balanced quotes control delivery.
+public func deliveryInstruction(_ utterance: String) -> String? {
     var instruction = ""
     var quotes: [Character] = []
     for ch in utterance {
@@ -60,13 +55,17 @@ func matchingPanes(_ utterance: String, _ panes: [PaneLabel], agents: [String: [
             quotes.append(ch == "「" ? "」" : "』")
             instruction.append(" ")
         } else if ch == "」" || ch == "』" {
-            guard quotes.popLast() == ch else { return [] }
+            guard quotes.popLast() == ch else { return nil }
         } else if quotes.isEmpty {
             instruction.append(ch)
         }
     }
+    return quotes.isEmpty && !withdrawsDelivery(instruction) ? instruction : nil
+}
+
+func matchingPanes(_ utterance: String, _ panes: [PaneLabel], agents: [String: [String]] = [:]) -> [PaneLabel] {
     let memo = #"(?:^|[、。])メモ|メモ(?:$|[、。.!?！？]|だけ|として|して|する|に(?:残|保存))"#
-    guard quotes.isEmpty, !withdrawsDelivery(instruction),
+    guard let instruction = deliveryInstruction(utterance),
           instruction.filter({ !$0.isWhitespace }).range(of: memo, options: .regularExpression) == nil else { return [] }
     let folded = instruction.lowercased()
     return panes.filter { pane in
@@ -688,13 +687,16 @@ extension JournalDelivery {
 /// first (a clear while Superwhisper ran means drop it), then the attempt runs, and the journal records what the attempt says
 /// happened before DictationHistory.add. An attempt that delivered nothing answers .history, so triage still sees the row.
 /// A clear during the attempt keeps the text out of the list but still journals it (attempted: it cannot be taken back).
-/// Nil when history refused the text; the attempt has not run then.
+/// An attempt cancelled before touching the target returns nil and never enters triage.
 @discardableResult
 public func deliverThenJournal(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy,
                                originalRetained: Bool = false, history: DictationHistory = .shared,
-                               attempt: () async -> JournalDelivery) async -> JournalDelivery? {
+                               attempt: () async -> JournalDelivery?) async -> JournalDelivery? {
     guard history.beginDelivery(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
-    let delivery = await attempt()
+    guard let delivery = await attempt() else {
+        history.cancelDelivery(id)
+        return nil
+    }
     DictationJournal.note(id, delivery: delivery)
     history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy, attempted: true,
                 originalRetained: originalRetained)

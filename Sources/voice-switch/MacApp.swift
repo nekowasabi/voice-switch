@@ -654,7 +654,10 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     log("sticky: fallback chars=\(text.count) reason=\(reason)")
 }
 
-@MainActor func deliverSticky(_ session: StickySession, text: String) async {
+@MainActor func deliverSticky(_ session: StickySession, text: String, stillCurrent: () -> Bool) async {
+    func current() -> Bool { !Task.isCancelled && stillCurrent() }
+    guard current() else { return }
+    let enter = session.enter && deliveryInstruction(text) != nil
     let chars = text.count
     if text.isEmpty {
         session.state = stickyStep(session.state, .stop(false))
@@ -719,7 +722,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
         }
         session.state = stickyStep(session.state, .pasteOk)
         if stickyMayEnter(session.state) {
-            if !session.enter || stickyTmux(["send-keys", "-t", pane, "Enter"]) {
+            if !enter || (current() && stickyTmux(["send-keys", "-t", pane, "Enter"])) {
                 // The model has no paste-only end: enterOk without the key ends delivery the same way.
                 session.state = stickyStep(session.state, .enterOk)
             } else {
@@ -727,7 +730,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
                 session.state = stickyStep(session.state, .enterFail)
             }
         }
-        log("sticky: tmux chars=\(chars) enter=\(session.enter)")
+        log("sticky: tmux chars=\(chars) enter=\(enter && session.state.phase == .delivered)")
         return
     }
     guard session.pid != -1,
@@ -745,10 +748,12 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     }
     AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     func backToUser() {
-        if let back = frontBefore, back.processIdentifier != session.pid, !back.isTerminated { _ = back.activate() }
+        if current(), NSWorkspace.shared.frontmostApplication == target, let back = frontBefore,
+           back.processIdentifier != session.pid, !back.isTerminated { _ = back.activate() }
     }
     func refuse(_ reason: String) {
         session.state = stickyStep(session.state, .pasteFail)
+        guard current() else { return }
         stickyFallback(session, text: text, reason: reason)
         backToUser()
     }
@@ -757,6 +762,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
         refuse("focus-mismatch")
         return
     }
+    guard current() else { return }
     let pb = NSPasteboard.general
     let previous = pb.pasteboardItems ?? []
     var snapshot: [[NSPasteboard.PasteboardType: Data]] = []
@@ -797,7 +803,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     // Rechecked at each key: the user can switch apps or land in a secure field between the steps.
     func stillTarget() -> Bool {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == session.pid && !IsSecureEventInputEnabled()
-            && stickyFocusIs(session.pid, element)
+            && stickyFocusIs(session.pid, element) && current()
     }
     guard stillTarget(), postKey(0x09, flags: .maskCommand) else {
         refuse("front-changed")
@@ -814,7 +820,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     }
     session.state = stickyStep(session.state, .pasteOk)
     if stickyMayEnter(session.state) {
-        if !session.enter {
+        if !enter {
             // The model has no paste-only end: enterOk without the key ends delivery the same way.
             session.state = stickyStep(session.state, .enterOk)
         } else if stillTarget(), postKey(0x24, flags: []) {
@@ -824,7 +830,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
             log("sticky: field chars=\(chars) reason=enter-front-changed")
         }
     }
-    if session.state.phase == .delivered {
+    if session.state.deliveries > 0 {
         let items = snapshot.map { values -> NSPasteboardItem in
             let item = NSPasteboardItem()
             for (type, data) in values { item.setData(data, forType: type) }
@@ -839,8 +845,8 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
             }
         }
     }
-    log("sticky: field chars=\(chars) enter=\(session.enter)")
-    if session.state.phase == .delivered, session.state.focus == .user, let back = frontBefore, !back.isTerminated {
+    log("sticky: field chars=\(chars) enter=\(enter && session.state.phase == .delivered)")
+    if session.state.phase == .delivered, session.state.focus == .user, stillTarget(), let back = frontBefore, !back.isTerminated {
         if !back.activate() {
             log("sticky: focus return failed")
         }
@@ -960,7 +966,8 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     guard stillCurrent() else { return .delivered }
     if let stickySession {
         await deliverThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) {
-            await deliverSticky(stickySession, text: result)
+            await deliverSticky(stickySession, text: result, stillCurrent: stillCurrent)
+            if stickySession.state.deliveries == 0 && (Task.isCancelled || !stillCurrent()) { return nil }
             return stickySession.journalDelivery
         }
         return .delivered
@@ -2446,7 +2453,11 @@ final class Listener {
             }
             await deliverThenJournal(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy) {
                 if let sticky = d.sticky {
-                    await deliverSticky(sticky, text: text)
+                    func current() -> Bool {
+                        localHistoryState.withLock { $0.generation == generation } && DictationHistory.shared.generation == historyGeneration
+                    }
+                    await deliverSticky(sticky, text: text, stillCurrent: current)
+                    if sticky.state.deliveries == 0 && (Task.isCancelled || !current()) { return nil }
                     return sticky.journalDelivery
                 }
                 let target = d.target
