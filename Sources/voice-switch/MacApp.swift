@@ -2111,7 +2111,8 @@ final class Listener {
                 continue
             }
             if speaking && !playbackSuppressed {
-                session.noteSpeech(energy: energy, hal: hal, voice: seg.voiceSilentMs == 0, rms: seg.lastRms)
+                let voice = playbackActive ? sileroProbs.contains { $0 >= SpeechGate.threshold } : seg.voiceSilentMs == 0
+                session.noteSpeech(energy: energy, hal: hal, voice: voice, rms: seg.lastRms)
             } else if session.hasSpeech {
                 session.noteGap(rms: seg.lastRms)
                 if session.phraseGapExpired(hangoverMs: config.cfg.hangoverMs) {
