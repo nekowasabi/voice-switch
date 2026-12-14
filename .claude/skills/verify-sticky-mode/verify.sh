@@ -24,7 +24,7 @@ cmd_path() {
   for d in $(printf '%s' "$app_path" | tr ':' ' ') /opt/homebrew/bin /usr/local/bin /opt/local/bin; do
     if [ -x "$d/tmux" ]; then echo "ok   path: the running app resolves tmux at $d/tmux (PATH=$app_path)"; return 0; fi
   done
-  echo "WARN path: no tmux in the app's PATH ($app_path) or the install locations; known terminals cannot receive sticky pastes"
+  echo "WARN path: no tmux in the app's PATH (${app_path}) or the install locations; known terminals cannot receive sticky pastes"
 }
 
 cmd_drive() {
