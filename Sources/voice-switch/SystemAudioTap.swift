@@ -6,20 +6,104 @@ import os
 /// Captures system-wide playback audio via CoreAudio Process Tap (macOS 14.2+/26+)
 /// and exposes a 16 kHz mono ring buffer synchronized with the microphone frame loop.
 final class SystemAudioTap: Sendable {
+    private struct Reference {
+        static let limit = 4800 // 300 ms at 16 kHz
+        static let maxAge = AudioConvertNanosToHostTime(UInt64(limit) * 1_000_000_000 / 16000)
+        var packets: [(time: UInt64, samples: ArraySlice<Float>)] = []
+        var buffered = 0
+        var lastTime: UInt64?
+        var padded = 0
+        var phase = 0.0
+        var weightedSum = 0.0
+        var needsReset = false
+
+        private mutating func take(_ count: Int) -> ArraySlice<Float> {
+            let part = packets[0].samples.prefix(count)
+            packets[0].samples.removeFirst(part.count)
+            if packets[0].samples.isEmpty { packets.removeFirst() }
+            buffered -= part.count
+            return part
+        }
+
+        private mutating func expire(at now: UInt64) {
+            guard let lastTime, now > Self.maxAge else { return }
+            let oldest = now - Self.maxAge
+            if lastTime < oldest {
+                self = Reference(needsReset: true)
+                return
+            }
+            while let packet = packets.first, packet.time < oldest {
+                _ = take(packet.samples.count)
+                needsReset = true
+            }
+        }
+
+        private mutating func convert(_ mono: [Float], rate: Double) -> [Float] {
+            if rate == 16000 { return mono }
+            var samples: [Float] = []
+            samples.reserveCapacity(Int(Double(mono.count) * 16000 / rate) + 1)
+            // Carry the fractional box average across callbacks, including non-integer rate ratios.
+            for sample in mono {
+                phase += 16000
+                weightedSum += Double(sample) * 16000
+                while phase >= rate {
+                    phase -= rate
+                    let remainder = Double(sample) * phase
+                    samples.append(Float((weightedSum - remainder) / rate))
+                    weightedSum = remainder
+                }
+            }
+            return samples
+        }
+
+        mutating func append(_ mono: [Float], rate: Double, time: UInt64) {
+            if let lastTime, time < lastTime { return }
+            expire(at: time)
+            lastTime = time
+            padded = 0
+            let samples = convert(mono, rate: rate)
+            guard !samples.isEmpty else { return }
+            packets.append((time, samples[...]))
+            buffered += samples.count
+            while buffered > Self.limit {
+                _ = take(buffered - Self.limit)
+                needsReset = true
+            }
+        }
+
+        mutating func drain(count: Int) -> [Float]? {
+            expire(at: AudioGetCurrentHostTime())
+            guard lastTime != nil else { return nil }
+            // CoreAudio can stop callbacks during silence. Keep only the acoustic echo tail.
+            let missing = max(0, count - buffered)
+            padded += missing
+            guard padded <= Self.limit else {
+                self = Reference(needsReset: true)
+                return nil
+            }
+            var chunk: [Float] = []
+            chunk.reserveCapacity(count)
+            while chunk.count < count && buffered > 0 {
+                chunk.append(contentsOf: take(count - chunk.count))
+            }
+            chunk.append(contentsOf: repeatElement(0, count: missing))
+            return chunk
+        }
+    }
+
     private struct RingState {
-        var samples: [Float] = []
+        var reference = Reference()
+        var generation = 0
+        var wanted = false
         var active = false
         var tapID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
         var aggID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
         var procID: AudioDeviceIOProcID?
         var outDeviceID: AudioObjectID = AudioObjectID(kAudioObjectUnknown)
         var watchingOutput = false
-        var resamplePhase: Double = 0
-        var prevSample: Float = 0
     }
 
     private let state = OSAllocatedUnfairLock(initialState: RingState())
-    private let maxBufferedSamples = 4800 // 300 ms cap to prevent latency buildup
     private let onReset: @Sendable () -> Void
     private let onLog: @Sendable (String) -> Void
 
@@ -35,30 +119,20 @@ final class SystemAudioTap: Sendable {
     }
 
     func stop() {
-        unwatchDefaultOutputDevice()
+        state.withLock { $0.wanted = false }
         stopTap()
     }
 
-    /// Returns `count` 16 kHz mono playback samples when the tap is active, or `nil` when unavailable (fail-open).
+    /// Returns a full 16 kHz mono frame, or nil when the reference is unavailable.
     func drain(count: Int) -> [Float]? {
-        guard count > 0 else { return nil }
-        return state.withLock { s -> [Float]? in
-            guard s.active else { return nil }
-            if s.samples.count > maxBufferedSamples {
-                s.samples.removeFirst(s.samples.count - maxBufferedSamples)
-            }
-            if s.samples.count >= count {
-                let chunk = Array(s.samples.prefix(count))
-                s.samples.removeFirst(count)
-                return chunk
-            }
-            // Process Tap stops delivering IOProc callbacks during silence; pad shortfall with zeros.
-            let avail = s.samples.count
-            var out = s.samples
-            if avail > 0 { s.samples.removeAll(keepingCapacity: true) }
-            out.append(contentsOf: [Float](repeating: 0, count: count - avail))
-            return out
+        guard count > 0, count <= Reference.limit else { return nil }
+        let (samples, reset) = state.withLock { s in
+            let samples = s.active ? s.reference.drain(count: count) : nil
+            defer { s.reference.needsReset = false }
+            return (samples, s.reference.needsReset)
         }
+        if reset { onReset() }
+        return samples
     }
 
     private func startTap() {
@@ -110,8 +184,8 @@ final class SystemAudioTap: Sendable {
         }
 
         var procID: AudioDeviceIOProcID?
-        let step = inRate / 16000.0
-        let ioStatus = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, nil) { [weak self] _, inInputData, _, _, _ in
+        let generation = state.withLock { $0.generation }
+        let ioStatus = AudioDeviceCreateIOProcIDWithBlock(&procID, aggID, nil) { [weak self] _, inInputData, inputTime, _, _ in
             guard let self else { return }
             let list = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inInputData))
             guard let first = list.first, let data = first.mData else { return }
@@ -127,35 +201,10 @@ final class SystemAudioTap: Sendable {
                 return sum / Float(ch)
             }
 
+            let time = inputTime.pointee.mFlags.contains(.hostTimeValid) ? inputTime.pointee.mHostTime : AudioGetCurrentHostTime()
             self.state.withLock { s in
-                if step <= 1.01 && step >= 0.99 {
-                    s.samples.append(contentsOf: mono)
-                } else {
-                    var pos = s.resamplePhase
-                    let ratio = Int(step.rounded())
-                    while pos < Double(frames) {
-                        let idx = Int(pos)
-                        // Box-average anti-aliasing across the decimation step when integer ratio >= 2
-                        if ratio >= 2 && idx + 1 < frames {
-                            let start = max(0, idx - ratio / 2)
-                            let end = min(frames, start + ratio)
-                            var acc: Float = 0
-                            for j in start..<end { acc += mono[j] }
-                            s.samples.append(acc / Float(end - start))
-                        } else {
-                            let frac = Float(pos - Double(idx))
-                            let a = idx == 0 ? s.prevSample : mono[idx - 1]
-                            let b = mono[idx]
-                            s.samples.append(a + frac * (b - a))
-                        }
-                        pos += step
-                    }
-                    s.resamplePhase = pos - Double(frames)
-                    s.prevSample = mono[frames - 1]
-                }
-                if s.samples.count > self.maxBufferedSamples * 2 {
-                    s.samples.removeFirst(s.samples.count - self.maxBufferedSamples)
-                }
+                guard s.generation == generation else { return }
+                s.reference.append(mono, rate: inRate, time: time)
             }
         }
         guard ioStatus == noErr, let procID else {
@@ -178,13 +227,10 @@ final class SystemAudioTap: Sendable {
         let finalAggID = aggID
         let finalProcID = procID
         state.withLock { s in
-            s.samples.removeAll(keepingCapacity: true)
             s.tapID = finalTapID
             s.aggID = finalAggID
             s.procID = finalProcID
             s.outDeviceID = outID
-            s.resamplePhase = 0
-            s.prevSample = 0
             s.active = true
         }
         onLog("playback tap: on rate=\(Int(inRate))Hz out=\(outUID ?? "default")")
@@ -197,8 +243,9 @@ final class SystemAudioTap: Sendable {
             s.aggID = AudioObjectID(kAudioObjectUnknown)
             s.procID = nil
             s.outDeviceID = AudioObjectID(kAudioObjectUnknown)
+            s.generation += 1
+            s.reference = Reference(needsReset: s.active || s.reference.needsReset)
             s.active = false
-            s.samples.removeAll(keepingCapacity: true)
             return res
         }
         if let procID = old.2, old.1 != AudioObjectID(kAudioObjectUnknown) {
@@ -222,7 +269,7 @@ final class SystemAudioTap: Sendable {
         var asbd = AudioStreamBasicDescription()
         var asbdSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         guard AudioObjectGetPropertyData(aggID, &fmtAddr, 0, nil, &asbdSize, &asbd) == noErr,
-              asbd.mSampleRate > 0 else { return nil }
+              asbd.mSampleRate >= 1, asbd.mSampleRate < Double(Int.max) else { return nil }
         return asbd.mSampleRate
     }
 
@@ -252,6 +299,7 @@ final class SystemAudioTap: Sendable {
 
     private func watchDefaultOutputDevice() {
         let shouldAdd = state.withLock { s -> Bool in
+            s.wanted = true
             if s.watchingOutput { return false }
             s.watchingOutput = true
             return true
@@ -262,21 +310,19 @@ final class SystemAudioTap: Sendable {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main) { [weak self] _, _ in
+        let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &addr, .main) { [weak self] _, _ in
             guard let self else { return }
             let newOut = self.defaultOutputDeviceID()
-            let changed = self.state.withLock { $0.active && $0.outDeviceID != newOut }
+            let changed = self.state.withLock { $0.wanted && (!$0.active || $0.outDeviceID != newOut) }
             guard changed else { return }
             self.onLog("playback tap: default output changed, restarting")
             self.stopTap()
-            self.onReset()
             self.startTap()
         }
-    }
-
-    private func unwatchDefaultOutputDevice() {
-        // Listener block stays registered on system object; state.active gates callbacks.
-        state.withLock { $0.watchingOutput = false }
+        if status != noErr {
+            state.withLock { $0.watchingOutput = false }
+            onLog("playback tap: output listener unavailable (status=\(status))")
+        }
     }
 }
 #endif

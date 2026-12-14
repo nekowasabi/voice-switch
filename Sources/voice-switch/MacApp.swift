@@ -1860,10 +1860,11 @@ final class Listener {
             guard frame.generation == currentGeneration || wake else { continue }
             let rawFrame = frame.samples
             let generation = currentGeneration
-            if echoResetNeeded.withLock({ let v = $0; $0 = false; return v }) { echoCanceller.reset() }
-            let echo: EchoFrameResult? = (!wake && !rawFrame.isEmpty && config.cfg.dictation?.echoCancellation != false)
-                ? systemAudioTap.drain(count: rawFrame.count).map { echoCanceller.process(mic: rawFrame, ref: $0) }
+            let reference = (!wake && !rawFrame.isEmpty && config.cfg.dictation?.echoCancellation != false)
+                ? systemAudioTap.drain(count: rawFrame.count)
                 : nil
+            if echoResetNeeded.withLock({ let v = $0; $0 = false; return v }) { echoCanceller.reset() }
+            let echo = reference.map { echoCanceller.process(mic: rawFrame, ref: $0) }
             let playbackActive = echo?.playbackActive == true
             let playbackSuppressed = echo?.playbackSuppressed == true
             let f = playbackActive ? echo!.vadAudio : rawFrame
