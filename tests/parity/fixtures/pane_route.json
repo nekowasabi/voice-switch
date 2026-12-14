@@ -8,6 +8,10 @@
   "match": [
     {"name": "the caller cancels after a send instruction", "dictation": "editorに「非公開」を送って。中止して", "agents": {}, "hits": []},
     {"name": "the caller decides against sending", "dictation": "editorに「非公開」を送って。送信はやめる", "agents": {}, "hits": []},
+    {"name": "delivery placed on hold", "dictation": "editorに「非公開」を送って。送信保留", "agents": {}, "hits": []},
+    {"name": "polite refusal", "dictation": "editorに「非公開」を送って。送信はしません", "agents": {}, "hits": []},
+    {"name": "correction before another recipient", "dictation": "いいえ、editorに「非公開」を送って", "agents": {}, "hits": []},
+    {"name": "quoted hold is part of the body", "dictation": "editorに「送信は保留」と入力して", "agents": {}, "hits": ["%0"]},
     {"name": "a trailing memo request", "dictation": "editorの件を「修正済み」とメモ。", "agents": {}, "hits": []},
     {"name": "a corrected addressee", "dictation": "editorじゃなく別の人に「確認済み」を送って", "agents": {}, "hits": []},
     {"name": "nested labels and refusal are payload", "dictation": "dotfilesに「editorで『送らないで』と表示」と入力して", "agents": {}, "hits": ["%2"]},

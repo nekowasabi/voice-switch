@@ -119,6 +119,12 @@ func checkRoutes() throws {
               using: #""look_up":[\#(search),{"name":"Museum","command":"other","heavy":false}]"#)
     try check("画面を明るくして。送らないで", ["kind_computer_change": 0.95], .review, [],
               using: #""computer_change":{"command":"display","heavy":false}"#)
+    try check("画面を明るくして。送信はしません", ["kind_computer_change": 0.95], .review, [],
+              using: #""computer_change":{"command":"display","heavy":false}"#)
+    for withdrawal in ["送信保留", "転送は見送ります", "送りません", "送信をいたしません"] {
+        try check("天気を調べて。" + withdrawal, lookup, .review, [])
+    }
+    try check("いいえ、総務に天気を調べて", lookup, .review, [])
     let searchOnly = #""look_up":\#(search)"#
     let both = ["kind_look_up": 0.95, "keep_note": 0.8]
     try check("明日の予定", both, .done, ["search"], candidate: "Search Bot（調査）", using: searchOnly)
@@ -138,7 +144,7 @@ func checkRoutes() throws {
                    "送信しなくていい。本文だけ残す", "送信を中止してください", "送信を取り消す", "送信は保留で"] {
         try check("明日の予定を確認して。" + denial, lookup, .review, [])
     }
-    for query in ["送信を中止する方法を調べて", "登録しなくていい店を調べて", "送信しない方法を教えて"] {
+    for query in ["送信を中止する方法を調べて", "登録しなくていい店を調べて", "送信しない方法を教えて", "送信保留の解除方法を調べて"] {
         try check(query, lookup, .done, ["assistant"], candidate: "Muse（依頼）")
     }
     let heavy = routes.replacingOccurrences(of: muse, with: muse.replacingOccurrences(of: "false", with: "true"))
