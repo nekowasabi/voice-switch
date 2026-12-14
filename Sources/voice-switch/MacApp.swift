@@ -1867,8 +1867,9 @@ final class Listener {
             let echo = reference.map { echoCanceller.process(mic: rawFrame, ref: $0) }
             let playbackActive = echo?.playbackActive == true
             let playbackSuppressed = echo?.playbackSuppressed == true
-            let f = playbackActive ? echo!.vadAudio : rawFrame
-            let audioFrame = playbackActive ? echo!.cleaned : rawFrame
+            let input = echo?.speechInput
+            let f = input?.detection ?? rawFrame
+            let audioFrame = input?.recording ?? rawFrame
             session.advance(sampleCount: rawFrame.count)
             // Set where the user ended it on purpose (stop word or superwhisper's shortcut), so the HUD confirms it.
             var endedByUser = false
@@ -2397,7 +2398,7 @@ final class Listener {
                     }
                 } catch { log("speech gate failed; handing off anyway: \(error)") }
                 guard SpeakerGate.accepts(d.samples, cfg: config.cfg) else {
-                    log("dictation dropped: automatic audio was another speaker reason=\(token) \(sidField(d.sessionID))")
+                    log("dictation dropped: automatic speaker not verified reason=\(token) \(sidField(d.sessionID))")
                     return
                 }
                 // Silero still hears a voiced cough as speech. Whisper and Apple Speech each invent their own words for it,

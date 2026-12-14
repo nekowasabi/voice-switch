@@ -82,20 +82,16 @@ public enum SpeakerGate {
                 ? .accept(score: score, threshold: threshold, voicedMs: voicedMs)
                 : .reject(score: score, threshold: threshold, voicedMs: voicedMs)
         } catch {
-            log("speaker gate: \(stage) unavailable, passing through: \(error.localizedDescription)")
+            log("speaker gate: \(stage) unavailable, speaker not verified: \(error.localizedDescription)")
             return .unconfigured
         }
     }
 
     public static func accepts(_ samples: [Float], cfg: Config) -> Bool {
         switch evaluate(samples, cfg: cfg) {
-        case .reject:
-            return false
-        case .tooShort(let voicedMs):
-            log("speaker gate: skipped, \(voicedMs) ms voiced is under 1200 ms")
-            return true
-        case .unconfigured, .accept:
-            return true
+        case .unconfigured: return cfg.speakerEnrollment == nil
+        case .accept: return true
+        case .tooShort, .reject: return false
         }
     }
 

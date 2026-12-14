@@ -1260,7 +1260,7 @@ public sealed class WindowsDictationRuntime
             catch (Exception ex) { Log.Info($"speech gate failed; handing off anyway: {ErrorDetail(ex, wake)} sid={audio.SessionId}"); }
             if (!await Task.Run(() => SpeakerGate.Accepts(audio.Samples, config, Log.Info)))
             {
-                Log.Info($"dictation dropped: automatic audio was another speaker reason={audio.Reason} range={audio.Range.Start}..{audio.Range.End} sid={audio.SessionId}");
+                Log.Info($"dictation dropped: automatic speaker not verified reason={audio.Reason} range={audio.Range.Start}..{audio.Range.End} sid={audio.SessionId}");
                 return DeliveryState.Dropped;
             }
         }

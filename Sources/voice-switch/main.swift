@@ -157,7 +157,9 @@ if mode == "--enroll-speaker" {
     exit(failures.isEmpty ? 0 : 1)
 } else if mode == "--vad-selftest" {
     // Catches an app bundle that lost the Silero resource; the runtime gate itself fails open.
-    guard (try? SpeechGate.voicedWindows([Float](repeating: 0, count: Int(rate)))) == 0 else {
+    let silence = [Float](repeating: 0, count: Int(rate))
+    guard (try? SpeechGate.voicedWindows(silence)) == 0,
+          !SpeakerGate.accepts(silence, cfg: Config(speakerEnrollment: "unused")) else {
         print("vad-selftest: FAILED (speech gate)")
         exit(1)
     }

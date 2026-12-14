@@ -66,6 +66,13 @@ public struct EchoFrameResult: Sendable {
     public let erleDb: Float
     public let delaySamples: Int
 
+    package var speechInput: (detection: [Float], recording: [Float]) {
+        guard playbackSuppressed else { return (vadAudio, cleaned) }
+        // Why: dropping the frame shifts the speech timestamps used to cut a stop word.
+        let silence = [Float](repeating: 0, count: cleaned.count)
+        return (silence, silence)
+    }
+
     public init(
         cleaned: [Float],
         vadAudio: [Float],
