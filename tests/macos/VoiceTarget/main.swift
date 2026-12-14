@@ -111,6 +111,8 @@ let syllable = [Float](repeating: 0.04, count: frameLen)
 let quietStart = [Float](repeating: 0.001, count: frameLen)
 precondition(TargetCommand.verificationAudio(silence + syllable, whisperRMS: nil) == Array(silence.suffix(frameLen)) + syllable)
 precondition(TargetCommand.verificationAudio(syllable + silence, whisperRMS: nil) == syllable + silence)
+let briefPause = Array(silence.prefix(3 * frameLen)) + syllable
+precondition(TargetCommand.verificationAudio(briefPause, whisperRMS: nil) == briefPause)
 let whispered = quietStart + silence + syllable
 precondition(TargetCommand.verificationAudio(whispered, whisperRMS: 0.0002) == whispered)
 func confirmed(_ part: String, _ whole: String, address: String = "開発用のチャットに", at time: Double? = 1) -> Bool {
