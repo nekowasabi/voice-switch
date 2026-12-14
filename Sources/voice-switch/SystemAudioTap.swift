@@ -3,6 +3,23 @@ import CoreAudio
 import Foundation
 import os
 
+struct VoiceActivitySubscriptions {
+    private var devices = Set<AudioDeviceID>()
+
+    mutating func watch(_ id: AudioDeviceID, refresh: @escaping @Sendable () -> Void) -> OSStatus {
+        if !devices.contains(id) {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVoiceActivityDetectionState,
+                                                      mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+            let result = AudioObjectAddPropertyListenerBlock(id, &address, .main) { _, _ in refresh() }
+            guard result == noErr else { return result }
+            devices.insert(id)
+        }
+        // Why: notifications only report transitions. Speech may have started before registration or while paused.
+        refresh()
+        return noErr
+    }
+}
+
 /// Captures system-wide playback audio via CoreAudio Process Tap (macOS 14.2+/26+)
 /// and exposes a 16 kHz mono ring buffer synchronized with the microphone frame loop.
 final class SystemAudioTap: Sendable {

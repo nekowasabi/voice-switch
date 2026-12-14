@@ -1417,7 +1417,7 @@ final class Listener {
     /// The device supplying HAL voice activity (0 = unavailable), when its current voice began,
     /// and when the last voice long enough to count ended.
     private let voiceActivity = OSAllocatedUnfairLock(initialState: (device: AudioDeviceID(0), onSince: Date?.none, lastVoiceEnd: Date.distantPast))
-    private var voiceActivityListened: Set<AudioDeviceID> = []
+    private var voiceActivitySubscriptions = VoiceActivitySubscriptions()
     /// When the tap last delivered audio. Display sleep can make coreaudiod drop the input without
     /// AVAudioEngineConfigurationChange (2026-10-13 log), and every end condition counts frames, so a dictation open then never ends.
     private let lastBuffer = OSAllocatedUnfairLock(initialState: Date())
@@ -1694,11 +1694,7 @@ final class Listener {
             return
         }
         voiceActivity.withLock { $0.device = id }
-        guard voiceActivityListened.insert(id).inserted else { return }
-        var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVoiceActivityDetectionState,
-                                              mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
-        // The listener fires once per transition, so the state is kept here rather than polled.
-        AudioObjectAddPropertyListenerBlock(id, &addr, .main) { [weak self] _, _ in
+        let status = voiceActivitySubscriptions.watch(id) { [weak self] in
             guard let self, let on = audioProperty(id, kAudioDevicePropertyVoiceActivityDetectionState, UInt32(0),
                                                     scope: kAudioDevicePropertyScopeInput) else { return }
             self.voiceActivity.withLock { state in
@@ -1711,6 +1707,11 @@ final class Listener {
                     state.onSince = nil
                 }
             }
+        }
+        if status != noErr {
+            voiceActivity.withLock { $0 = (0, nil, .distantPast) }
+            setVoiceActivityDetection(id, on: false)
+            log("voice activity: input listener unavailable (status=\(status))")
         }
     }
 
