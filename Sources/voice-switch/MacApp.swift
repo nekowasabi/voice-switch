@@ -2027,7 +2027,7 @@ final class Listener {
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
             let sileroProbs = silero.push(f)
             let detectedVoice = silero.isAvailable ? sileroProbs.contains { $0 >= SpeechGate.threshold } : capturedVoice
-            let event = seg.push(f, voice: hal, playback: playbackActive, detectedVoice: detectedVoice)
+            let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive, detectedVoice: detectedVoice)
             let listensForWake = key == nil && dictation?.origin.isAutomatic != false && !playbackSuppressed
             if listensForWake {
                 for p in sileroProbs { seg.noteVoice(p) }

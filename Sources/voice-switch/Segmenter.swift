@@ -222,12 +222,16 @@ public struct Segmenter {
         levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false; prediction = nil
     }
 
-    public mutating func push(_ f: [Float], voice: Bool = false, playback: Bool = false, detectedVoice: Bool = false) -> Event? {
+    public mutating func push(_ detection: [Float], recording: [Float]? = nil, voice: Bool = false,
+                              playback: Bool = false, detectedVoice: Bool = false) -> Event? {
         let preroll = frames(ms: cfg.prerollMs ?? 300)
         let hangover = frames(ms: cfg.hangoverMs ?? 300)
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
         let maxFrames = Int((cfg.maxSeconds ?? 2.5) * rate) / frameLen
-        let speech = isSpeech(f, voice: voice)
+        // Why: the detector has an extra block of delay. A wake cut must use the same audio as the rest of the recording.
+        let speech = isSpeech(detection, voice: voice)
+        let f = recording ?? detection
+        precondition(f.count == detection.count)
         lastWasSpeech = speech
         // Why: playback can stop before a closed transcript arrives. Keep the gate with its utterance.
         if utt.isEmpty && speech {
