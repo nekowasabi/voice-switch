@@ -24,12 +24,10 @@ Show(next, why) ==
                 [] next \in {"wait", "pending", "preview"} -> "mic"
                 [] next = "ended" -> "processing"
                 [] OTHER -> next
-
 Reset(next, why) ==
     /\ Show(next, why) /\ cancel' = FALSE
     /\ probe' = "none" /\ check' = "none"
     /\ samples' = IF next = "ended" /\ samples >= AtCheck THEN samples - Drop ELSE 0
-
 Init ==
     /\ mode = "idle" /\ hud = "hidden" /\ cause = "none" /\ samples = 0
     /\ probe = "none" /\ check = "none" /\ late = "none" /\ cancel = FALSE
@@ -52,6 +50,13 @@ Wake ==
         ELSE /\ Reset(IF w = "body" THEN "record" ELSE "wait", IF probe = "obsolete" THEN "generation" ELSE w)
              /\ late' = Detached
 
+Shortcut ==
+    /\ mode \in Automatic \cup {"idle", "preview"} /\ ~cancel
+    /\ Reset(IF Omit = "shortcut" /\ mode \in Automatic THEN "record" ELSE "wait", "shortcut")
+    /\ late' = Detached
+FinishEmpty ==
+    /\ mode = "wait" /\ ~cancel /\ Reset("ended", "empty") /\ late' = Detached
+
 \* The first score can light the mic but never opens or confirms an automatic capture.
 Preview ==
     /\ mode = "idle" /\ probe = "none"
@@ -62,7 +67,6 @@ Speech ==
     /\ mode \in {"idle", "preview", "wait"} /\ probe = "none" /\ ~cancel
     /\ Show(IF mode = "wait" THEN "record" ELSE "pending", "voice")
     /\ UNCHANGED <<probe, check, late, cancel, samples>>
-
 ConfirmAuto ==
     /\ mode = "pending" /\ mode' = "auto" /\ cause' = "agreed"
     /\ hud' = CaptureHUD("auto", check)
@@ -99,7 +103,6 @@ Resume ==
 Escape ==
     /\ mode \in {"wait", "record"} /\ ~cancel /\ cancel' = TRUE
     /\ UNCHANGED <<mode, hud, probe, check, late, cause, samples>>
-
 Abort ==
     /\ cancel /\ Reset("idle", "cancel")
     /\ late' = Detached
@@ -119,19 +122,19 @@ Cut ==
 Timeout ==
     /\ mode \in Capturing \cup {"wait", "ended", "preview"} /\ check = "none" /\ ~cancel /\ probe = "none"
     /\ Reset("idle", "timeout") /\ late' = Detached
-
 Restart ==
     /\ mode # "idle" \/ probe \in {"running", "held"}
     /\ Show("idle", "restart") /\ cancel' = FALSE /\ check' = "none" /\ samples' = 0
     /\ probe' = IF probe = "running" THEN "obsolete" ELSE "none"
     /\ late' = IF Detached = "none" THEN "none" ELSE "generation"
 
-Next == Probe \/ Wake \/ Preview \/ Speech \/ ConfirmAuto \/ Submit \/ Result \/ Silence \/ Resume
+Next == Probe \/ Wake \/ Preview \/ Shortcut \/ FinishEmpty \/ Speech \/ ConfirmAuto
+        \/ Submit \/ Result \/ Silence \/ Resume
         \/ Escape \/ Abort \/ Cut \/ Timeout \/ Restart
 
 OnlyCurrent == cause \notin Old
 WakeBoundary ==
-    /\ (mode = "wait" => cause \in {"word", "gap"})
+    /\ (mode = "wait" => cause \in {"word", "gap", "shortcut"})
     /\ (mode = "record" => cause \in {"body", "voice"})
 StopBoundary == mode = "ended" => cause # "quoted"
 CancelWins == mode = "ended" => cause # "cancel"

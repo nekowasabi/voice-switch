@@ -2,6 +2,7 @@ export const title = "起動語と停止語による録音と HUD の変化"
 const candidate = v => v.check === "heard" || v.check === "ready"
 
 function fault(v) {
+    if (v.cause === "shortcut" && v.mode === "record") return "開始キーより前の音を本文に使用"
     if (v.cause === "onset" && v.mode !== "preview") return "発声の候補だけで自動録音を確定"
     if (v.cause === "generation") return "古いマイクの判定を使用"
     if (v.cause === "prefix" || v.cause === "midword") return "語末の確認前に起動"
@@ -34,6 +35,8 @@ export function step(action, from, to) {
     if (fault(to)) return "判定を反映"
     if (action === "Probe") return "起動語の早期判定を開始"
     if (action === "Preview") return "発声の候補を検出"
+    if (action === "Shortcut") return "開始キーで新しい本文を待つ"
+    if (action === "FinishEmpty") return "終了キーで空の録音を破棄"
     if (action === "ConfirmAuto") return "自動録音を確認"
     if (action === "Escape") return "取り消しを受け付ける"
     if (action === "Silence") return "判定待ちの無音が続く"
