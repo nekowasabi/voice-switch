@@ -90,7 +90,13 @@ public func superwhisperAutoPasteDisabled(_ wanted: String?, modeJsons: [String]
 // Why: a size or similarity threshold misses one changed digit. Keep decimal points and signs significant.
 private func changedTranscript(_ original: String, _ polished: String, replacements: [String: String]?) -> Bool {
     func content(_ text: String) -> String {
-        text.filter { $0 != "、" && $0 != "。" }.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Why: joining 十、五 changes the number, but a kanji numeral can also belong to an approved name.
+        var result = ""
+        for part in text.split(whereSeparator: { $0 == "、" || $0 == "。" }) {
+            if result.last?.isNumber == true && part.first?.isNumber == true { result.append("、") }
+            result.append(contentsOf: part)
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     func numericParts(_ text: String) -> [String] {
         let characters = CharacterSet.decimalDigits.union(CharacterSet(charactersIn: "+-−.％%＋－．"))

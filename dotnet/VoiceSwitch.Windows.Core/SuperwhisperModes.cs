@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -45,7 +46,18 @@ public static class SuperwhisperRuns
     // Why: a size or similarity threshold misses one changed digit. Keep decimal points and signs significant.
     public static bool ChangedTranscript(string original, string polished, IReadOnlyDictionary<string, string>? replacements)
     {
-        static string Content(string text) => text.Replace("、", "").Replace("。", "").Trim();
+        static string Content(string text)
+        {
+            // Why: joining 十、五 changes the number, but a kanji numeral can also belong to an approved name.
+            static bool IsNumber(char c) => char.IsNumber(c) || "零一二三四五六七八九十百千万億兆京壱弐参拾".Contains(c);
+            var result = new StringBuilder();
+            foreach (var part in text.Split(['、', '。'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (result.Length > 0 && IsNumber(result[^1]) && IsNumber(part[0])) result.Append('、');
+                result.Append(part);
+            }
+            return result.ToString().Trim();
+        }
         static IEnumerable<string> NumericParts(string text) =>
             Regex.Matches(text, @"[\d+\-−.％%＋－．]+").Select(match => match.Value);
         var before = Content(original);
