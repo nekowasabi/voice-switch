@@ -836,48 +836,38 @@ public sealed class WindowsDictationRuntime
             return false;
         }
 
-        var command = hotkeys.Take();
-        var actionName = command == DictationCommand.Start ? hotkeys.TakeAction() : null;
+        var command = hotkeys.Take(out var actionName);
         if (command == DictationCommand.Start)
         {
-            if (actionName is not null)
+            var action = actionName is null ? null : (config.Windows?.Actions ?? []).FirstOrDefault(item => item.Name == actionName);
+            if (actionName is not null && action is null)
             {
-                var action = (config.Windows?.Actions ?? []).FirstOrDefault(item => item.Name == actionName);
-                if (action is null)
-                {
-                    Log.Info($"action hotkey ignored: {actionName} is not in the config");
-                    return false;
-                }
-
-                var actionWindow = foregroundWindow();
-                if (SkipReason(actionWindow, action) is { } skipped)
-                {
-                    Log.Info(skipped);
-                    return false;
-                }
-
-                if (session.StartAction(action, analysisStore.Next, inputIdleSeconds()))
-                {
-                    target = actionWindow;
-                    hotkeys?.Begin(DictationHotkeys.Load(readShortcuts()));
-                    JournalNotes.Note(session.SessionId, manual: true, focus: FocusOfWindow(actionWindow));
-                    Log.Info($"dictation session: action-hotkey {action.Name} {session.Origin.Fields} {Sid(session)}");
-                    return true;
-                }
-
+                Log.Info($"action hotkey ignored: {actionName} is not in the config");
                 return false;
             }
-
             var window = foregroundWindow();
-            if (SkipReason(window, null) is null && session.StartManual(analysisStore.Next, inputIdleSeconds()))
+            if (SkipReason(window, action) is { } skipped)
             {
-                target = window;
-                hotkeys?.Begin(DictationHotkeys.Load(readShortcuts()));
-                JournalNotes.Note(session.SessionId, manual: true, focus: FocusOfWindow(window));
-                Log.Info($"dictation session: manual-hotkey {session.Origin.Fields} {Sid(session)}");
-                return true;
+                Log.Info(skipped);
+                return false;
             }
-            return false;
+            // Why: only audio after the explicit shortcut belongs to its target.
+            if (session.Origin.IsAutomatic && (session.IsActive || session.IsAwaitingBody))
+            {
+                session = ResetSession(pending, analysisStore.Next);
+                segmenter.Reset();
+                followupUntil = 0;
+            }
+            var started = action is null
+                ? session.StartManual(analysisStore.Next, inputIdleSeconds())
+                : session.StartAction(action, analysisStore.Next, inputIdleSeconds());
+            if (!started) return false;
+            target = window;
+            hotkeys.Begin(DictationHotkeys.Load(readShortcuts()));
+            JournalNotes.Note(session.SessionId, manual: true, focus: FocusOfWindow(window));
+            var label = action is null ? "manual-hotkey" : $"action-hotkey {action.Name}";
+            Log.Info($"dictation session: {label} {session.Origin.Fields} {Sid(session)}");
+            return true;
         }
         if (command == DictationCommand.Cancel && (session.IsActive || session.IsAwaitingBody))
         {
@@ -903,6 +893,14 @@ public sealed class WindowsDictationRuntime
             // Mac hands off what it heard at once; waiting for SAPI to confirm the body cost another 0.2-1 s.
             // The recognition still in flight goes stale with the reset below.
             audio = session.FinishHeard(heardStart, lastLiveSpeechEnd, originalStore.Copy);
+        }
+        else if (session.IsAwaitingBody)
+        {
+            session.Cancel(FinishReason.Empty);
+            followupUntil = 0;
+            session = ResetSession(pending, analysisStore.Next);
+            segmenter.Reset();
+            return true;
         }
         else
         {

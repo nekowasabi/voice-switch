@@ -99,8 +99,11 @@ public sealed class DictationHotkeys
         lock (sync)
         {
             armed = (shortcuts.Finish, finishOnly ? null : shortcuts.Cancel);
-            pending = null;
-            pendingAction = null;
+            if (!finishOnly || pending != DictationCommand.Start)
+            {
+                pending = null;
+                pendingAction = null;
+            }
             swallowUp.Clear();
         }
     }
@@ -139,7 +142,7 @@ public sealed class DictationHotkeys
             var chord = new KeyChord(vk, mods);
             if (chord == shortcuts.Finish)
             {
-                pending = DictationCommand.Finish;
+                if (pending != DictationCommand.Cancel) pending = DictationCommand.Finish;
             }
             else if (chord == shortcuts.Cancel)
             {
@@ -155,28 +158,32 @@ public sealed class DictationHotkeys
         }
     }
 
-    public void RequestStart() { lock (sync) { pending = DictationCommand.Start; pendingAction = null; } }
+    public void RequestStart() => Start(null);
 
-    public void RequestAction(string name) { lock (sync) { pending = DictationCommand.Start; pendingAction = name; } }
+    public void RequestAction(string name) => Start(name);
 
-    public DictationCommand? Take()
+    private void Start(string? action)
+    {
+        lock (sync)
+        {
+            if (pending is not null) return;
+            pending = DictationCommand.Start;
+            pendingAction = action;
+        }
+    }
+
+    public DictationCommand? Take() => Take(out _);
+
+    // Why: a second shortcut between the two reads could redirect the first one's recording.
+    public DictationCommand? Take(out string? action)
     {
         lock (sync)
         {
             var command = pending;
+            action = command == DictationCommand.Start ? pendingAction : null;
             pending = null;
-            if (command != DictationCommand.Start) pendingAction = null;
-            return command;
-        }
-    }
-
-    public string? TakeAction()
-    {
-        lock (sync)
-        {
-            var name = pendingAction;
             pendingAction = null;
-            return name;
+            return command;
         }
     }
 
