@@ -1464,7 +1464,7 @@ final class Listener {
         if config.cfg.dictation?.noWakeWord?.enabled == true {
             Task.detached(priority: .utility) {
                 do { _ = try WhisperGate.transcribe([Float](repeating: 0, count: Int(rate))); log("whisper: ready") }
-                catch { log("whisper: unavailable, automatic recordings skip word agreement: \(error)") }
+                catch { log("whisper: unavailable, playback requires word agreement: \(error)") }
             }
         }
     }
@@ -1780,7 +1780,7 @@ final class Listener {
         /// Whether Apple Speech and Whisper agreed on words in it. An automatic recording records from its first sound but shows
         /// the recording HUD only once confirmed, so a cough no longer flashes it; one the user started is confirmed from the start.
         var confirmed: Bool
-        var wordAgreed = false
+        var checks = AutomaticChecks()
         var speakerConfirmed = false
         var speakerCheckedSamples = 0
         /// Length of `samples` when the last agreement check started.
@@ -1831,7 +1831,7 @@ final class Listener {
         }
         let wakeCont = cont
         let stopCheck = LatestRecognition<StopWordCheck.Result>(onSequence: { wakeCont.yield(.stopResult($0)) })
-        let wordCheck = LatestRecognition<(session: UUID, agreed: Bool)>()
+        let wordCheck = LatestRecognition<(session: UUID, agreed: Bool?)>()
         let speakerCheck = LatestRecognition<(session: UUID, verdict: SpeakerGate.Verdict)>()
         var replaySamples = 0
         var replayBody: [Float]?
@@ -2068,10 +2068,11 @@ final class Listener {
                         break
                     }
                 }
-                if !d.confirmed, let check = wordCheck.take(), check.session == d.sessionID, check.agreed {
-                    d.wordAgreed = true
+                if d.origin.isAutomatic { d.checks.observe(playback: playbackActive) }
+                if !d.confirmed, let check = wordCheck.take(), check.session == d.sessionID {
+                    d.checks.agreement = check.agreed
                 }
-                if !d.confirmed, d.wordAgreed, speakerEval == nil || d.speakerConfirmed {
+                if !d.confirmed, d.checks.confirmedWords, speakerEval == nil || d.speakerConfirmed {
                     d.confirmed = true
                     log("dictation session: automatic confirmed by agreed words \(sidField(d.sessionID))")
                 }
@@ -2086,11 +2087,10 @@ final class Listener {
                     }
                 }
                 let wordInterval = d.checkedSamples == 0 ? Int(rate * 0.6) : Int(rate * 0.5)
-                if !d.confirmed, !wordCheck.pending, d.samples.count - d.checkedSamples >= wordInterval {
+                if !d.confirmed, d.checks.needsProbe, !wordCheck.pending, d.samples.count - d.checkedSamples >= wordInterval {
                     d.checkedSamples = d.samples.count
                     let samples = d.samples, session = d.sessionID, locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
-                    // A recognizer that fails confirms, as the handoff hands such a recording off.
-                    wordCheck.submit { (session, (try? await agreedWordCount(samples, locale: locale)).map { $0 >= NoWakePolicy.minAgreedCharacters } ?? true) }
+                    wordCheck.submit { (session, (try? await agreedWordCount(samples, locale: locale)).map { $0 >= NoWakePolicy.minAgreedCharacters }) }
                 }
                 session.advanceStopCheck(sampleCount: rawFrame.count)
                 if finishStop(&d) { continue }
@@ -2198,6 +2198,7 @@ final class Listener {
                         // Finish only: the user is mid-task elsewhere and their Escape belongs to that app. The finish key is the manual
                         // stop for when the stop word is misheard.
                         dictation = Dictation(samples: samples, generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, origin: origin)
+                        dictation?.checks.observe(playback: playbackActive || seg.mixedWithPlayback)
                         if Replay.enabled { Replay.mark("auto-open") }
                         Hotkeys.begin(finishOnly: true)
                         log("dictation session: automatic \(origin.fields) \(sidField(dictation?.sessionID))")
@@ -2493,7 +2494,13 @@ final class Listener {
                         log("dictation dropped: automatic audio had no speech reason=\(token) \(sidField(d.sessionID))")
                         return
                     }
-                } catch { log("speech gate failed; handing off anyway: \(error)") }
+                } catch {
+                    guard d.checks.canSkipFailedCheck else {
+                        log("dictation dropped: speech unverified during playback \(sidField(d.sessionID))")
+                        return
+                    }
+                    log("speech gate failed; handing off anyway: \(error)")
+                }
                 guard SpeakerGate.accepts(d.samples, cfg: config.cfg) else {
                     log("dictation dropped: automatic speaker not verified reason=\(token) \(sidField(d.sessionID))")
                     return
@@ -2510,7 +2517,13 @@ final class Listener {
                             log("dictation dropped: automatic audio had no agreed words reason=\(token) \(sidField(d.sessionID))")
                             return
                         }
-                    } catch { log("word agreement failed; handing off anyway: \(error)") }
+                    } catch {
+                        guard d.checks.canSkipFailedCheck else {
+                            log("dictation dropped: words unverified during playback \(sidField(d.sessionID))")
+                            return
+                        }
+                        log("word agreement failed; handing off anyway: \(error)")
+                    }
                 }
                 guard let generation = claimLocalHistory(d) else { log("local history transcription busy; recording discarded \(sidField(d.sessionID))"); return }
                 defer { localHistoryState.withLock { $0.busy = false } }

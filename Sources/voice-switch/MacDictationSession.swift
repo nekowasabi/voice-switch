@@ -1,5 +1,20 @@
 import Foundation
 
+/// Evidence for one automatic recording. A failed live check is retried on the completed audio.
+package struct AutomaticChecks {
+    package init() {}
+
+    package var agreement: Bool? = false
+    package private(set) var canSkipFailedCheck = true
+    package var confirmedWords: Bool { agreement == true }
+    package var needsProbe: Bool { agreement == false }
+
+    package mutating func observe(playback: Bool) {
+        // Why: the video can pause before handoff. A recognizer failure must not release earlier playback.
+        if playback { canSkipFailedCheck = false }
+    }
+}
+
 package struct MacDictationSession {
     private var clock = 0
     private var followupUntil = 0

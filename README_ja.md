@@ -291,6 +291,6 @@ LaunchServices、実マイク、Superwhisper の録音・文字起こし・貼�
 2. Silero VAD が32ミリ秒の区間で声を検出すること。Macでは2区間以上、Windowsでは1区間以上が必要です。条件に届かなければ `dictation dropped: automatic audio had no speech` を記録します。
 3. 2 つの認識器の書き起こしから単独のフィラー・息・咳・相づちだけの発話を除いたうえで、順序どおり共通する文字が 3 文字以上あること。Mac は Apple Speech と `speech.cpp` の `parakeet-tdt_ctc-0.6b-ja-dialogue`（未導入時は Whisper large-v3-turbo へフォールバック）、Windows は [speech.cpp](https://github.com/nyosegawa/speech.cpp) の `parakeet-tdt_ctc-0.6b-ja-dialogue` と Qwen3-ASR 0.6B を使います（BUILD.md を参照）。咳払いからは認識器ごとに別の言葉が出ますが、話した言葉はどちらでも同じになります。咳払いやフィラーは `dictation agreement: shared=<n>` に続けて `dictation dropped: automatic audio had no agreed words` と記録して捨てます。録音中に一致した録音は、渡す前の確認を省きます。
 
-「うん」「はい」のような短い相づちは、3 つ目の確認で捨てられることがあります。Silero のモデルや認識器（Mac は Whisper、Windows は speech.cpp）を読み込めないときは、その旨を記録し、その確認を飛ばして渡します。`voice-switch --check a.wav` は、標準エラーに `voiced=` と `agreed=`、2 つの書き起こしを出します。ファイルが残る理由と捨てられる理由を確かめるときに使えます。
+「うん」「はい」のような短い相づちは、3 つ目の確認で捨てられることがあります。macOS では、再生音を検出した自動録音に限り、音声や単語の検査が利用できないまま終わると引き渡しを見送ります。途中で再生が止まった場合も同じです。再生を検出しなかった場合や Windows では、利用できない検査を記録して省略します。`voice-switch --check a.wav` は、標準エラーに `voiced=` と `agreed=`、2 つの書き起こしを出します。ファイルが残る理由と捨てられる理由を確かめるときに使えます。
 
 Mac 未検証。実機での音声・権限・UI と精度の評価はまだ必要です。[実装と設定](docs/no-wake-word/implementation.md)、[実機チェック](docs/no-wake-word/native-validation.md)、[合格ライン](docs/wake-acceptance.md) を確認してから有効にしてください。

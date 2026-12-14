@@ -25,7 +25,7 @@ public struct Segmenter {
     private var silent = 0
     private var recentVoice = RecentVoice()
     private var heardVoice = false
-    private var mixedWithPlayback = false
+    package private(set) var mixedWithPlayback = false
     public var commandAllowed: Bool { !mixedWithPlayback || heardVoice }
     /// Frames since the energy VAD last heard the open utterance; `silent` also waits for the HAL voice detector.
     public private(set) var energySilent = 0
