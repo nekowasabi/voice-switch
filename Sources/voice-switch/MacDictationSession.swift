@@ -323,6 +323,10 @@ package struct StopWordCheck {
     package typealias Result = (session: UUID, generation: Int, match: StopWordMatch?)
     private var checkedSamples = 0
     private var resumedAt = 0
+    private enum Continuation { case none, resumed, align }
+    private var continuation = Continuation.none
+    package var alignPreroll: Bool { continuation == .align }
+
     private var unverifiedOnset: Int?
     private var match: StopWordMatch?
     private var sileroSawVoice = false
@@ -349,7 +353,16 @@ package struct StopWordCheck {
         match = result.match
     }
 
+    package mutating func closeUtterance(_ count: Int, in samples: [Float]) {
+        // Why: one extra silent frame changed the quoted stop in Apple Speech's final transcript.
+        guard continuation == .resumed, samples.count == count + frameLen,
+              samples.prefix(frameLen).allSatisfy({ abs($0) < 0.0002 }) else { return }
+        continuation = .align
+    }
+
     package mutating func resumeSpeech(at sample: Int? = nil) {
+        if continuation == .align { continuation = .none }
+        if heard, sample != nil { continuation = .resumed }
         if let sample { resumedAt = sample }
         pending = false
         match = nil

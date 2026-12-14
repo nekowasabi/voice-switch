@@ -2230,6 +2230,9 @@ final class Listener {
                 }
                 session.advanceStopCheck(sampleCount: rawFrame.count)
                 if finishStop(&d) { continue }
+                if case let .utterance(audio)? = event {
+                    d.stop.closeUtterance(audio.count, in: d.samples)
+                }
                 let closedCount: Int? = switch event {
                 case let .utterance(u)?, let .tail(u)?: u.count
                 default: nil
@@ -2293,6 +2296,9 @@ final class Listener {
                 guard d.stop.shouldEnd(silent: silenceMs >= endSilence, atLimit: atLimit) else { continue }
                 let reason = atLimit ? "maxSeconds" : "\(silenceMs) ms silence"
                 MacDictationSession.trimSilence(&d.samples, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
+                if !atLimit, !d.origin.isAutomatic, d.action == nil, d.sticky == nil, d.stop.alignPreroll, d.samples.count > frameLen {
+                    d.samples.removeFirst(frameLen)
+                }
                 // A whole maxSeconds with no word Apple Speech and Whisper agreed on was the room, not a voice. Lift the floor
                 // as an idle over-cap head with no wake does; otherwise the next frame reads the same noise as speech and
                 // reopens a session at once, and the mic HUD never leaves (model: .claude/skills/verify-hud-noise).
