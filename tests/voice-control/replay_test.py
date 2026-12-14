@@ -95,6 +95,12 @@ class ReplayTests(unittest.TestCase):
         click, = trial(*onset, (590, "phase\tidle\t570"), case="auto-clicks")
         self.assertFalse(click["correct"])
 
+    def test_withheld_playback_is_still_counted_as_a_candidate(self):
+        row, = trial((800, "auto-open"), (1900, "no-local-voice"), (2300, "playback\t70\t68"), case="auto-video")
+        self.assertEqual((row["auto_candidates"], row["rejected_source"], row["auto_confirmations"]), (1, 1, 0))
+        self.assertEqual(row["false_wakes"], 1)
+        self.assertFalse(row["correct"])
+
     def test_auto_preview_is_not_the_wake_acknowledgement(self):
         before = [(100, "phase\tlistening\t90"), (200, "auto-open"), (550, "recognition\t音声入力")]
         wake, _ = trial(*before, (570, "phase\twaiting\t540"), (580, "show\twaiting"),

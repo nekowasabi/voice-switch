@@ -11,6 +11,8 @@ not a tentative decision. For tasks, correct must include the destination.
 Use one clock for anchor_ms (cue end, speaker onset for auto), confirmed_ms
 (correct state change) and painted_ms (first visible frame of that state).
 Internal decision_ms, audio_ms and draw_ms are not physical observations.
+The separate replay_hud section measures AppKit draws and provisional cues
+relative to the scheduled anchor. Auto draw_ms is the initial indication.
 Negative trials (none) use exposure_ms, false_wakes and false_stops.
 
 Optional text pairs: reference/raw and expected_body/body. Use "" for silence
@@ -48,7 +50,7 @@ def _validate(row):
         raise ValueError("invalid kind")
     if row.get("correct") is not None and type(row["correct"]) is not bool:
         raise ValueError("invalid correct")
-    for key in (*CLOCK, "exposure_ms", "elapsed_ms"):
+    for key in (*CLOCK, "exposure_ms", "elapsed_ms", "draw_ms", "preview_draw_ms", "capture_ms"):
         value = row.get(key)
         if value is not None and (type(value) not in (float, int)
                                   or not math.isfinite(value) or value < 0
@@ -57,7 +59,8 @@ def _validate(row):
     times = [row[key] for key in CLOCK if row.get(key) is not None]
     if times != sorted(times):
         raise ValueError("expected anchor <= confirmation <= paint")
-    for key in ("expected_sends", "sends", "false_wakes", "false_stops"):
+    for key in ("expected_sends", "sends", "false_wakes", "false_stops", "early_previews",
+                "auto_candidates", "auto_confirmations", "rejected_source"):
         value = row.get(key)
         if value is not None and (type(value) is not int or value < 0):
             raise ValueError(f"invalid {key}")
@@ -166,6 +169,24 @@ def _outcome(row):
     return row["body"] == row["expected_body"] and row["sends"] == row["expected_sends"]
 
 
+def _replay_hud(rows, kind):
+    # A waiting indication is observable even when word agreement never completes.
+    eligible = [r for r in rows if r.get("anchor_ms") is not None and r.get("complete") is True
+                and (kind == "auto" or (r.get("correct") is True and r.get("confirmed_ms") is not None))]
+    clocks = ["draw_ms"]
+    if kind == "auto":
+        clocks.append("capture_ms")
+    if kind == "stop":
+        clocks.append("preview_draw_ms")
+    samples = {}
+    for clock in clocks:
+        delays = [r[clock] - r["anchor_ms"] for r in eligible
+                  if r.get(clock) is not None and r[clock] >= r["anchor_ms"]]
+        samples[clock] = {"distribution": _distribution(delays), "within_100ms": sum(t <= 100 for t in delays),
+                          "unscored": len(rows) - len(delays)}
+    return samples
+
+
 def _summary(rows):
     n = len(rows)
     outcomes = [_outcome(row) for row in rows]
@@ -186,6 +207,12 @@ def _summary(rows):
     kind = rows[0]["kind"]
     if kind in TRIGGERS and rows[0]["variant"] != "manual":
         result["timing"] = _timing(rows, failures, unknown)
+        if rows[0]["source"] == "replay":
+            result["replay_hud"] = _replay_hud(rows, kind)
+    if rows[0]["source"] == "replay":
+        for key in ("early_previews", "auto_candidates", "auto_confirmations", "rejected_source"):
+            if all(row.get(key) is not None for row in rows):
+                result[key] = sum(row[key] for row in rows)
     if kind == "none":
         for key in ("exposure_ms", "false_wakes", "false_stops"):
             result[key] = sum(r[key] for r in rows) if all(r.get(key) is not None for r in rows) else None

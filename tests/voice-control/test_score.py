@@ -34,6 +34,23 @@ def runs():
 
 
 class ScoringTests(unittest.TestCase):
+    def test_replay_draws_and_candidates_are_separate_from_device_results(self):
+        row = trial(source="replay", complete=True, kind="stop", confirmed_ms=725, painted_ms=None,
+                    draw_ms=726, preview_draw_ms=579, early_previews=1)
+        missing = dict(row, id="1", correct=False, confirmed_ms=None, preview_draw_ms=498)
+        data = group([row, missing])["candidate"]
+        self.assertIsNone(data["timing"]["rate"])
+        self.assertEqual(data["timing"]["within_100ms"], 0)
+        self.assertEqual(data["replay_hud"]["draw_ms"]["distribution"]["median"], 226)
+        self.assertEqual(data["replay_hud"]["preview_draw_ms"]["within_100ms"], 1)
+        self.assertEqual(data["replay_hud"]["preview_draw_ms"]["unscored"], 1)
+        self.assertEqual(data["early_previews"], 2)
+        auto = dict(row, kind="auto", confirmed_ms=None, correct=False, capture_ms=640, draw_ms=579)
+        data = group([auto])["candidate"]
+        self.assertEqual(data["replay_hud"]["capture_ms"]["distribution"]["median"], 140)
+        self.assertEqual(data["replay_hud"]["draw_ms"]["distribution"]["median"], 79)
+        self.assertEqual(data["failures"], 1)
+
     def test_quoted_stop_is_expected_body_not_a_false_trigger(self):
         row = trial(kind="none", context="quoted", exposure_ms=3200, false_wakes=0,
                     false_stops=0, expected_body="入力ストップという言葉", body="入力ストップという言葉")

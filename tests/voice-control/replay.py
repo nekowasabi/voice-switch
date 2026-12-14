@@ -126,7 +126,7 @@ def grade(case, anchors, duration, output):
     captures = []
     phases, heard, errors, cuts = [], [], 0, []
     showing = start = transcript = loaded = None
-    active = suppressed = 0
+    active = suppressed = rejected = 0
     complete = drained = False
     for line in output.splitlines():
         if not line.startswith("replay\t"):
@@ -165,6 +165,8 @@ def grade(case, anchors, duration, output):
             active, suppressed = map(int, args)
         elif event == "auto-open":
             captures.append(ms)
+        elif event == "no-local-voice":
+            rejected += 1
         elif event == "end":
             complete = True
 
@@ -225,7 +227,8 @@ def grade(case, anchors, duration, output):
             row.update(preview_ms=preview.get("decision_ms"), preview_draw_ms=preview.get("draw_ms"),
                        early_previews=early_previews, preview_count=len(previews))
     rows[0].update(phases=phases, recognitions=heard, cuts=cuts, loaded_samples=loaded,
-                   playback_frames=active, suppressed_frames=suppressed)
+                   playback_frames=active, suppressed_frames=suppressed, auto_candidates=len(captures),
+                   rejected_source=rejected, auto_confirmations=sum(p["phase"] == "autoRecording" for p in phases))
     return rows
 
 
