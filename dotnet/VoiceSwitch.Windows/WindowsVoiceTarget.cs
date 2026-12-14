@@ -9,7 +9,8 @@ internal static class WindowsVoiceTarget
 {
     public static VoiceTargetField? Resolve(VoiceTarget target, Func<bool> stillCurrent)
     {
-        if (InputActivity.LastInputTick() is not uint input || InputActivity.IdleSeconds() is not >= 1) return null;
+        // Why: the finish shortcut is itself an input. Compare the tick captured at stop before every effect.
+        if (InputActivity.LastInputTick() is not uint input) return null;
         var windows = AutomationElement.RootElement.FindAll(TreeScope.Children,
             new PropertyCondition(AutomationElement.NameProperty, target.WindowTitle));
         var window = windows.Cast<AutomationElement>().SingleOrDefault(candidate =>

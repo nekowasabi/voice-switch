@@ -78,10 +78,8 @@ func deliverVoiceTarget(_ target: VoiceTarget, transcript: String, sessionID: UU
     func matches(_ text: String) -> Bool {
         ui.resolve(target) == field && ui.read(field) == text && (!command.send || ui.focused(field)) && current()
     }
-    if command.send {
-        guard await ui.focus(field), matches("") else { return false }
-    }
-    guard ui.write(command.body, to: field), matches(command.body) else { return false }
+    if command.send, !(await ui.focus(field)) { return false }
+    guard matches(""), ui.write(command.body, to: field), matches(command.body) else { return false }
     guard command.send, let key = target.sendKey else { return true }
     return ui.press(key, in: field)
 }
@@ -120,7 +118,20 @@ func selectVoiceField<Node: Equatable>(_ target: VoiceTarget, windows: [Node],
 
 @MainActor
 struct MacTargetUI: VoiceTargetUI {
-    nonisolated init() {}
+    private let input: [UInt32]
+    nonisolated init() { input = Self.inputCounts() }
+
+    // Why: a shortcut can end the recording itself. Only new input during recognition or delivery should interrupt it.
+    nonisolated private static func inputCounts() -> [UInt32] {
+        let events: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        return events.map { CGEventSource.counterForEventType(.combinedSessionState, eventType: $0) }
+    }
+    private var uninterrupted: Bool {
+        guard input == Self.inputCounts(), !IsSecureEventInputEnabled(),
+              let front = NSWorkspace.shared.frontmostApplication, front.bundleIdentifier != "com.apple.loginwindow",
+              let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return session[kCGSessionOnConsoleKey as String] as? Bool == true && session["CGSSessionScreenIsLocked"] as? Bool != true
+    }
 
     struct Field: Equatable {
         let app: NSRunningApplication
@@ -141,7 +152,7 @@ struct MacTargetUI: VoiceTargetUI {
     }
 
     func resolve(_ target: VoiceTarget) -> Field? {
-        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return nil }
+        guard AXIsProcessTrusted(), uninterrupted else { return nil }
         let apps = NSRunningApplication.runningApplications(withBundleIdentifier: target.bundleID)
         guard apps.count == 1, let app = apps.first, app.bundleIdentifier == target.bundleID, !app.isTerminated else { return nil }
         let root = AXUIElementCreateApplication(app.processIdentifier)
@@ -158,12 +169,13 @@ struct MacTargetUI: VoiceTargetUI {
     }
 
     func focus(_ field: Field) async -> Bool {
+        guard uninterrupted else { return false }
         if focused(field) { return true }
         guard field.app.isActive || field.app.activate() else { return false }
         for _ in 0..<10 where !field.app.isActive {
             do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
         }
-        guard field.app.isActive, !IsSecureEventInputEnabled(),
+        guard field.app.isActive, uninterrupted,
               AXUIElementPerformAction(field.window, kAXRaiseAction as CFString) == .success,
               AXUIElementSetAttributeValue(field.control, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
         else { return false }
@@ -175,7 +187,7 @@ struct MacTargetUI: VoiceTargetUI {
         guard let window = try? attribute(root, kAXFocusedWindowAttribute), CFEqual(window, field.window),
               let control = try? attribute(root, kAXFocusedUIElementAttribute), CFEqual(control, field.control)
         else { return false }
-        return NSWorkspace.shared.frontmostApplication == field.app && !IsSecureEventInputEnabled()
+        return NSWorkspace.shared.frontmostApplication == field.app && uninterrupted
     }
 
     func read(_ field: Field) -> String? {
@@ -183,7 +195,7 @@ struct MacTargetUI: VoiceTargetUI {
     }
 
     func write(_ text: String, to field: Field) -> Bool {
-        !IsSecureEventInputEnabled() && AXUIElementSetAttributeValue(field.control, kAXValueAttribute as CFString, text as CFString) == .success
+        uninterrupted && AXUIElementSetAttributeValue(field.control, kAXValueAttribute as CFString, text as CFString) == .success
     }
 
     func press(_ key: VoiceTarget.SendKey, in field: Field) -> Bool {

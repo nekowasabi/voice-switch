@@ -2524,6 +2524,7 @@ final class Listener {
             defer { handoffBusy.withLock { $0 = false } }
             if let target = d.action?.target {
                 // Why: Superwhisper can rewrite the send instruction or auto-paste it into the frontmost app.
+                let ui = MacTargetUI()
                 reportDelivery(.processing)
                 let generation = d.captureGeneration
                 let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
@@ -2543,7 +2544,7 @@ final class Listener {
                 let delivered = await deliverVoiceTarget(target, transcript: text,
                     sessionID: d.sessionID, origin: d.origin, expectedGeneration: d.historyGeneration,
                     speakerVerified: speakerAllowed, complete: complete, targetWords: targetWords,
-                    stillCurrent: { [localHistoryState] in localHistoryState.withLock { $0.generation == generation } })
+                    stillCurrent: { [localHistoryState] in localHistoryState.withLock { $0.generation == generation } }, ui: ui)
                 reportDelivery(delivered ? .done : .failed)
                 return
             }
