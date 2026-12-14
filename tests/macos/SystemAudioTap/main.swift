@@ -7,14 +7,19 @@ func check(_ ok: Bool, _ name: String) {
 }
 
 var resets = 0
-let tap = SystemAudioTap(onReset: { resets += 1 }, onLog: { _ in })
+let tap = SystemAudioTap(onLog: { _ in })
+func drain(count: Int) -> [Float]? {
+    let frame = tap.drain(count: count)
+    if frame.reset { resets += 1 }
+    return frame.samples
+}
 tap.start()
-check(tap.drain(count: 480) == nil, "waiting for the first callback is not captured silence")
+check(drain(count: 480) == nil, "waiting for the first callback is not captured silence")
 onStart = { emit([0.5]) }
 tap.start()
 onStart = nil
 check(listeners.count == 1, "one listener after restarting")
-check(tap.drain(count: 1) == [0.5], "first audio callback during device startup survives")
+check(drain(count: 1) == [0.5], "first audio callback during device startup survives")
 
 let beforeSwitch = resets
 let previous = io
@@ -22,78 +27,91 @@ emit([0.25])
 changeOutput()
 emit([0.75], to: previous)
 emit([0.5])
-check(tap.drain(count: 1) == [0.5], "device switch discards old buffer and late callbacks")
+check(drain(count: 1) == [0.5], "device switch discards old buffer and late callbacks")
 check(resets == beforeSwitch + 1, "reset once before using the new device")
 
 startStatus = -1
 changeOutput()
-check(tap.drain(count: 1) == nil, "failed device restart is unavailable")
+check(drain(count: 1) == nil, "failed device restart is unavailable")
 startStatus = noErr
 changeOutput()
 emit([0.25])
-check(tap.drain(count: 1) == [0.25], "next output change recovers failed restart")
+check(drain(count: 1) == [0.25], "next output change recovers failed restart")
 
 tap.start()
 emit([0.5], age: 1)
-check(tap.drain(count: 1) == nil, "late playback is unavailable")
+check(drain(count: 1) == nil, "late playback is unavailable")
 emit([0.25])
-check(tap.drain(count: 1) == [0.25], "fresh playback after a late callback")
+check(drain(count: 1) == [0.25], "fresh playback after a late callback")
 let beforeGap = resets
 for _ in 0..<10 {
-    check(tap.drain(count: 480) == [Float](repeating: 0, count: 480), "brief silence preserves the acoustic echo tail")
+    check(drain(count: 480) == [Float](repeating: 0, count: 480), "brief silence preserves the acoustic echo tail")
 }
-check(tap.drain(count: 480) == nil, "missing callbacks for over 300 ms are unavailable")
-check(tap.drain(count: 480) == nil && resets == beforeGap + 1, "one reset per long gap")
+check(drain(count: 480) == nil, "missing callbacks for over 300 ms are unavailable")
+check(drain(count: 480) == nil && resets == beforeGap + 1, "one reset per long gap")
 emit([0])
-check(tap.drain(count: 1) == [0], "captured silence remains valid")
+check(drain(count: 1) == [0], "captured silence remains valid")
 
 emit([0.75, 0.25])
 clock += AudioConvertNanosToHostTime(400_000_000)
-check(tap.drain(count: 2) == nil, "a stalled consumer cannot replay stale audio")
+check(drain(count: 2) == nil, "a stalled consumer cannot replay stale audio")
 emit([0.25])
 clock += AudioConvertNanosToHostTime(400_000_000)
 emit([0.5])
-check(tap.drain(count: 1) == [0.5], "old samples are discarded even if a new callback arrives first")
+check(drain(count: 1) == [0.5], "old samples are discarded even if a new callback arrives first")
 emit([0.75, 0.25])
-check(tap.drain(count: 3) == [0.75, 0.25, 0], "shortfall preserves the available reference")
+check(drain(count: 3) == [0.75, 0.25, 0], "shortfall preserves the available reference")
 
 tap.start()
 emit([0.75])
 clock += AudioConvertNanosToHostTime(200_000_000)
 emit([0.25])
 clock += AudioConvertNanosToHostTime(200_000_000)
-check(tap.drain(count: 1) == [0.25], "discard only the expired prefix of a partially stale queue")
+check(drain(count: 1) == [0.25], "discard only the expired prefix of a partially stale queue")
 tap.start()
 emit([0.25])
 emit([0.75], age: 0.01)
-check(tap.drain(count: 2) == [0.25, 0], "out-of-order audio never follows newer samples")
+check(drain(count: 2) == [0.25, 0], "out-of-order audio never follows newer samples")
 emit([0.5])
 emit([Float](repeating: 0.25, count: 4800))
 let beforeOverflow = resets
-check(tap.drain(count: 4800) == [Float](repeating: 0.25, count: 4800) && resets == beforeOverflow + 1,
+check(drain(count: 4800) == [Float](repeating: 0.25, count: 4800) && resets == beforeOverflow + 1,
       "overflow uses the most recent 300 ms and resets the filter")
+
+tap.start()
+var pausedConsumer: [SystemAudioTap.Frame] = []
+for index in 0..<21 {
+    clock += AudioConvertNanosToHostTime(30_000_000)
+    if index == 11 { changeOutput() }
+    emit([Float](repeating: Float(index) / 32, count: 480))
+    pausedConsumer.append(tap.drain(count: 480))
+}
+for (index, frame) in pausedConsumer.enumerated() {
+    check(frame.reset == (index == 0 || index == 11), "the reset belongs to the first frame after a switch")
+    check(frame.samples == [Float](repeating: Float(index) / 32, count: 480), "queued audio keeps its own reference")
+}
 
 for hz in [8000.0, 16000, 16100, 22050, 44100, 48000, 96000] {
     rate = hz
     let signal = (0..<Int(hz / 10)).map { Float(sin(Double($0) * 0.31)) }
     tap.start()
     emit(signal)
-    let whole = tap.drain(count: 1600)
+    let whole = drain(count: 1600)
     tap.start()
     for start in stride(from: 0, to: signal.count, by: 127) {
         emit(Array(signal[start..<min(start + 127, signal.count)]))
     }
-    check(whole != nil && whole == tap.drain(count: 1600), "\(hz) Hz samples independent of callback boundaries")
+    check(whole != nil && whole == drain(count: 1600), "\(hz) Hz samples independent of callback boundaries")
     tap.start()
     emit([Float](repeating: 0.25, count: signal.count))
     emit([Float](repeating: 0.75, count: 12))
-    check(tap.drain(count: 1601) == [Float](repeating: 0.25, count: 1600) + [0.75],
+    check(drain(count: 1601) == [Float](repeating: 0.25, count: 1600) + [0.75],
           "\(hz) Hz produces exactly 1600 samples in 100 ms")
 }
 tap.stop()
 let devicesBeforeStop = nextID
 changeOutput()
 check(nextID == devicesBeforeStop, "output notifications cannot start devices while stopped")
-check(tap.drain(count: 1) == nil, "stopped tap stays unavailable after output change")
+check(drain(count: 1) == nil, "stopped tap stays unavailable after output change")
 if failures > 0 { exit(1) }
 print("SystemAudioTap tests: ok")
