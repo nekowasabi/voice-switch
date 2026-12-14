@@ -1,5 +1,6 @@
 {
   "wakeWords": ["音声入力"],
+  "stopWords": ["入力ストップ"],
   "command": "open -g superwhisper://record/start",
   "locale": "ja_JP",
   "dictation": {},
@@ -7,6 +8,7 @@
     "actions": [{
       "name": "development",
       "wakeWords": ["開発用のチャットに"],
+      "shortcut": "Control+Shift+F6",
       "target": {
         "bundleID": "org.example.Chat",
         "windowTitle": "開発",

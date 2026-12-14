@@ -6,7 +6,8 @@ let sample = try Data(contentsOf: url)
 let parsed = try ConfigFile(path: url.path, strict: true).cfg
 let verdict = wakeVerdict(Transcript(runs: [("開発用のチャットに", 0, 1), ("修正を確認しましたと入れて送信", 1, 3)]),
                           sets: wakeSets(parsed), tailSilentFrames: 0, closed: true)
-guard verdict?.action?.name == "development", verdict?.start?.cutAt == 1 else {
+guard verdict?.action?.name == "development", verdict?.action?.shortcut == "Control+Shift+F6",
+      verdict?.start?.cutAt == 1 else {
     fatalError("Expected a target wake and an intact body")
 }
 print("PASS target wake and configuration")
@@ -23,8 +24,8 @@ try rejects("message", " ")
 try rejects(#""dictation": {}"#, #""dictation": {"triage":{"routes":{"delegate":{"target":{"bundleID":"A","windowTitle":"B","fieldIdentifier":"C"}}}}}"#)
 try rejects("開発用のチャットに", "音声、入力")
 try rejects("開発用のチャットに", "入力ストップ")
-try rejects(#""target":"#, #""shortcut":"bad", "target":"#)
-try rejects(#""target":"#, #""shortcut":"Meta+Enter", "target":"#)
+try rejects("Control+Shift+F6", "bad")
+try rejects("Control+Shift+F6", "Meta+Enter")
 try rejects(#""actions": ["#, #""actions": [{"name":"other","command":"cat","wakeWords":["別室に"],"shortcut":"Super+Enter"},"#)
 try rejects(#""dictation": {}"#, #""pauseShortcut":"Win+Enter","dictation": {}"#)
 try rejects(#""target":"#, #""command": "cat", "target":"#)
