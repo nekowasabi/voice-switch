@@ -177,6 +177,8 @@ package struct MacDictationSession {
 
     package mutating func clearRecentSpeech() {
         recent.removeAll()
+        heldPhrase = nil
+        phraseHeldByVoice = false
         clearSpeech()
     }
 

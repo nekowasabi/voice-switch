@@ -8,6 +8,13 @@ public final class LatestRecognition<Value: Sendable>: @unchecked Sendable {
         var seq = 0
         var task: Task<Void, Never>?
         var finished: Value?
+
+        mutating func retire() -> Task<Void, Never>? {
+            seq += 1
+            finished = nil
+            defer { task = nil }
+            return task
+        }
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -21,16 +28,21 @@ public final class LatestRecognition<Value: Sendable>: @unchecked Sendable {
     public var pending: Bool { state.withLock { $0.task != nil || $0.finished != nil } }
 
     public func submit(_ job: @escaping @Sendable () async -> Value) {
-        state.withLock { st in
-            st.task?.cancel()
-            st.seq += 1
-            st.finished = nil
+        let previous = state.withLock { st in
+            let previous = st.retire()
             let seq = st.seq
             st.task = Task {
                 let value = await job()
                 self.complete(seq: seq, value: value)
             }
+            return previous
         }
+        // Why: cancellation handlers can run synchronously and re-enter the slot.
+        previous?.cancel()
+    }
+
+    public func cancel() {
+        state.withLock { $0.retire() }?.cancel()
     }
 
     /// The newest job's result, handed over once. Nil while it runs, or after a newer job replaced it.

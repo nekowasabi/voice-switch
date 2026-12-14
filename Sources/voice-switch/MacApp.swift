@@ -1865,11 +1865,20 @@ final class Listener {
         }
         var activeGeneration = localHistoryState.withLock { $0.generation }
         for await frame in stream {
+            let previousSession = dictation?.sessionID
+            defer {
+                // Why: a retired word or speaker check can otherwise hold the next recording behind a slow recognizer.
+                if let previousSession, previousSession != dictation?.sessionID {
+                    stopCheck.cancel()
+                    wordCheck.cancel()
+                    speakerCheck.cancel()
+                }
+            }
             let currentGeneration = localHistoryState.withLock { $0.generation }
             if activeGeneration != currentGeneration {
                 speechPrefix = nil
-                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); echoCanceller.reset(); dictation = nil; session.clearFollowup()
-                session.clearRecentSpeech(); Hotkeys.end()
+                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); echoCanceller.reset()
+                dictation = nil; session = MacDictationSession(); Hotkeys.end()
                 activeGeneration = currentGeneration
                 shown = .idle
                 shownIcon = nil
@@ -2007,7 +2016,7 @@ final class Listener {
             if f.isEmpty {
                 speechPrefix = nil
                 seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil
-                session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end()
+                session = MacDictationSession(); Hotkeys.end()
                 continue
             }
             let key = dictation == nil ? nil : Hotkeys.take()
