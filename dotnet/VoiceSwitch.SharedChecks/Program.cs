@@ -55,10 +55,13 @@ catch (InvalidOperationException ex)
 
 var hotkeys = new DictationHotkeys();
 hotkeys.RequestAction("grokbot");
-Check("action hotkey is a start", hotkeys.Take() == DictationCommand.Start);
-Check("action hotkey keeps the action name", hotkeys.TakeAction() == "grokbot");
+Check("action hotkey is a start", hotkeys.Take(out var recipient) == DictationCommand.Start);
+Check("action hotkey keeps the action name", recipient == "grokbot");
 hotkeys.RequestStart();
-Check("manual start has no action", hotkeys.Take() == DictationCommand.Start && hotkeys.TakeAction() is null);
+Check("manual start has no action", hotkeys.Take(out var manual) == DictationCommand.Start && manual is null);
+hotkeys.RequestAction("target");
+hotkeys.Begin(DictationHotkeys.Load(null), finishOnly: true);
+Check("automatic start preserves pending explicit intent", hotkeys.Take(out var target) == DictationCommand.Start && target == "target");
 Check("shortcut chord parses", DictationHotkeys.Parse("Control+Shift+F6") == new KeyChord(0x75, KeyMods.Control | KeyMods.Shift));
 var macConfig = File.ReadAllText(Path.Combine(root, "Sources/voice-switch/Config.swift"));
 var winConfig = File.ReadAllText(Path.Combine(root, "dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs"));

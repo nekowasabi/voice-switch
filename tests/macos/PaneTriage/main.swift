@@ -18,6 +18,22 @@ history.journal = DictationJournal.open(journalPath, log: { print("journal: \($0
 var triaged: Set<UUID> = []
 history.onTriageEntry = { entry, _, _, _ in triaged.insert(entry.id) }
 
+for denied in ["送信保留", "保留にして", "送信はしません", "送りません", "転送を見送ります", "送らないで", "「閉じていない"] {
+    precondition(deliveryInstruction(denied) == nil)
+}
+precondition(deliveryInstruction("「送信は保留」と書いて") != nil)
+precondition(deliveryInstruction("保留にしていた件を進めて") != nil)
+precondition(deliveryInstruction("「保留にして」と書いて") != nil)
+precondition(deliveryInstruction("「本文の『取り消し』は引用」と書いて") != nil)
+
+let cancelled = UUID()
+let withdrawn = await deliverThenJournal(id: cancelled, text: "取り消し済み", origin: wake,
+                                         expectedGeneration: history.generation, policy: .disabled, history: history) { nil }
+precondition(withdrawn == nil && history.select(cancelled) == nil && !triaged.contains(cancelled))
+precondition(history.beginDelivery(id: cancelled, text: "再確認", origin: wake,
+                                   expectedGeneration: history.generation, policy: .disabled))
+history.cancelDelivery(cancelled)
+
 @MainActor func deliver(_ id: UUID, _ text: String, generation: Int? = nil) async -> RouteResult? {
     await deliverWakeDictation(id: id, text: text, origin: wake, expectedGeneration: generation ?? history.generation,
                                policy: .disabled, history: history)
@@ -53,6 +69,18 @@ DictationJournal.note(kept, delivery: .history)
 history.add(id: kept, text: "あとで請求書を確認する", origin: wake, expectedGeneration: history.generation)
 expect(triaged.contains(kept), "history row is listed", "triage=\(triaged.contains(kept)) journal=\(journalDelivery(kept))")
 
+// A matching pane appears only after the first snapshot.
+let absent = UUID()
+let absentRoute = await deliver(absent, "codexに「後から現れたペイン」と送って")
+expect(absentRoute?.disposition == .notRouted && sentKeys().isEmpty && journalDelivery(absent) == "paste",
+       "a late pane cannot receive a field paste", sentKeys())
+for text in ["codexに「非公開」を送らないで", "「codex」を含むメモだけ保存して"] {
+    let id = UUID()
+    let before = sentKeys()
+    _ = await deliver(id, text)
+    expect(sentKeys() == before && history.select(id) == text, "not addressed to a pane", text)
+}
+
 // PT2: no pane matches, Superwhisper pasted it into the field.
 let pasted = UUID()
 let pastedRoute = await deliver(pasted, "今日はいい天気ですね")
@@ -61,11 +89,11 @@ expect(!triaged.contains(pasted) && journalDelivery(pasted) == "paste", "field p
 expect(history.snapshot().first?.showsSavedIndicator == false, "ordinary wake keeps the done glyph", "")
 
 // An earlier auto-paste cannot be undone. Offer the selected original without another delivery.
-for (mayRoute, outcome) in [(false, RouteResult.notRouted), (true, .sent), (true, .sendFailed), (true, .skippedNoBody)] {
+for outcome in [RouteResult.notRouted, .sent, .sendFailed, .skippedNoBody] {
     let id = UUID()
     var routed: [String] = []
     _ = await deliverWakeDictation(id: id, text: "資料は15部", origin: wake, expectedGeneration: history.generation,
-                                   policy: .disabled, originalRetained: true, history: history, mayRoute: { _ in mayRoute },
+                                   policy: .disabled, originalRetained: true, history: history,
                                    route: { routed.append($0); return outcome })
     let entry = history.snapshot().first
     expect(entry?.id == id && entry?.originalRetained == true && entry?.showsSavedIndicator == true
@@ -118,6 +146,20 @@ let stickyPasted = UUID()
 _ = await attemptSticky(stickyPasted, "明日の会議の資料をまとめて", answer: .sticky)
 expect(!triaged.contains(stickyPasted) && journalDelivery(stickyPasted) == "sticky", "sticky paste is not listed",
        "triage=\(triaged.contains(stickyPasted)) journal=\(journalDelivery(stickyPasted))")
+
+let (_, repeated) = await attemptSticky(stickyPasted, "明日の会議の資料をまとめて", answer: .sticky)
+expect(!repeated && rowCount(stickyPasted) == 1, "a completed paste is not repeated", "attempted=\(repeated)")
+
+let concurrent = UUID()
+var duplicateRan = false
+let first = await deliverThenJournal(id: concurrent, text: "同じ録音", origin: wake, expectedGeneration: history.generation,
+                                     policy: .disabled, history: history) {
+    let (_, ran) = await attemptSticky(concurrent, "同じ録音", answer: .history)
+    duplicateRan = ran
+    return .sticky
+}
+expect(first == .sticky && !duplicateRan && !triaged.contains(concurrent) && journalDelivery(concurrent) == "sticky",
+       "an overlapping attempt cannot steal a delivery", "duplicate=\(duplicateRan) journal=\(journalDelivery(concurrent))")
 
 let stickyPaned = UUID()
 _ = await attemptSticky(stickyPaned, "ビルドを走らせて", answer: .pane)

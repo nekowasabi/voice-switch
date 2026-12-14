@@ -6,6 +6,16 @@ using VoiceSwitch.Windows.Core;
 
 internal static class NoWakeTests
 {
+    public static bool EnrolledSpeakerRequired()
+    {
+        var config = new VoiceSwitchConfig(["wake"], "en-US", "unused");
+        var enrolled = config with { SpeakerEnrollment = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")) };
+        ImmutableArray<short> samples = [.. new short[SpeakerGate.MinSamples]];
+        return SpeakerGate.Accepts(samples, config)
+            && !SpeakerGate.Accepts([1, 2, 3], enrolled, _ => { })
+            && !SpeakerGate.Accepts(samples, enrolled, _ => { });
+    }
+
     public static bool Telemetry()
     {
         var report = new WakeTelemetrySummary();
@@ -478,7 +488,11 @@ internal static class NoWakeTests
             var pasted = false;
             var wrapper = new LocalHistoryHandoff(handoff, (_, _) => Task.FromResult("local fallback"), history, (_, _) => pasted = true);
             var result = wrapper.SubmitAsync(audio, CancellationToken.None).GetAwaiter().GetResult();
+            var action = new DictationAudio(Guid.NewGuid(), new(0, 2), [1, 2],
+                Action: new WakeAction("demo", ["demo"], "https://example.invalid"));
+            var held = wrapper.SubmitAsync(action, CancellationToken.None).GetAwaiter().GetResult();
             return result.Status == HandoffStatus.RecordedLocally && !pasted && launched == 0
+                && held.Status == HandoffStatus.RecordedLocally && history.Select(action.SessionId) == "local fallback"
                 && history.Select(audio.SessionId) == "local fallback" && Directory.GetFiles(root, "*.wav").Length == 0;
         }
         finally { if (Directory.Exists(root)) Directory.Delete(root, true); }

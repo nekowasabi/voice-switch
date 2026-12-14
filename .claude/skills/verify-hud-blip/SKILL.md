@@ -20,8 +20,8 @@ Users saw the mic HUD flash again and again with nobody talking to the app (2026
 
 **A 案を採用済み。macOS・Windows とも両性質を満たす**。修正した点滅経路は次の 2 つ。
 
-1. **待機中のフレーズ。** 雑音で `speechFrames > 0` と `phraseHAL > 0` になっても、`dictation == nil` なら `.idle`（`MacDictationSession.inFollowupWindow` と設定が追従待機を許す場合は `.followup`）。旧規則の `.hearing` は削除した。2026-12-03 から、Silero と HAL がともに 90 ms（#141 で 300 ms から短縮）声と判定したフレーズは灰色のマイク（`.waiting`）を出す（`MacDictationSession.heardVoice`）。有声の咳では出うることを利用者が認めた。録音の点（赤・青）はこの性質の対象のまま。
-2. **発声直後の自動セッション。** `voiceRecentlyActive()` により物音でセッションが開く経路は残るが、本文を聞いた自動セッションは `confirmed == false` の間、灰色のマイク（`.waiting`）だけを出す（2026-12-03 まで `.idle`）。確認後は青の `.autoRecording` / `.stopping` になる。ウェイクワードとアクションの本文待ちは `.waiting` を保つ。
+1. **待機中のフレーズ。** 自動入力を有効にしていると、再生中を除き連続する2フレームの音量と Silero の声判定がそろった時点で灰色の波形（`.listening`）を出せる。機器の声判定が必要な場合は同時に確認する。短い隙間で点滅させず、発話が終わったら戻す。自動録音を開始する条件は直近180ミリ秒に声の判定が3回。録音の点（赤・青）と灰色の予告は別に検査する。
+2. **発声直後の自動セッション。** `voiceRecentlyActive()` により物音でセッションが開く経路は残るが、本文を聞いた自動セッションは `confirmed == false` の間、灰色の波形（`.listening`）だけを出す（2026-12-03 まで `.idle`）。確認後は青の `.autoRecording` / `.stopping` になる。ウェイクワードとアクションの本文待ちは `.waiting` を保つ。
 
 Windows holds both properties because `PublishPhase` shows an active automatic session only once `Confirmed(session)` (agreed words, `CheckWords`), and an idle phrase is `DictationPhase.Idle`.
 
@@ -71,10 +71,10 @@ Sync commit: `28d8792`。A 案の表示変更と、#150 の再生音声のエコ
 | `w`, `dict' = "wake"` | a wake word or `macOS.actions` wake word recognized by `speaksWake` / `dictationStart` |
 | dictation branch | `if var d = dictation { ... }`: `silentFrames`, end on `endSilenceMs` or `maxSeconds`, `dictation = nil; session.clearRecentSpeech()` |
 | `confirmed` | `Dictation.confirmed` via `wordCheck` / `agreedWordCount` (Mac); `confirmedSession` via `CheckWords` (Windows) |
-| `HudMac` | `dict = "wake" \/ (dict = "auto" /\ confirmed)`。録音の点（ウェイクの `.recording` 赤、自動の `.autoRecording` 青）とウェイクの `.waiting`。未確認自動セッションと声と判定したフレーズの灰色のマイクはモデル外 |
+| `HudMac` | `dict = "wake" \/ (dict = "auto" /\ confirmed)`。録音の点（ウェイクの `.recording` 赤、自動の `.autoRecording` 青）とウェイクの `.waiting`。未確認自動セッションと声と判定したフレーズの灰色の波形はモデル外 |
 | `HudWindows` | `PublishPhase(DictationSession, long)` and `Confirmed(session)` |
 
-`relaxedD2` の本文待ちは `dict = "wake"` に対応させる。`heardSpeech` と `stopHeard` の組合せはモデル外。実コードでは、本文後の未確認セッションは停止語を聞いても `.idle`、本文待ちでは従来の `.waiting` / `.stopping` を維持する。後者の停止語表示は Windows の待機表示と異なり、このモデルは両実装の全時系列の一致を保証しない。
+`relaxedD2` の本文待ちは `dict = "wake"` に対応させる。`heardSpeech` と `stopHeard` の組合せはモデル外。実コードでは、macOS は自動入力の確認前に `.listening`、起動語や開始キーの受理後は `.waiting` を表示する。Windows は自動入力の確認前に `.idle` を保つ。各状態の表示は `tests/voice-control/Trigger.tla` と `tests/macos/HudView` でも確認する。
 
 Bounds (`HudBlip-*.cfg`): `MinSpeech = 1`, `BlipMax = 2`, `MinVoice = 1`, `Recent = 3`, `EndSilence = 2`, `MaxAge = 4` frames. They keep the code's order (`minSpeechMs` 300 ms, `minVoiceSeconds` 0.09 s since f4bf3e9, both below the measured blips 725-1236 ms; before it the gate was 1.5 s, above them), not its sizes. Since #141 the blip rejection moved to Silero via `MacDictationSession.readyForAutomaticStart` / `heardVoice`, which the model does not have; `NoiseNeverShowsHud` still rests on `confirmed`.
 

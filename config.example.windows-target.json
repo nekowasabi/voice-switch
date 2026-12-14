@@ -1,0 +1,23 @@
+{
+  "wakeWords": ["音声入力"],
+  "stopWords": ["入力ストップ"],
+  "command": "rundll32 url.dll,FileProtocolHandler superwhisper://record",
+  "locale": "ja_JP",
+  "dictation": {
+    "journalDir": "%LOCALAPPDATA%\\voice-switch\\journal",
+    "journalTaskFile": null
+  },
+  "windows": {
+    "actions": [{
+      "name": "development",
+      "wakeWords": ["開発用のチャットに"],
+      "shortcut": "Control+Shift+F6",
+      "target": {
+        "executablePath": "C:\\Apps\\Chat.exe",
+        "windowTitle": "開発",
+        "fieldIdentifier": "body",
+        "sendButtonIdentifier": "send"
+      }
+    }]
+  }
+}

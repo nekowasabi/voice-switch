@@ -130,7 +130,8 @@ public static class Program
                         capture = MicCapture.Open(null, config);
                     }
 
-                    if (!effectiveDryRun && options.OutputDir is null) handoff = LocalHistoryHandoff.Wrap(handoff, config, Tray.WindowFocus.Paste);
+                    if (!effectiveDryRun && options.OutputDir is null)
+                        handoff = LocalHistoryHandoff.Wrap(handoff, config, Tray.WindowFocus.Paste, WindowsVoiceTarget.Resolve);
                     if (config.Dictation?.NoWakeWord?.Enabled == true) _ = WordAgreement.Warm();
                     DictationJournal.Bind(config, Log.Info);
                     return new WindowsDictationRuntime(

@@ -106,11 +106,11 @@ enum MacWakeShortcuts {
                                            nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
             guard result == noErr, id.signature == MacWakeShortcuts.signature else { return OSStatus(eventNotHandledErr) }
             if id.id == 1 { Task { @MainActor in HistoryPanel.shared.show() } }
-            if id.id == 2 { Hotkeys.requestStart() }
+            if id.id == 2 { MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.listener?.startWithShortcut() } }
             if id.id == 3 { MacWakeShortcuts.copyNewestHistory() }
             if id.id == 4, let line = WakeMissLabel.shared.record() { log(line) }
             if id.id == 5 { (NSApp.delegate as? AppDelegate)?.togglePause() }
-            if let name = MacWakeShortcuts.actionById[id.id] { Hotkeys.requestAction(name) }
+            if let name = MacWakeShortcuts.actionById[id.id] { MainActor.assumeIsolated { (NSApp.delegate as? AppDelegate)?.listener?.startWithShortcut(name) } }
             return noErr
         }, 1, &event, nil, &handler)
         guard status == noErr else { log("history hotkey handler unavailable status=\(status)"); return }

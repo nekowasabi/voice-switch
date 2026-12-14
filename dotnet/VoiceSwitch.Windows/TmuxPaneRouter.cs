@@ -53,14 +53,14 @@ public static class TmuxPaneRouter
         }
 
         var hits = PaneRoute.MatchingPanes(text, panes);
-        var paneJev = await AskJevAsync(text, panes, send);
+        var paneJev = hits.Count == 0 ? new JevOutcome<JevPick>.Off() : await AskJevAsync(text, panes, send);
         var decision = PaneRoute.Decide(hits, (paneJev as JevOutcome<JevPick>.Pick)?.Value);
         if (decision.Pane is { } chosen && !PaneRoute.IsPaneId(chosen))
         {
             decision = new RouteDecision(null, "pane id rejected");
         }
 
-        // Matching and pane Jev saw the full dictation. Body is quoted extract, else body Jev Choice, never the full text.
+        // Body is quoted extract, else body Jev Choice, never the full text.
         var body = (string?)null;
         var bodySource = "-";
         if (decision.Pane is not null)

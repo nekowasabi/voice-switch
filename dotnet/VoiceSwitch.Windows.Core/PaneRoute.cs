@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace VoiceSwitch.Windows.Core;
 
@@ -72,11 +73,39 @@ public static class PaneRoute
         return panes;
     }
 
-    // A pane hits when any non-empty label is a case-insensitive substring of the utterance.
+    // A label must occur outside the quoted body of a request that has not been withdrawn.
     // Labels are the title, the window name, the current command, and any agent name injected for that pane id.
     public static IReadOnlyList<PaneLabel> MatchingPanes(string utterance, IReadOnlyList<PaneLabel> panes, IReadOnlyDictionary<string, string[]>? agents = null)
     {
-        var folded = utterance.ToLowerInvariant();
+        var instruction = new StringBuilder();
+        var quotes = new Stack<char>();
+        foreach (var ch in utterance)
+        {
+            if (ch is '「' or '『')
+            {
+                quotes.Push(ch == '「' ? '」' : '』');
+                instruction.Append(' ');
+            }
+            else if (ch is '」' or '』')
+            {
+                if (!quotes.TryPop(out var close) || ch != close)
+                {
+                    return [];
+                }
+            }
+            else if (quotes.Count == 0)
+            {
+                instruction.Append(ch);
+            }
+        }
+
+        const string memo = "(?:^|[、。])メモ|メモ(?:$|[、。.!?！？]|だけ|として|して|する|に(?:残|保存))";
+        var folded = instruction.ToString().ToLowerInvariant();
+        if (quotes.Count != 0 || TextMatching.WithdrawsDelivery(folded) || Regex.IsMatch(Regex.Replace(folded, @"\s+", ""), memo))
+        {
+            return [];
+        }
+
         return panes.Where(pane =>
         {
             IEnumerable<string> labels = [pane.Title, pane.Window, pane.Command];

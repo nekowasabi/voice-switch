@@ -1,5 +1,90 @@
 import Foundation
 
+package struct RecordingKeys {
+    package enum Command: Sendable { case finish, cancel }
+    private var wake: (@Sendable () -> Void)?
+    private var pending: Command?
+    package var active: Bool { wake != nil }
+    package var requested: Bool { pending != nil }
+
+    package init(wake: (@Sendable () -> Void)? = nil) { self.wake = wake }
+
+    // Why: the first key wakes the listener. A later cancellation can still win until end() disarms the tap.
+    package mutating func request(_ command: Command) -> (@Sendable () -> Void)? {
+        guard let wake else { return nil }
+        let first = pending == nil
+        if pending != .cancel { pending = command }
+        return first ? wake : nil
+    }
+
+    package mutating func end() -> Command? {
+        defer { self = RecordingKeys() }
+        return pending
+    }
+}
+
+/// Only one probe or completed recording may take the recognition.
+package final class SpeechPrefix {
+    private let locale: Locale
+    private let input: AsyncStream<[Float]>.Continuation
+    private let sealed: Bool
+    private var worker: Task<Transcript, Error>?
+    private var prefix: [Float] = []
+
+    package init(locale: Locale, complete: [Float]? = nil,
+                 recognize: @escaping @Sendable (AsyncStream<[Float]>, Locale) async throws -> Transcript) {
+        let (stream, continuation) = AsyncStream<[Float]>.makeStream()
+        self.locale = locale
+        input = continuation
+        sealed = complete != nil
+        if let complete {
+            prefix = complete
+            input.yield(complete)
+            input.finish()
+        }
+        worker = Task { try await recognize(stream, locale) }
+    }
+
+    deinit {
+        worker?.cancel()
+        input.finish()
+    }
+
+    package func feed(_ samples: [Float]) {
+        guard !sealed else { return }
+        prefix.append(contentsOf: samples)
+        input.yield(samples)
+    }
+
+    package func take(_ samples: [Float], locale: Locale) -> Task<Transcript, Error>? {
+        // Why: an address, an output change or a rolling window can replace samples without changing their count.
+        guard let worker, self.locale == locale,
+              sealed ? samples == prefix : samples.starts(with: prefix) else { return nil }
+        if samples.count > prefix.count { input.yield(Array(samples.dropFirst(prefix.count))) }
+        input.finish()
+        self.worker = nil
+        return worker
+    }
+}
+
+/// Evidence for one automatic recording. A failed live check is retried on the completed audio.
+package struct AutomaticChecks {
+    package init() {}
+
+    package var agreement: Bool? = false
+    package private(set) var canSkipFailedCheck = true
+    private var localVoice = false
+    package var sourceReady: Bool { canSkipFailedCheck || localVoice }
+    package var confirmedWords: Bool { agreement == true }
+    package var needsProbe: Bool { agreement == false }
+
+    package mutating func observe(playback: Bool, independent: Bool = false) {
+        if independent { localVoice = true }
+        // Why: the video can pause before handoff. A recognizer failure must not release earlier playback.
+        if playback { canSkipFailedCheck = false }
+    }
+}
+
 package struct MacDictationSession {
     private var clock = 0
     private var followupUntil = 0
@@ -11,7 +96,8 @@ package struct MacDictationSession {
     private var gapFrames = 0
     private var phraseEnergy = 0
     private var phraseHAL = 0
-    private var phraseVoice = 0
+    private var recentVoice = RecentVoice()
+    private var recentJointVoice = RecentVoice()
     private var phrasePeak: Float = 0
     // The last reason this phrase did not open a session, or empty once logged.
     package var phraseOutcome = ""
@@ -60,13 +146,39 @@ package struct MacDictationSession {
         min(cut + samplesSinceStopCheck, sampleCount)
     }
 
+    package func stopCutCount(_ cut: Int, from samples: [Float], target: Bool) -> Int {
+        let count = stopCutCount(cut, sampleCount: samples.count)
+        let end = samples.count - count
+        // Why: a cut at the last syllable changed 送信して to 送信した. Keep one recorded quiet frame, never the next sound.
+        guard target, end >= frameLen, count >= frameLen,
+              samples[(end - frameLen)..<end].contains(where: { abs($0) > 0.005 }),
+              samples[end..<(end + frameLen)].allSatisfy({ abs($0) < 0.005 }) else { return count }
+        return count - frameLen
+    }
+
+    package static func trimSilence(_ samples: inout [Float], frames count: Int, minSpeechMs: Int?) {
+        let quiet = count * frameLen
+        // Why: cutting exactly at the energy threshold lost the final す in です. Only pad an eligible utterance.
+        let keep = samples.count - quiet >= frames(ms: minSpeechMs ?? 300) * frameLen ? frames(ms: 60) * frameLen : 0
+        samples.removeLast(max(0, quiet - keep))
+    }
+
+    package static func trimPreroll(_ samples: inout [Float], targetPrefix: inout [Float]?, prerollMs: Int?) {
+        let keep = frames(ms: prerollMs ?? 300) * frameLen + frameLen
+        guard samples.count > keep else { return }
+        // Why: shortening the pause after the address changed 修正 to 忠誠 in the full recognition.
+        targetPrefix?.append(contentsOf: samples.dropLast(keep))
+        samples = Array(samples.suffix(keep))
+    }
+
     package var hasSpeech: Bool { speechFrames > 0 }
 
     package mutating func noteSpeech(energy: Bool, hal: Bool, voice: Bool, rms: Float) {
         if !hasSpeech {
             phraseEnergy = 0
             phraseHAL = 0
-            phraseVoice = 0
+            recentVoice = RecentVoice()
+            recentJointVoice = RecentVoice()
             phrasePeak = 0
             phraseForOtherApp = false
         }
@@ -74,11 +186,14 @@ package struct MacDictationSession {
         gapFrames = 0
         if energy { phraseEnergy += 1 }
         if hal { phraseHAL += 1 }
-        if voice { phraseVoice += 1 }
+        recentVoice.note(voice)
+        recentJointVoice.note(voice && hal)
         phrasePeak = max(phrasePeak, rms)
     }
 
     package mutating func noteGap(rms: Float) {
+        recentVoice.note(false)
+        recentJointVoice.note(false)
         gapFrames += 1
         phrasePeak = max(phrasePeak, rms)
     }
@@ -87,11 +202,9 @@ package struct MacDictationSession {
         gapFrames > frames(ms: hangoverMs ?? 300)
     }
 
-    /// The open phrase has sounded like a voice for 90 ms (< 0.1 s): Silero, and the HAL detector too when it runs (it
-    /// drops speaker playback, Silero drops typing and knocks). Fast enough to start automatic dictation under 0.1 s.
+    /// Require 90 ms of agreement on the same frames. Separate bursts of HAL and Silero are not joint evidence.
     package func heardVoice(halRequired: Bool) -> Bool {
-        let need = frames(ms: 90)
-        return hasSpeech && phraseVoice >= need && (!halRequired || phraseHAL >= need)
+        hasSpeech && (halRequired ? recentJointVoice : recentVoice).heard
     }
 
     /// Gate for opening an automatic dictation: 90 ms of Silero(+HAL) voice when Silero is available,
@@ -99,6 +212,13 @@ package struct MacDictationSession {
     package func readyForAutomaticStart(halRequired: Bool, sileroAvailable: Bool, minSpeechMs: Int?) -> Bool {
         if sileroAvailable { return heardVoice(halRequired: halRequired) }
         return hasReachedMinimumSpeech(minSpeechMs)
+    }
+
+    /// A bare word can leave HAL on. During the chime, require voice and energy together so a
+    /// short reply is not lost to the entire 600 ms mute window.
+    package static func startsBody(energy: Bool, hal: Bool, voice: Bool?, chime: Bool) -> Bool {
+        if chime { return energy && voice == true }
+        return energy || (hal && voice != false)
     }
 
     package func hasReachedMinimumSpeech(_ minSpeechMs: Int?) -> Bool {
@@ -111,14 +231,23 @@ package struct MacDictationSession {
 
     package mutating func clearRecentSpeech() {
         recent.removeAll()
+        heldPhrase = nil
+        phraseHeldByVoice = false
         clearSpeech()
     }
 
-    package mutating func appendRecent(_ samples: [Float], prerollMs: Int?) {
+    package mutating func discardUnverifiedPlayback(_ segmenter: inout Segmenter) {
+        // Why: waiting for the full hangover can join a video-only wake to a new voice after a short gap.
+        guard !segmenter.sourceReady else { return }
+        clearRecentSpeech()
+        segmenter.discardUnverifiedPlayback()
+    }
+
+    package mutating func appendRecent(_ samples: [Float], prerollMs: Int?, sourceReady: Bool = true) {
         recent += samples
         // A live phrase is kept so an automatic session that starts late still records it from the beginning.
         // ponytail: capped at 10 s of audio; a longer phrase keeps only its tail.
-        let keep = hasSpeech ? Int(rate) * 10 : frames(ms: prerollMs ?? 300) * frameLen + frameLen
+        let keep = hasSpeech && sourceReady ? Int(rate) * 10 : frames(ms: prerollMs ?? 300) * frameLen + frameLen
         if recent.count > keep { recent.removeFirst(recent.count - keep) }
     }
 
@@ -132,7 +261,9 @@ package struct MacDictationSession {
         phraseHeldByVoice = true
     }
 
-    package mutating func finishIdlePhrase() {
+    package mutating func finishIdlePhrase(sourceReady: Bool = true) {
+        // Why: the next speaker must not approve a previous phrase that only came from playback.
+        guard sourceReady else { clearRecentSpeech(); return }
         // ponytail: one held phrase for 5 s; a third sentence before the gate opens drops the first.
         if phraseHeldByVoice { heldPhrase = (recent, clock + Int(rate) * 5) }
         clearSpeech()
@@ -144,5 +275,169 @@ package struct MacDictationSession {
         heldPhrase = nil
         phraseHeldByVoice = false
         return samples
+    }
+}
+
+/// The trim is relative to the buffer submitted to recognition. A closed utterance already waited for its hangover.
+package struct StopWordMatch: Sendable {
+    package let cut: Int
+    fileprivate let tail: Int?
+    fileprivate let window: Bool
+    fileprivate let standalone: Bool
+    fileprivate let clipped: Bool
+
+    package init?(_ t: Transcript, words: [String], sampleCount: Int, window: Bool, clipped: Bool) {
+        guard var start = stopWordStart(t, stopWords: words) else { return nil }
+        if start == 0 && (window || clipped) {
+            // Why: estimate a stretched first run only when the window starts mid-sentence.
+            // Applying this to a whole "ストップ" left 180 ms of the command.
+            if let first = t.runs.first?.start, first > 0 {
+                start = first
+            } else if clipped {
+                guard t.runs.count > 1, !normalize(t.runs[1].text).isEmpty,
+                      let second = t.runs[1].start, let end = t.runs[1].end, end > second else { return nil }
+                start = max(0, second - (end - second))
+            }
+        }
+        // Why: even a closed utterance can repeat the old stop after missing a spoken correction.
+        if let last = t.runs.last(where: { !normalize($0.text).isEmpty }), let end = last.end,
+           end > start, end <= Double(sampleCount) / rate {
+            // Why: in a sentence, Speech predicted プ with zero duration in the gap after ッ.
+            if window, start > 0, let onset = last.start, onset >= end { return nil }
+            tail = sampleCount - Int((end * rate).rounded())
+        } else {
+            guard !window else { return nil }
+            tail = nil
+        }
+        self.window = window
+        guard start >= 0, start < Double(sampleCount) / rate else { return nil }
+        cut = sampleCount - Int((start * rate).rounded())
+        guard cut > 0 else { return nil }
+        standalone = start == 0 && !clipped
+        self.clipped = clipped
+    }
+}
+
+/// Owned by one recording. A resumed voice invalidates both an in-flight recognition and a provisional match.
+package struct StopWordCheck {
+    package typealias Result = (session: UUID, generation: Int, match: StopWordMatch?)
+    private var checkedSamples = 0
+    private var resumedAt = 0
+    private var unverifiedOnset: Int?
+    private var match: StopWordMatch?
+    private var sileroSawVoice = false
+    private var sileroSilentMs = 0
+    package private(set) var pending = false
+    package var heard: Bool { match != nil }
+    package var proposedCut: Int? { match?.cut }
+    package var sileroQuiet: Bool { sileroSilentMs >= 96 }
+
+    package init() {}
+
+    package mutating func start(at sampleCount: Int) {
+        checkedSamples = sampleCount
+        pending = true
+        match = nil
+    }
+
+    package mutating func receive(_ result: Result, session: UUID, generation: Int) {
+        guard pending, result.session == session, result.generation == generation else { return }
+        pending = false
+        // Why: even a new recognition can repeat a stop word from before speech resumed.
+        if let tail = result.match?.tail, checkedSamples - tail <= resumedAt { return }
+        match = result.match
+    }
+
+    package mutating func resumeSpeech(at sample: Int? = nil) {
+        if let sample { resumedAt = sample }
+        pending = false
+        match = nil
+        sileroSilentMs = 0
+    }
+
+    package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int) {
+        // Why: a lone echo after a recognized stop was mistaken for a new word. Always cancel the old result.
+        if let start = unverifiedOnset {
+            unverifiedOnset = nil
+            if speaking { resumeSpeech(at: start) }
+        }
+        if onset {
+            unverifiedOnset = possibleEcho && heard ? sample : nil
+            resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
+        }
+    }
+
+    package mutating func noteSilero(_ p: Float, threshold: Float, energy: Bool) {
+        if p >= threshold {
+            // Silero often stays high after the last syllable. Only new speech invalidates a quiet candidate.
+            if !sileroSawVoice || energy || sileroSilentMs > 0 { resumeSpeech() }
+            sileroSawVoice = true
+        } else if p < 0.35, sileroSawVoice {
+            // Why: a pause before "という" also scored below 0.35 for 96 ms. Require two firmer windows to confirm.
+            sileroSilentMs = p < 0.1 ? sileroSilentMs + 32 : 32
+        }
+    }
+
+    package func shouldEnd(silent: Bool, atLimit: Bool) -> Bool {
+        !pending && (atLimit || (silent && match == nil))
+    }
+
+    package func shouldPreview(quietFrames: Int) -> Bool {
+        heard && (quietFrames >= 2 || sileroQuiet)
+    }
+
+    package func shouldProbe(sampleCount: Int, energySilentFrames: Int, sileroWasQuiet: Bool,
+                             skipping: Bool, fading: Bool = false) -> Bool {
+        let quiet = energySilentFrames > 0 || sileroQuiet
+        guard !pending, match == nil || !quiet else { return false }
+        // HAL can stay high for hundreds of milliseconds. Begin recognition on the first quiet energy frame.
+        return energySilentFrames == 1 || (sileroQuiet && !sileroWasQuiet)
+            || ((skipping || quiet || fading) && sampleCount - checkedSamples >= Int(rate) / 10)
+    }
+
+    // Why: start recognition one frame earlier only if energy falls across two 10 ms spans
+    // and the final 5 ms are quiet at less than a third of the initial RMS.
+    package static func mayBeEnding(_ frame: [Float], threshold: Float) -> Bool {
+        guard frame.count == frameLen else { return false }
+        let n = frameLen / 6
+        func power(_ part: ArraySlice<Float>) -> Float {
+            part.reduce(0) { $0 + $1 * $1 } / Float(part.count)
+        }
+        let tail = power(frame.suffix(n))
+        guard tail <= threshold * threshold else { return false }
+        let first = power(frame.prefix(2 * n))
+        let middle = power(frame[(2 * n)..<(4 * n)])
+        return first > middle && middle > tail && first > 9 * tail
+    }
+
+    // Why: a new syllable in the last milliseconds can be below threshold over the whole frame.
+    // Wait just one frame for the usual speech detector to confirm or dismiss it.
+    package static func mayBeResuming(_ samples: [Float], threshold: Float) -> Bool {
+        samples.count >= 2 * frameLen && samples.suffix(frameLen).contains { abs($0) > threshold }
+            && !samples.dropLast(frameLen).suffix(frameLen).contains { abs($0) > threshold }
+    }
+
+    package mutating func cut(sampleCount: Int, energySilentFrames: Int, canSend: Bool = false) -> Int? {
+        guard unverifiedOnset == nil, let match else { return nil }
+        // Why: a partial or missing timestamp may hide a correction after a pause inside the reported stop.
+        if canSend, checkedSamples - match.cut < resumedAt {
+            let lastVoice = sampleCount - energySilentFrames * frameLen
+            guard let tail = match.tail, checkedSamples - tail + frames(ms: 60) * frameLen >= lastVoice else {
+                self.match = nil
+                return nil
+            }
+        }
+        // Why: a settled word timestamp and Silero silence preceded a correction by 210 ms, including after a long body.
+        if canSend || sampleCount > Segmenter.stopWindowLimit, energySilentFrames * frameLen < Int(rate) / 4 { return nil }
+        guard match.window, let tail = match.tail else { return match.cut }
+        // Why: continue counting observed silence during recognition rather than recognizing the same word again.
+        // Why: a release probe may precede the first full quiet frame. A clipped window never probes early.
+        let complete = max(0, energySilentFrames - (match.clipped ? 0 : 1))
+        let quiet = max(complete * frameLen, sileroSilentMs * Int(rate) / 1000)
+        let elapsed = min(max(0, sampleCount - checkedSamples), quiet)
+        if match.standalone, energySilentFrames >= 3, sileroQuiet { return match.cut }
+        // Why: a word stretched to the edge of a clipped window also matched before a 210 ms continuation.
+        let requiredMs = sileroQuiet && !(match.clipped && tail == 0) ? 120 : 250
+        return tail + elapsed >= requiredMs * Int(rate) / 1000 ? match.cut : nil
     }
 }

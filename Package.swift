@@ -53,7 +53,7 @@ let package = Package(
                 .target(name: "whisper", condition: .when(platforms: [.macOS])),
             ],
             path: "Sources/voice-switch",
-            exclude: ["MacApp.swift", "MacWakeUI.swift", "SystemAudioTap.swift", "TriagePanel.swift", "main.swift", "Resources"],
+            exclude: ["MacApp.swift", "MacWakeUI.swift", "SystemAudioTap.swift", "TriagePanel.swift", "VoiceTarget.swift", "main.swift", "Resources"],
             sources: coreSources
         ),
         .executableTarget(

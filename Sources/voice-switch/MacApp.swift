@@ -11,6 +11,16 @@ import Speech
 
 let work = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!
 
+enum Replay {
+    // Why: older binaries reject this argument, so a verification run cannot silently start a real handoff.
+    static let enabled = (CommandLine.arguments.count == 4
+        || (CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--reference"))
+        && CommandLine.arguments[1] == "--simulate" && CommandLine.arguments[3] == "replay"
+
+    static func mark(_ event: @autoclosure () -> String, at time: UInt64 = DispatchTime.now().uptimeNanoseconds) {
+        if enabled { print("replay\t\(time)\t\(event())") }
+    }
+}
 
 func pcmBuffer(_ samples: [Float]) -> AVAudioPCMBuffer {
     let b = AVAudioPCMBuffer(pcmFormat: work, frameCapacity: AVAudioFrameCount(samples.count))!
@@ -44,11 +54,19 @@ struct TranscribeTimeoutError: Error, CustomStringConvertible {
 /// One-shot Apple Speech with the Windows-matching deadline (RESEARCH hyp 2).
 /// On timeout, throws `TranscribeTimeoutError` so callers take the existing `transcribe failed` path.
 /// cancelAll alone still waits for children; `transcribeUnbounded` hard-stops via cancelAndFinishNow.
-func transcribe(_ samples: [Float], locale: Locale) async throws -> Transcript {
+func transcribe(_ samples: [Float], locale: Locale, prepared: Task<Transcript, Error>? = nil) async throws -> Transcript {
     let limit = transcribeDeadlineSeconds(audioSeconds: Double(samples.count) / rate)
     return try await withThrowingTaskGroup(of: Transcript.self) { group in
         group.addTask {
-            try await transcribeUnbounded(samples, locale: locale)
+            if let prepared {
+                return try await withTaskCancellationHandler {
+                    try await prepared.value
+                } onCancel: { prepared.cancel() }
+            }
+            let (stream, input) = AsyncStream<[Float]>.makeStream()
+            input.yield(samples)
+            input.finish()
+            return try await transcribeUnbounded(stream, locale: locale)
         }
         group.addTask {
             try await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
@@ -59,9 +77,11 @@ func transcribe(_ samples: [Float], locale: Locale) async throws -> Transcript {
                 throw TranscribeTimeoutError(seconds: limit)
             }
             group.cancelAll()
+            if Replay.enabled { Replay.mark("recognition\t\(result.text)") }
             return result
         } catch {
             group.cancelAll()
+            if Replay.enabled, !Task.isCancelled { Replay.mark("recognition-error") }
             throw error
         }
     }
@@ -74,56 +94,45 @@ func agreedWordCount(_ samples: [Float], locale: Locale) async throws -> Int {
     return NoWakePolicy.agreedWithWhisper(apple: try await appleText, whisper: try await whisperText)
 }
 
-/// What a stop check found: no stop word, a stop word too recent to end the dictation on yet (shown on the HUD at once,
-/// so the user knows it was heard), or the samples to drop from the end of the dictation.
-enum StopVerdict: Equatable, Sendable { case none, heard, cut(Int) }
-
 /// `heard` is a transcript of `u` already taken this frame, so the utterance is not recognized twice.
 /// Runs beside the frame loop, so it may wait on the recognizer.
-func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: Locale, quiet: Bool, kind: String, sessionID: UUID, sileroSilentMs: Int = 0) async -> StopVerdict {
+func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: Locale, quiet: Bool, kind: String,
+                 clipped: Bool, sessionID: UUID, prepared: Task<Transcript, Error>?) async -> StopWordMatch? {
     let head = "stop check: kind=\(kind) utt=\(u.count * 1000 / Int(rate)) ms"
     let t: Transcript
     if let heard { t = heard } else {
-        guard let tr = try? await transcribe(u, locale: locale) else { log("\(head) recognizer=failed \(sidField(sessionID))"); return .none }
+        guard let tr = try? await transcribe(u, locale: locale, prepared: prepared) else { log("\(head) recognizer=failed \(sidField(sessionID))"); return .none }
         t = tr
     }
     if !quiet { log("dictating: \(t.text)  [utt \(u.count * 1000 / Int(rate)) ms]") }
-    var start = stopWordStart(t, stopWords: stopWords)
-    var recent = false
-    if kind == "window", let s = start {
-        // A window opens anywhere in the speech, and Apple Speech stretches its first run back over the unrecognized sound
-        // before it (入@0.00-0.90), so a stop word that opens the window starts where its second character does, less that
-        // character's length. Cutting at the window start dropped the end of the sentence said before it.
-        let second = t.runs.count > 1 ? t.runs[1] : nil
-        let opening = second.flatMap { r in r.start.map { max(0, $0 - ((r.end ?? $0) - $0)) } } ?? 0
-        // Speech going on past a stop word would be heard within a short silence; Silero confirms word end immediately.
-        let heardUntil = t.runs.last.flatMap { $0.end ?? $0.start } ?? Double(u.count) / rate
-        let confirmSilence = sileroSilentMs >= 96 ? 0.12 : 0.25
-        recent = heardUntil > Double(u.count) / rate - confirmSilence
-        start = recent ? nil : s == 0 ? opening : s
+    let match = StopWordMatch(t, words: stopWords, sampleCount: u.count, window: kind == "window", clipped: clipped)
+    if kind != "window" || match != nil {
+        log("\(head) recognizer=ok matched=\(match == nil ? "no" : "heard") cut=\((match?.cut ?? 0) * 1000 / Int(rate)) ms \(sidField(sessionID))")
     }
-    let cut = start.map { u.count - min(u.count, Int($0 * rate)) }
-    // A window check runs several times a second; only its matches are worth a line.
-    if kind != "window" || cut != nil || recent {
-        log("\(head) recognizer=ok matched=\(recent ? "heard" : cut == nil ? "no" : "yes") cut=\((cut ?? 0) * 1000 / Int(rate)) ms \(sidField(sessionID))")
-    }
-    return recent ? .heard : cut.map { .cut($0) } ?? .none
+    return match
 }
 
 /// Hard-stops SpeechAnalyzer on cancel (Windows KillProcess intent).
 /// `withThrowingTaskGroup.cancelAll` still waits for children; analyzeSequence/finalize may ignore
 /// Task cancellation alone, so without cancelAndFinishNow the deadline never frees the group.
-func transcribeUnbounded(_ samples: [Float], locale: Locale) async throws -> Transcript {
+func transcribeUnbounded(_ chunks: AsyncStream<[Float]>, locale: Locale) async throws -> Transcript {
     let tr = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
     let an = SpeechAnalyzer(modules: [tr])
-    var input = pcmBuffer(samples)
-    if let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr]), fmt != work,
-       let conv = AVAudioConverter(from: work, to: fmt), let out = convert(input, with: conv, flush: true) {
-        input = out
+    let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr])
+    var audio = chunks
+    if let format, format.sampleRate != rate {
+        // Why: separately resampling each 30 ms chunk can shift word times at the seams.
+        var combined: [Float] = []
+        for await part in chunks { combined += part }
+        try Task.checkCancellation()
+        audio = AsyncStream { $0.yield(combined); $0.finish() }
     }
-    let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
-    cont.yield(AnalyzerInput(buffer: input))
-    cont.finish()
+    let stream = audio.map { samples in
+        var input = pcmBuffer(samples)
+        if let format, format != work, let conv = AVAudioConverter(from: work, to: format),
+           let out = convert(input, with: conv, flush: true) { input = out }
+        return AnalyzerInput(buffer: input)
+    }
     let collect = Task { () throws -> Transcript in
         var t = Transcript(runs: [])
         for try await r in tr.results {
@@ -186,15 +195,18 @@ func check(_ paths: [String], cfg: Config) async throws {
         var silero = SileroStream()
         var verdicts: [String] = []
         var earlyHit = false // one early verdict per utterance; the hangover verdict still follows for comparison
+        var probeReadyMs = 0
         for i in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen) {
             let frame = Array(samples[i ..< i + frameLen])
             let event = seg.push(frame)
-            if !(cfg.macOS?.actions ?? []).isEmpty { for p in silero.push(frame) { seg.noteVoice(p) } }
-            if event == nil, !earlyHit, let buf = seg.probe() {
-                let began = Date()
-                let tr = try await transcribe(buf, locale: locale)
-                let stt = Int(Date().timeIntervalSince(began) * 1000)
-                let at = (i + frameLen) * 1000 / Int(rate) // audio ms at which this probe could fire
+            for p in silero.push(frame) { seg.noteVoice(p) }
+            let probeBegan = Date()
+            if event == nil, !earlyHit, let probe = try await seg.recognizeProbe({ try await transcribe($0, locale: locale) }) {
+                let tr = probe.transcript
+                let at = (i + frameLen) * 1000 / Int(rate)
+                // The frame loop waits for earlier probes even when this probe reuses their result.
+                probeReadyMs = max(at, probeReadyMs) + Int(Date().timeIntervalSince(probeBegan) * 1000)
+                let stt = probeReadyMs - at
                 if let early = wakeVerdict(tr, sets: sets, tailSilentFrames: seg.probeSilentFrames, closed: false) {
                     let action = early.action.map { " action=\($0.name)" } ?? ""
                     verdicts.append(early.start.map { "early-dictate@\(at)ms+stt\(stt):\($0.rest)\(action)" } ?? "early-wake@\(at)ms+stt\(stt)\(action)")
@@ -228,10 +240,18 @@ func check(_ paths: [String], cfg: Config) async throws {
 /// Any audio file as 16 kHz mono float samples.
 func loadSamples(_ path: String) throws -> [Float] {
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
-    let raw = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
-    try file.read(into: raw)
-    let buf = convert(raw, with: AVAudioConverter(from: raw.format, to: work)!, flush: true)!
-    return Array(UnsafeBufferPointer(start: buf.floatChannelData![0], count: Int(buf.frameLength)))
+    guard let raw = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 32768),
+          let converter = AVAudioConverter(from: raw.format, to: work) else { throw CocoaError(.fileReadCorruptFile) }
+    var samples: [Float] = []
+    // Why: AVAudioFile can return a short successful read. A 12 s float WAV lost the last 512 samples.
+    while file.framePosition < file.length {
+        let remaining = file.length - file.framePosition
+        try file.read(into: raw, frameCount: AVAudioFrameCount(min(remaining, Int64(raw.frameCapacity))))
+        guard raw.frameLength > 0, let buf = convert(raw, with: converter, flush: file.framePosition >= file.length),
+              let channel = buf.floatChannelData else { throw CocoaError(.fileReadCorruptFile) }
+        samples.append(contentsOf: UnsafeBufferPointer(start: channel[0], count: Int(buf.frameLength)))
+    }
+    return samples
 }
 
 // MARK: dictation handoff
@@ -517,21 +537,15 @@ func descends(_ pid: pid_t, from ancestor: pid_t) -> Bool {
     return false
 }
 
-/// The pane shown by the tmux client running under the terminal app, found by process ancestry so any terminal
-/// works (Ghostty and WezTerm have no tty AppleScript; iTerm's session tty is the client's, never a pane's).
-// ponytail: several clients under one app (several windows) pick the one typed in last; a window without tmux beside
-// one with tmux still picks the tmux one. Match the focused window title if that shows up.
-func stickyTmuxPane(terminalPID: pid_t) -> String? {
-    guard let out = runProcessCapped(executable: tmuxExecutable, args: ["list-clients", "-F", "#{client_pid} #{client_activity} #{pane_id}"], capMs: 400) else { return nil }
-    var best: (activity: Int, pane: String)?
+func stickyTmuxPanes(terminalPID: pid_t) -> Set<String> {
+    guard let out = runProcessCapped(executable: tmuxExecutable, args: ["list-clients", "-F", "#{client_pid} #{pane_id}"], capMs: 400) else { return [] }
+    var panes: Set<String> = []
     for line in out.split(whereSeparator: \.isNewline) {
         let parts = line.split(separator: " ").map(String.init)
-        guard parts.count == 3, let pid = pid_t(parts[0]), let activity = Int(parts[1]), isPaneID(parts[2]),
-            descends(pid, from: terminalPID)
-        else { continue }
-        if best == nil || activity > best!.activity { best = (activity, parts[2]) }
+        guard parts.count == 2, let pid = pid_t(parts[0]), isPaneID(parts[1]) else { return [] }
+        if descends(pid, from: terminalPID) { panes.insert(parts[1]) }
     }
-    return best?.pane
+    return panes
 }
 
 /// argv only, never a shell. stdin feeds load-buffer.
@@ -623,7 +637,7 @@ func stickyFocusIs(_ pid: pid_t, _ element: AXUIElement) -> Bool {
                     if AXUIElementCopyAttributeValue(el, kAXWindowAttribute as CFString, &win) == .success,
                         let win, CFGetTypeID(win) == AXUIElementGetTypeID()
                     {
-                        window = win as! AXUIElement
+                        window = (win as! AXUIElement)
                     }
                 } else {
                     kind = .noField
@@ -634,11 +648,15 @@ func stickyFocusIs(_ pid: pid_t, _ element: AXUIElement) -> Bool {
             if IsSecureEventInputEnabled() { kind = .secure }
         }
     }
-    var paneID: String?
-    // A terminal's AX text area is the same element for every tmux pane, so a field paste would follow the user.
-    if kind != .secure, let pane = stickyTmuxPane(terminalPID: pid) {
-        kind = .tmux
-        paneID = pane
+    let panes = kind == .secure ? [] : stickyTmuxPanes(terminalPID: pid)
+    var windows = 0
+    if panes.count == 1 {
+        let app = AXUIElementCreateApplication(pid)
+        if AXUIElementGetAttributeValueCount(app, kAXWindowsAttribute as CFString, &windows) != .success { windows = 0 }
+    }
+    kind = stickyCaptureKind(kind, bundleID: bundle, panes: panes, windows: windows)
+    let paneID = kind == .tmux ? panes.first : nil
+    if kind == .tmux || kind == .noField {
         element = nil
         window = nil
     }
@@ -660,7 +678,10 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     log("sticky: fallback chars=\(text.count) reason=\(reason)")
 }
 
-@MainActor func deliverSticky(_ session: StickySession, text: String) async {
+@MainActor func deliverSticky(_ session: StickySession, text: String, stillCurrent: () -> Bool) async {
+    func current() -> Bool { !Task.isCancelled && stillCurrent() }
+    guard current() else { return }
+    let enter = session.enter && deliveryInstruction(text) != nil
     let chars = text.count
     if text.isEmpty {
         session.state = stickyStep(session.state, .stop(false))
@@ -725,7 +746,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
         }
         session.state = stickyStep(session.state, .pasteOk)
         if stickyMayEnter(session.state) {
-            if !session.enter || stickyTmux(["send-keys", "-t", pane, "Enter"]) {
+            if !enter || (current() && stickyTmux(["send-keys", "-t", pane, "Enter"])) {
                 // The model has no paste-only end: enterOk without the key ends delivery the same way.
                 session.state = stickyStep(session.state, .enterOk)
             } else {
@@ -733,7 +754,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
                 session.state = stickyStep(session.state, .enterFail)
             }
         }
-        log("sticky: tmux chars=\(chars) enter=\(session.enter)")
+        log("sticky: tmux chars=\(chars) enter=\(enter && session.state.phase == .delivered)")
         return
     }
     guard session.pid != -1,
@@ -751,10 +772,12 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     }
     AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
     func backToUser() {
-        if let back = frontBefore, back.processIdentifier != session.pid, !back.isTerminated { _ = back.activate() }
+        if current(), NSWorkspace.shared.frontmostApplication == target, let back = frontBefore,
+           back.processIdentifier != session.pid, !back.isTerminated { _ = back.activate() }
     }
     func refuse(_ reason: String) {
         session.state = stickyStep(session.state, .pasteFail)
+        guard current() else { return }
         stickyFallback(session, text: text, reason: reason)
         backToUser()
     }
@@ -763,6 +786,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
         refuse("focus-mismatch")
         return
     }
+    guard current() else { return }
     let pb = NSPasteboard.general
     let previous = pb.pasteboardItems ?? []
     var snapshot: [[NSPasteboard.PasteboardType: Data]] = []
@@ -803,7 +827,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     // Rechecked at each key: the user can switch apps or land in a secure field between the steps.
     func stillTarget() -> Bool {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == session.pid && !IsSecureEventInputEnabled()
-            && stickyFocusIs(session.pid, element)
+            && stickyFocusIs(session.pid, element) && current()
     }
     guard stillTarget(), postKey(0x09, flags: .maskCommand) else {
         refuse("front-changed")
@@ -820,7 +844,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     }
     session.state = stickyStep(session.state, .pasteOk)
     if stickyMayEnter(session.state) {
-        if !session.enter {
+        if !enter {
             // The model has no paste-only end: enterOk without the key ends delivery the same way.
             session.state = stickyStep(session.state, .enterOk)
         } else if stillTarget(), postKey(0x24, flags: []) {
@@ -830,7 +854,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
             log("sticky: field chars=\(chars) reason=enter-front-changed")
         }
     }
-    if session.state.phase == .delivered {
+    if session.state.deliveries > 0 {
         let items = snapshot.map { values -> NSPasteboardItem in
             let item = NSPasteboardItem()
             for (type, data) in values { item.setData(data, forType: type) }
@@ -845,15 +869,15 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
             }
         }
     }
-    log("sticky: field chars=\(chars) enter=\(session.enter)")
-    if session.state.phase == .delivered, session.state.focus == .user, let back = frontBefore, !back.isTerminated {
+    log("sticky: field chars=\(chars) enter=\(enter && session.state.phase == .delivered)")
+    if session.state.phase == .delivered, session.state.focus == .user, stillTarget(), let back = frontBefore, !back.isTerminated {
         if !back.activate() {
             log("sticky: focus return failed")
         }
     }
 }
 
-func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool = { true }, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
+func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
     if DictationHistory.shared.select(sessionID) != nil { return .delivered }
     let trimmedForHandoff = whisperRMS.map { Array(NoWakePolicy.whisperSamples(samples, rms: $0, padded: true)) }
         ?? Array(trimQuietTail(trimQuietHead(samples, rate: rate), rate: rate))
@@ -865,6 +889,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         log("superwhisper handoff: not dispatched, mode lock not acquired within 45 s \(sidField(sessionID))"); return .notDispatched
     }
     defer { withExtendedLifetime(ownership) {} }
+    guard stillCurrent() else { return .delivered }
     let historyGeneration = DictationHistory.shared.generation
     let recordings = Platform.expandPath(cfg.recordingsDir ?? Platform.defaultRecordingsDir)
     if (try? MacModeRestoreStore.read()) != nil, !(await awaitRunsSettled(in: recordings)) {
@@ -879,18 +904,15 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     let wav = dir.appendingPathComponent("\(UUID().uuidString).wav")
     defer { try? FileManager.default.removeItem(at: wav) }
     let submitted = Date()
-    // Nobody asked for an automatic recording, so it may only enter a mode verified not to paste.
+    // Why: an action can send to keypipe while Superwhisper pastes the same words into the foreground app.
     let controlled = origin.isAutomatic
     let stickySession = sticky
-    let wantedMode = controlled ? cfg.superwhisperMode : action == nil ? nil : action?.superwhisperMode ?? cfg.superwhisperMode
+    let wantedMode = controlled ? cfg.superwhisperMode : action == nil ? nil : action?.superwhisperMode ?? cfg.superwhisperMode ?? readSuperwhisperActiveMode()
     let enteredMode = stickySession != nil ? cfg.superwhisperMode : wantedMode
-    if stickySession != nil {
+    let exclusive = controlled || stickySession != nil || action != nil
+    if exclusive {
         guard superwhisperAutoPasteDisabled(enteredMode, modeJsons: readSuperwhisperModeJsons()) else {
-            log("superwhisper handoff: not dispatched, sticky mode \(enteredMode ?? "-") missing or has auto-paste on \(sidField(sessionID))"); return .notDispatched
-        }
-    } else if controlled {
-        guard superwhisperAutoPasteDisabled(wantedMode, modeJsons: readSuperwhisperModeJsons()) else {
-            log("superwhisper handoff: not dispatched, mode \(wantedMode ?? "-") missing or has auto-paste on \(sidField(sessionID))"); return .notDispatched
+            log("superwhisper handoff: not dispatched, mode \(enteredMode ?? "-") missing or has auto-paste on \(sidField(sessionID))"); return .notDispatched
         }
     }
     if stickySession == nil, !controlled, action == nil, let mode = cfg.pasteMode { await selectPasteMode(mode) }
@@ -901,15 +923,9 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         entered = await enterSuperwhisperMode(enteredMode, target: target)
     }
     let (modeRequested, previousMode) = entered
-    if stickySession != nil {
+    if exclusive {
         guard modeRequested, superwhisperAutoPasteDisabled(enteredMode, modeJsons: readSuperwhisperModeJsons()) else {
-            log("superwhisper handoff: not dispatched, sticky mode \(enteredMode ?? "-") not entered (requested=\(modeRequested)) or has auto-paste on \(sidField(sessionID))")
-            _ = await recoverSuperwhisperMode(target: target)
-            return .notDispatched
-        }
-    } else if controlled {
-        guard modeRequested, superwhisperAutoPasteDisabled(wantedMode, modeJsons: readSuperwhisperModeJsons()) else {
-            log("superwhisper handoff: not dispatched, mode \(wantedMode ?? "-") not entered (requested=\(modeRequested)) or has auto-paste on \(sidField(sessionID))")
+            log("superwhisper handoff: not dispatched, mode \(enteredMode ?? "-") not entered (requested=\(modeRequested)) or has auto-paste on \(sidField(sessionID))")
             _ = await recoverSuperwhisperMode(target: target)
             return .notDispatched
         }
@@ -932,19 +948,15 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-g", "-a", "superwhisper", wav.path]
+        guard stillCurrent() else {
+            if previousMode != nil { _ = await recoverSuperwhisperMode(target: nil) }
+            return .delivered
+        }
         // Exit 0 means LaunchServices accepted the file, not that superwhisper ran; the run lines from awaitResult say that.
         p.terminationHandler = { log("superwhisper handoff: open exited status=\($0.terminationStatus) \(sidField(sessionID))") }
         log("superwhisper handoff: open audio=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(trimmedForHandoff.count) / rate))s mode=\(enteredMode ?? "active") \(sidField(sessionID))")
         try p.run()
         launched = true
-        // Opening a file brings superwhisper to the front despite -g, and it skips auto-paste when it is
-        // still frontmost at the end, so hand focus back to where the user was dictating.
-        if stickySession == nil {
-            for _ in 0 ..< 20 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                await restoreFocusIfSuperwhisper(target)
-            }
-        }
         let protect = !protectedTranscriptModes(cfg.preserveTranscriptModeNames).isEmpty
         let waitForLLM = (previousMode != nil || protect)
             && superwhisperModeUsesLLM(enteredMode, activeMode: protect ? readSuperwhisperActiveMode() : nil,
@@ -952,6 +964,10 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         result = await awaitResult(in: recordings, since: Int(submitted.timeIntervalSince1970) - 2, excluding: previousRuns, waitForLLM: waitForLLM,
                                    preserveTranscriptModeNames: cfg.preserveTranscriptModeNames,
                                    transcriptReplacements: cfg.transcriptReplacements,
+                                   requireSingleRecording: exclusive,
+                                   restoreFocus: {
+                                       if stickySession == nil && stillCurrent() { await restoreFocusIfSuperwhisper(target) }
+                                   },
                                    onRetained: { originalRetained = true },
                                    onRun: { log("superwhisper run: \($0) after \(Int(Date().timeIntervalSince(submitted) * 1000)) ms \(sidField(sessionID))") })
     } catch {
@@ -974,7 +990,8 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     guard stillCurrent() else { return .delivered }
     if let stickySession {
         await deliverThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) {
-            await deliverSticky(stickySession, text: result)
+            await deliverSticky(stickySession, text: result, stillCurrent: stillCurrent)
+            if stickySession.state.deliveries == 0 && (Task.isCancelled || !stillCurrent()) { return nil }
             return stickySession.journalDelivery
         }
         return .delivered
@@ -1007,6 +1024,8 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
 func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: Bool = false, quiet: Bool = false,
                        onFailure: ((String) -> Void)? = nil, onNotSent: (() -> Void)? = nil) async -> Bool {
     switch action.delivery {
+    case .target:
+        return false // Only the local transcript and its live session can authorize a field operation.
     case .post(let url):
         do {
             try await postAction(action, to: url, text: text)
@@ -1151,15 +1170,13 @@ func trimmed(_ samples: [Float], cutAt: Double) -> [Float] {
 
 /// superwhisper's own record/cancel shortcuts, borrowed while a dictation records. Outside that window the
 /// tap passes every event through, so superwhisper's shortcuts behave as if voice-switch were not there.
-/// The consumer owns the dictation; the tap only leaves a command here for it to pick up on the next frame.
+/// The tap notifies the recording's own input stream, even when microphone callbacks have stopped.
 enum Hotkeys {
-    enum Command { case finish, cancel, start }
+    typealias Command = RecordingKeys.Command
     struct Shortcut: Equatable { var keyCode: Int64; var flags: CGEventFlags.RawValue }
     struct State {
-        var active = false
+        var keys = RecordingKeys()
         var shortcuts: [(Shortcut, Command)] = []
-        var pending: Command?
-        var pendingAction: String?
         var swallowUp: Set<Int64> = [] // keyUps of swallowed presses, so superwhisper never sees half a press
         var loggedMissing: Set<String> = []
     }
@@ -1171,7 +1188,8 @@ enum Hotkeys {
     nonisolated(unsafe) static var triedTap = false
 
     /// Called when a dictation starts: re-read the shortcuts (the user may have changed them) and arm the tap.
-    static func begin(finishOnly: Bool = false) {
+    static func begin(finishOnly: Bool = false, notify: @escaping @Sendable () -> Void) {
+        guard !Replay.enabled else { return }
         let defaults = UserDefaults(suiteName: "com.superduper.superwhisper")
         let keys = [("KeyboardShortcuts_toggleRecording", Command.finish), ("KeyboardShortcuts_cancelRecording", .cancel)]
         // superwhisper stores a shortcut only once the user changes it; its default cancel, Escape, is never written.
@@ -1181,7 +1199,8 @@ enum Hotkeys {
         let shortcuts = read.compactMap { r in r.shortcut.map { ($0, r.command) } }
         let missing = read.filter { $0.shortcut == nil }.map(\.key)
         let newlyMissing = state.withLock { st in
-            st.shortcuts = shortcuts; st.pending = nil; st.pendingAction = nil; st.active = true
+            st.shortcuts = shortcuts
+            st.keys = RecordingKeys(wake: notify)
             defer { st.loggedMissing.formUnion(missing) }
             return missing.filter { !st.loggedMissing.contains($0) }
         }
@@ -1189,25 +1208,16 @@ enum Hotkeys {
         DispatchQueue.main.async(execute: installTap)
     }
 
-    static func end() { state.withLock { $0.active = false; $0.pending = nil; $0.pendingAction = nil } }
-
-    static func requestStart() { state.withLock { $0.pending = .start; $0.pendingAction = nil } }
-
-    static func requestAction(_ name: String) { state.withLock { $0.pending = .start; $0.pendingAction = name } }
-
-    static func take() -> Command? {
-        state.withLock { st in
-            let command = st.pending
-            st.pending = nil
-            if command != .start { st.pendingAction = nil }
-            return command
-        }
+    @discardableResult
+    static func end() -> Command? {
+        state.withLock { $0.keys.end() }
     }
 
-    static func takeAction() -> String? {
+    static func disarmForReplacement() -> Bool {
         state.withLock { st in
-            defer { st.pendingAction = nil }
-            return st.pendingAction
+            guard !st.keys.requested else { return false }
+            _ = st.keys.end()
+            return true
         }
     }
 
@@ -1252,13 +1262,17 @@ enum Hotkeys {
         }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         let pressed = Shortcut(keyCode: code, flags: event.flags.intersection(relevantFlags).rawValue)
-        let swallow = state.withLock { st -> Bool in
-            if type == .keyUp { return st.swallowUp.remove(code) != nil }
-            guard st.active, type == .keyDown, let (_, command) = st.shortcuts.first(where: { $0.0 == pressed }) else { return false }
-            st.pending = command
+        let autorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
+        let (swallow, notify) = state.withLock { st -> (Bool, (@Sendable () -> Void)?) in
+            if type == .keyUp { return (st.swallowUp.remove(code) != nil, nil) }
+            // Why: a held finish key belongs to the original recording until key-up, even if a new one opens.
+            if st.swallowUp.contains(code), autorepeat { return (true, nil) }
+            guard st.keys.active, type == .keyDown,
+                  let (_, command) = st.shortcuts.first(where: { $0.0 == pressed }) else { return (false, nil) }
             st.swallowUp.insert(code)
-            return true
+            return (true, st.keys.request(command))
         }
+        notify?()
         return swallow ? nil : Unmanaged.passUnretained(event)
     }
 }
@@ -1275,7 +1289,7 @@ func audioDeviceID(uid: String) -> AudioDeviceID? {
     return status == noErr && id != 0 ? id : nil
 }
 
-private func audioProperty<T>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ initial: T,
+private func audioProperty<T: BitwiseCopyable>(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector, _ initial: T,
                               scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> T? {
     var addr = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     var value = initial
@@ -1382,9 +1396,12 @@ final class Listener {
     let config: ConfigFile
     private var engine = AVAudioEngine()
     private let localHistoryState = OSAllocatedUnfairLock(initialState: (busy: false, generation: 0))
-    private typealias CaptureFrame = (samples: [Float], generation: Int)
-    /// Generation of a frame that carries no audio and only wakes consume() to take a finished stop check; real ones are never negative.
-    private static let stopWake = -1
+    private enum CaptureFrame {
+        case audio([Float], generation: Int, playback: SystemAudioTap.Frame? = nil, voice: Bool = false)
+        case stopResult(Int)
+        case command(UUID)
+        case shortcut(String?, generation: Int)
+    }
     private let cont: AsyncStream<CaptureFrame>.Continuation
     /// The icon rides with .waiting only: the action the wake word chose, so the HUD shows which mode opened.
     private let phaseCont: AsyncStream<(phase: Phase, icon: String?)>.Continuation
@@ -1401,7 +1418,7 @@ final class Listener {
     /// The device supplying HAL voice activity (0 = unavailable), when its current voice began,
     /// and when the last voice long enough to count ended.
     private let voiceActivity = OSAllocatedUnfairLock(initialState: (device: AudioDeviceID(0), onSince: Date?.none, lastVoiceEnd: Date.distantPast))
-    private var voiceActivityListened: Set<AudioDeviceID> = []
+    private var voiceActivitySubscriptions = VoiceActivitySubscriptions()
     /// When the tap last delivered audio. Display sleep can make coreaudiod drop the input without
     /// AVAudioEngineConfigurationChange (2026-10-13 log), and every end condition counts frames, so a dictation open then never ends.
     private let lastBuffer = OSAllocatedUnfairLock(initialState: Date())
@@ -1430,14 +1447,7 @@ final class Listener {
     var ignoredMicrophones: [String] = []
     private var candidates: [String] { configuredMicrophones ?? deviceUID.map { [$0] + fallbackUIDs } ?? [] }
     private var activeRoute: InputRoute?
-    private let echoResetNeeded = OSAllocatedUnfairLock(initialState: false)
-    private lazy var systemAudioTap: SystemAudioTap = {
-        let resetFlag = echoResetNeeded
-        return SystemAudioTap(
-            onReset: { resetFlag.withLock { $0 = true } },
-            onLog: { msg in log(msg) }
-        )
-    }()
+    private let systemAudioTap = SystemAudioTap(onLog: { log($0) })
     /// The mic being recorded from, for the menu; nil while not listening.
     var activeDeviceName: String? { running ? activeRoute?.deviceID.map(audioDeviceName) : nil }
 
@@ -1450,6 +1460,7 @@ final class Listener {
         self.phaseCont = phaseCont
         Task { await self.consume(stream) }
         Task { @MainActor [weak self] in for await next in phases { self?.onPhase?(next.phase, next.icon) } }
+        if Replay.enabled { return }
         // Input device switches stop the tap silently; restart on the engine's own signal.
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] note in
             guard let self, self.wanted, note.object as? AVAudioEngine === self.engine else { return }
@@ -1480,7 +1491,7 @@ final class Listener {
         if config.cfg.dictation?.noWakeWord?.enabled == true {
             Task.detached(priority: .utility) {
                 do { _ = try WhisperGate.transcribe([Float](repeating: 0, count: Int(rate))); log("whisper: ready") }
-                catch { log("whisper: unavailable, automatic recordings skip word agreement: \(error)") }
+                catch { log("whisper: unavailable, playback requires word agreement: \(error)") }
             }
         }
     }
@@ -1630,6 +1641,7 @@ final class Listener {
         // 4096 frames was 256 ms per burst on a 16 kHz mic, which a stop word waited out before the HUD could react.
         // macOS may round the request, so the first buffer's real size is logged once per start.
         let sizeLogged = OSAllocatedUnfairLock(initialState: false)
+        let playback = config.cfg.dictation?.echoCancellation == false ? nil : systemAudioTap
         node.installTap(onBus: 0, bufferSize: 512, format: fmt) { [self] buf, _ in
             lastBuffer.withLock { $0 = Date() }
             if !sizeLogged.withLock({ s in defer { s = true }; return s }) { log("tap: buffer \(buf.frameLength) frames at \(buf.format.sampleRate) Hz") }
@@ -1645,7 +1657,9 @@ final class Listener {
             guard let out = convert(buf, with: conv, flush: false) else { return }
             pending += UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength))
             while pending.count >= frameLen {
-                cont.yield((Array(pending.prefix(frameLen)), captureGeneration))
+                // Why: recognition can stall longer than the playback buffer retains a frame.
+                cont.yield(.audio(Array(pending.prefix(frameLen)), generation: captureGeneration,
+                                  playback: playback?.drain(count: frameLen), voice: voiceBeingHeard()))
                 pending.removeFirst(frameLen)
             }
         }
@@ -1654,8 +1668,8 @@ final class Listener {
         running = true
         wanted = true
         watchVoiceActivity(on: route.deviceID)
-        if config.cfg.dictation?.echoCancellation != false {
-            systemAudioTap.start()
+        if let playback {
+            playback.start()
         } else {
             systemAudioTap.stop()
         }
@@ -1681,15 +1695,17 @@ final class Listener {
             return
         }
         voiceActivity.withLock { $0.device = id }
-        guard voiceActivityListened.insert(id).inserted else { return }
-        var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVoiceActivityDetectionState,
-                                              mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
-        // The listener fires once per transition, so the state is kept here rather than polled.
-        AudioObjectAddPropertyListenerBlock(id, &addr, .main) { [weak self] _, _ in
-            guard let self, let on = audioProperty(id, kAudioDevicePropertyVoiceActivityDetectionState, UInt32(0),
-                                                    scope: kAudioDevicePropertyScopeInput) else { return }
-            self.voiceActivity.withLock { state in
-                guard state.device == id else { return }
+        let status = voiceActivitySubscriptions.watch(id) { [voiceActivity] in
+            guard voiceActivity.withLock({ $0.device == id }) else { return true }
+            let on = audioProperty(id, kAudioDevicePropertyVoiceActivityDetectionState, UInt32(0),
+                                   scope: kAudioDevicePropertyScopeInput)
+            return voiceActivity.withLock { state in
+                guard state.device == id else { return true }
+                guard let on else {
+                    state.onSince = nil
+                    state.lastVoiceEnd = .distantPast
+                    return false
+                }
                 let now = Date()
                 if on != 0 {
                     if state.onSince == nil { state.onSince = now }
@@ -1697,7 +1713,13 @@ final class Listener {
                     if let since = state.onSince, now.timeIntervalSince(since) >= Listener.minVoiceSeconds { state.lastVoiceEnd = now }
                     state.onSince = nil
                 }
+                return true
             }
+        }
+        if status != noErr {
+            voiceActivity.withLock { $0 = (0, nil, .distantPast) }
+            setVoiceActivityDetection(id, on: false)
+            log("voice activity: input listener unavailable (status=\(status))")
         }
     }
 
@@ -1730,22 +1752,32 @@ final class Listener {
     }
 
     /// realtime paces frames like the mic does, which matters when the consumer awaits mid-stream.
-    func feed(_ samples: [Float], realtime: Bool = false) async {
+    func feed(_ samples: [Float], realtime: Bool = false, playback: [Float]? = nil) async {
         let captureGeneration = localHistoryState.withLock { $0.generation }
         // SIMULATE_CHUNK_MS delivers frames in bursts as a real tap does (4096 samples at 16 kHz = 256 ms), paced to a
         // deadline so sleep drift does not stretch the audio clock the latency check measures against.
         let chunk = max(1, (Int(ProcessInfo.processInfo.environment["SIMULATE_CHUNK_MS"] ?? "") ?? 30) / 30)
-        let began = Date()
+        let began = DispatchTime.now().uptimeNanoseconds
+        Replay.mark("begin\t\(chunk)", at: began)
         log("simulate: feed start chunkFrames=\(chunk)")
         for (n, i) in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen).enumerated() {
             // A tap hands over a burst only once its last sample has been captured, so wait for the chunk's end first.
             if realtime, n % chunk == 0 {
-                let due = began.addingTimeInterval(Double(n + chunk) * Double(frameLen) / rate)
-                let wait = due.timeIntervalSinceNow
-                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+                let due = began + UInt64(Double(n + chunk) * Double(frameLen) / rate * 1e9)
+                let now = DispatchTime.now().uptimeNanoseconds
+                if due > now { try? await Task.sleep(nanoseconds: due - now) }
             }
-            cont.yield((Array(samples[i ..< i + frameLen]), captureGeneration))
+            let chunkRange = i ..< i + frameLen
+            let reference = playback.map { SystemAudioTap.Frame(samples: Array($0[chunkRange]), reset: nil) }
+            cont.yield(.audio(Array(samples[chunkRange]), generation: captureGeneration, playback: reference))
         }
+        if Replay.enabled { cont.finish() }
+    }
+
+    func startWithShortcut(_ action: String? = nil) {
+        guard running else { return }
+        // Why: a separate action-name slot could be consumed or overwritten by an earlier recording.
+        cont.yield(.shortcut(action, generation: localHistoryState.withLock { $0.generation }))
     }
 
     func stop() { wanted = false; halt(); watchVoiceActivity(on: nil); watchSilent() }
@@ -1759,19 +1791,23 @@ final class Listener {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         running = false
-        cont.yield(([], generation)) // tells consume() to drop any half-collected utterance
+        cont.yield(.audio([], generation: generation)) // tells consume() to drop any half-collected utterance
         log("paused")
     }
 
     struct Dictation {
         var samples: [Float]
+        var targetPlayback = TargetPlayback.clear
+        var targetPrefix: [Float]?
+        var targetRead: (body: SpeechPrefix, full: SpeechPrefix?)?
         var silentFrames: Int
         /// False while waiting for the text after a lone wake word; silence then means "nothing came", not "done".
         var heardSpeech: Bool
         /// Frontmost app when the wake word was heard; superwhisper pastes into whatever is frontmost.
-        var target = NSWorkspace.shared.frontmostApplication
+        var target = Replay.enabled ? nil : NSWorkspace.shared.frontmostApplication
         /// Frames during which the mic hears our own confirmation sound, so it cannot count as the text starting.
         var deafFrames = 0
+        var awaitingWakeRelease = false
         var action: WakeAction? = nil
         let origin: WakeOrigin
         let transcriptPolicy: AutomaticTranscriptPolicy
@@ -1781,21 +1817,18 @@ final class Listener {
         /// Whether Apple Speech and Whisper agreed on words in it. An automatic recording records from its first sound but shows
         /// the recording HUD only once confirmed, so a cough no longer flashes it; one the user started is confirmed from the start.
         var confirmed: Bool
-        var wordAgreed = false
+        var checks = AutomaticChecks()
         var speakerConfirmed = false
         var speakerCheckedSamples = 0
-        var sileroSilentMs = 0
-        var sileroSawVoice = false
         /// Length of `samples` when the last agreement check started.
         var checkedSamples = 0
-        /// Length of `samples` when the last stop check over its newest seconds started.
-        var stopCheckedSamples = 0
-        /// The newest stop check ended on a stop word too recent to stop on; the HUD shows the stop already.
-        var stopHeard = false
+        var stop = StopWordCheck()
         var sticky: StickySession? = nil
-        init(samples: [Float], generation: Int, transcriptPolicy: AutomaticTranscriptPolicy, silentFrames: Int, heardSpeech: Bool, action: WakeAction? = nil,
-             origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: MacInputActivity.idleSeconds()), sticky: StickySession? = nil) {
+        init(samples: [Float], generation: Int, transcriptPolicy: AutomaticTranscriptPolicy, silentFrames: Int, heardSpeech: Bool, action: WakeAction? = nil, wakeAudio: [Float]? = nil,
+             origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds()), sticky: StickySession? = nil) {
             self.samples = samples
+            // Why: a cut can turn 別室に into 質に. Keep the spoken address for one final check; a shortcut has no prefix.
+            targetPrefix = action?.target == nil ? nil : wakeAudio.map { Array($0.dropLast(samples.count)) }
             self.captureGeneration = generation
             self.silentFrames = silentFrames
             self.heardSpeech = heardSpeech
@@ -1827,136 +1860,332 @@ final class Listener {
         var echoCanceller = PlaybackEchoCanceller()
         var dictation: Dictation?
         var shown = Phase.idle
-        // One stop chime per dictation: a later stop check can drop .stopping back to .recording before the cut ends it.
-        var stopRung = false
+        var shownIcon: String?
         var session = MacDictationSession()
+        var speechPrefix: SpeechPrefix?
         func endPhrase(_ outcome: String) {
             log(session.phraseLog(outcome: outcome, threshold: seg.threshold))
             session.phraseOutcome = ""
         }
-        // Stop-word judgement runs beside the frame loop; `stopJob` says which dictation and generation it belongs to.
-        // A tap delivers frames in bursts (4096 samples: 256 ms at 16 kHz), so a verdict that waited for the next frame reached
-        // the HUD up to a burst late. Its end sends an audio-less frame tagged stopWake, which only makes the loop take it now.
         let wakeCont = cont
-        let stopCheck = LatestRecognition<StopVerdict>(onResult: { wakeCont.yield(([], Self.stopWake)) })
-        let wordCheck = LatestRecognition<(session: UUID, agreed: Bool)>()
+        func armRecordingKeys() {
+            guard let d = dictation else { return }
+            let sessionID = d.sessionID
+            Hotkeys.begin(finishOnly: d.origin.isAutomatic) { wakeCont.yield(.command(sessionID)) }
+        }
+        let stopCheck = LatestRecognition<StopWordCheck.Result>(onSequence: { wakeCont.yield(.stopResult($0)) })
+        let wordCheck = LatestRecognition<(session: UUID, agreed: Bool?)>()
         let speakerCheck = LatestRecognition<(session: UUID, verdict: SpeakerGate.Verdict)>()
-        var stopJob: (session: UUID, generation: Int)?
+        var replaySamples = 0
+        var replayBody: [Float]?
+        var replayPlayback = 0, replaySuppressed = 0
+        func prepareTarget(_ d: inout Dictation, proposedCut: Int? = nil) {
+            guard d.action?.target != nil, d.heardSpeech, d.targetRead == nil, SpeakerGate.evaluator(config.cfg) == nil else { return }
+            var audio = d.samples
+            if let proposedCut {
+                audio.removeLast(session.stopCutCount(proposedCut, from: audio, target: true))
+            } else {
+                MacDictationSession.trimSilence(&audio, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
+            }
+            guard audio.count >= frames(ms: config.cfg.minSpeechMs ?? 300) * frameLen else { return }
+            let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
+            func read(_ audio: [Float]) -> SpeechPrefix {
+                SpeechPrefix(locale: locale, complete: audio) { try await transcribeUnbounded($0, locale: $1) }
+            }
+            // Why: a stop word or the last 300 ms of silence may still be followed by a correction. Only recognize here.
+            let body = d.targetPrefix == nil ? audio : TargetCommand.verificationAudio(audio, whisperRMS: seg.whisperRMS)
+            d.targetRead = (read(body), d.targetPrefix.map { read($0 + audio) })
+        }
         func submitAndArm(_ d: Dictation, cfg: DictationConfig, reason: String) {
             session.armFollowup(isAutomatic: d.origin.isAutomatic, hasAction: d.action != nil, options: cfg.noWakeWord)
             session.clearRecentSpeech()
+            if Replay.enabled {
+                replayBody = d.samples
+                Replay.mark("cut\t\(reason)")
+                return
+            }
             submit(d, cfg: cfg, reason: reason, whisperRMS: seg.whisperRMS)
         }
         var activeGeneration = localHistoryState.withLock { $0.generation }
         for await frame in stream {
+            let previousSession = dictation?.sessionID
+            defer {
+                // Why: a retired word or speaker check can otherwise hold the next recording behind a slow recognizer.
+                if let previousSession, previousSession != dictation?.sessionID {
+                    stopCheck.cancel()
+                    wordCheck.cancel()
+                    speakerCheck.cancel()
+                }
+            }
             let currentGeneration = localHistoryState.withLock { $0.generation }
             if activeGeneration != currentGeneration {
-                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); echoCanceller.reset(); dictation = nil; session.clearFollowup()
-                session.clearRecentSpeech(); Hotkeys.end()
+                speechPrefix = nil
+                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); echoCanceller.reset()
+                dictation = nil; session = MacDictationSession(); Hotkeys.end()
                 activeGeneration = currentGeneration
+                shown = .idle
+                shownIcon = nil
                 phaseCont.yield((.idle, nil))
             }
-            let wake = frame.generation == Self.stopWake
-            guard frame.generation == currentGeneration || wake else { continue }
-            let rawFrame = frame.samples
+            let rawFrame: [Float]
+            let reference: SystemAudioTap.Frame?
+            let capturedVoice: Bool
+            let stopSequence: Int?
+            switch frame {
+            case let .audio(samples, captured, playback, voice):
+                guard captured == currentGeneration else { continue }
+                rawFrame = samples
+                reference = config.cfg.dictation?.echoCancellation == false ? nil : playback
+                capturedVoice = voice
+                stopSequence = nil
+            case let .stopResult(sequence):
+                rawFrame = []
+                reference = nil
+                capturedVoice = false
+                stopSequence = sequence
+            case .command, .shortcut:
+                if case let .shortcut(_, captured) = frame, captured != currentGeneration { continue }
+                if case let .command(id) = frame, id != dictation?.sessionID { continue }
+                rawFrame = []
+                reference = nil
+                capturedVoice = false
+                stopSequence = nil
+            }
+            if Replay.enabled { replaySamples += rawFrame.count }
             let generation = currentGeneration
-            if echoResetNeeded.withLock({ let v = $0; $0 = false; return v }) { echoCanceller.reset() }
-            let echo: EchoFrameResult? = (!wake && !rawFrame.isEmpty && config.cfg.dictation?.echoCancellation != false)
-                ? systemAudioTap.drain(count: rawFrame.count).map { echoCanceller.process(mic: rawFrame, ref: $0) }
-                : nil
+            switch reference?.reset {
+            case .clear:
+                if reference?.samples == nil { echoCanceller.resetForMissingReference() }
+                else { echoCanceller.reset() }
+            case .outputChanged: echoCanceller.resetForOutputChange()
+            case nil: break
+            }
+            let echo = reference.map { echoCanceller.process(mic: rawFrame, ref: $0.samples ?? [], voice: capturedVoice) }
             let playbackActive = echo?.playbackActive == true
             let playbackSuppressed = echo?.playbackSuppressed == true
-            let f = playbackActive ? echo!.vadAudio : rawFrame
-            let audioFrame = playbackActive ? echo!.cleaned : rawFrame
+            let halRequired = !playbackActive && voiceActivity.withLock { $0.device != 0 } && config.cfg.dictation?.echoCancellation != false
+            if Replay.enabled && playbackActive {
+                replayPlayback += 1
+                if playbackSuppressed { replaySuppressed += 1 }
+            }
+            let input = echo?.speechInput
+            let f = input?.detection ?? rawFrame
+            let audioFrame = input?.recording ?? rawFrame
             session.advance(sampleCount: rawFrame.count)
             // Set where the user ended it on purpose (stop word or superwhisper's shortcut), so the HUD confirms it.
             var endedByUser = false
+            var voiceOnset = false
             // Derived from `dictation` after every frame (defer covers each `continue`) instead of at each place that sets it.
             defer {
-                // A phrase that sounded like a voice for 300 ms, and an automatic session whose words are not confirmed yet, show
-                // the gray mic only; the recording dot waits for agreed words, so a noise that blips the detector never shows it.
-                // A phrase that cannot open a session (another app holds the mic, a recording still transcribing) shows nothing.
                 let listening = dictation == nil && config.cfg.dictation != nil
-                    && !playbackSuppressed
+                    && !playbackSuppressed && seg.sourceReady
                     && NoWakePolicy.onSpeech(config.cfg.dictation?.noWakeWord, idleSeconds: 0, inFollowupWindow: session.inFollowupWindow) != nil
                     && !session.phraseForOtherApp && (lastAutomaticBlock == nil || lastAutomaticBlock == Listener.noVoiceActivity)
-                    && session.heardVoice(halRequired: !playbackActive && voiceActivity.withLock { $0.device != 0 })
+                    && (voiceOnset || session.heardVoice(halRequired: halRequired))
+                // Why: automatic capture often starts during the wake word. Its preview must change when the word is accepted.
                 let phase: Phase = endedByUser ? .ended
-                    : dictation.map { $0.heardSpeech && !$0.confirmed ? .waiting : $0.stopHeard ? .stopping : !$0.heardSpeech ? .waiting
+                    : dictation.map { !$0.checks.sourceReady ? .idle
+                        : !$0.confirmed ? .listening
+                        : !$0.heardSpeech ? .waiting
+                        : $0.stop.shouldPreview(quietFrames: max(seg.energySilent, $0.silentFrames)) ? .stopping
                         : $0.origin.isAutomatic ? .autoRecording : .recording }
-                    ?? (listening ? .waiting : session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
+                    ?? (listening ? .listening : session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
                 // .ended hides itself after a moment; the idle that follows it is not a change.
-                if dictation == nil, !endedByUser { stopRung = false }
-                if phase != shown, !(shown == .ended && phase == .idle) {
-                    // The stop sound goes with the stop glyph, which .stopping shows as soon as the word is heard. Playing it on the
-                    // later cut lagged the HUD by the 0.5 s wait, and a stop that ended another way after .stopping played none.
+                let icon = dictation?.action?.icon ?? dictation?.sticky?.appPath
+                if phase != shown || icon != shownIcon, !(shown == .ended && phase == .idle),
+                   localHistoryState.withLock({ $0.generation == generation }) {
                     shown = phase
-                    phaseCont.yield((phase, dictation?.action?.icon ?? dictation?.sticky?.appPath))
-                    if phase == .stopping || phase == .ended {
-                        if !stopRung { playStopSound() }
-                        stopRung = true
-                    }
+                    if Replay.enabled { Replay.mark("phase\t\(phase)\t\(replaySamples * 1000 / Int(rate))") }
+                    shownIcon = icon
+                    phaseCont.yield((phase, icon))
+                    if phase == .ended, !Replay.enabled { playStopSound() }
                 }
             }
-            // The stop word is judged beside the frame loop, on the newest utterance only. Frames keep flowing meanwhile, so the
-            // result is taken on a later frame or on the wake its end sends, before that frame's audio is added, and the cut
-            // also drops the frames that arrived since.
-            if var d = dictation, let verdict = stopCheck.take(), let job = stopJob {
-                stopJob = nil
-                let current = job.session == d.sessionID && job.generation == generation
-                if current { d.stopHeard = verdict == .heard; dictation = d }
-                if case let .cut(cut) = verdict, cut > 0, current {
-                    d.samples.removeLast(session.stopCutCount(cut, sampleCount: d.samples.count))
-                    dictation = nil; session.clearRecentSpeech(); Hotkeys.end(); endedByUser = true
-                    log("dictation finished by stop word \(sidField(d.sessionID))")
-                    if d.heardSpeech, !d.samples.isEmpty { submitAndArm(d, cfg: config.cfg.dictation ?? DictationConfig(), reason: finishReasonToken("stop word")) }
+            func closeForDelivery(_ d: Dictation) -> Bool {
+                dictation = nil; session.clearRecentSpeech(); seg.reset()
+                // Why: Escape can arrive while a stop result is queued. The last check must also disarm the tap.
+                if Hotkeys.end() == .cancel {
+                    session.clearFollowup()
+                    log("dictation cancelled \(sidField(d.sessionID))")
+                    return false
+                }
+                guard d.checks.sourceReady else {
+                    Replay.mark("no-local-voice")
+                    log("dictation dropped: no independent voice during playback \(sidField(d.sessionID))")
+                    return false
+                }
+                return localHistoryState.withLock { $0.generation == generation }
+            }
+            func finishStop(_ d: inout Dictation) -> Bool {
+                guard let cut = d.stop.cut(sampleCount: d.samples.count, energySilentFrames: max(seg.energySilent, d.silentFrames),
+                                           canSend: d.action != nil || d.sticky?.enter == true) else {
+                    if let proposed = d.stop.proposedCut { prepareTarget(&d, proposedCut: proposed) }
+                    return false
+                }
+                guard !StopWordCheck.mayBeResuming(d.samples, threshold: seg.threshold) else { return false }
+                guard closeForDelivery(d) else { return true }
+                d.samples.removeLast(session.stopCutCount(cut, from: d.samples, target: d.action?.target != nil))
+                endedByUser = true
+                log("dictation finished by stop word \(sidField(d.sessionID))")
+                if d.heardSpeech, !d.samples.isEmpty { submitAndArm(d, cfg: config.cfg.dictation ?? DictationConfig(), reason: finishReasonToken("stop word")) }
+                return true
+            }
+            if case .command = frame, var d = dictation {
+                speechPrefix = nil
+                guard closeForDelivery(d) else { continue }
+                endedByUser = true
+                guard d.heardSpeech else {
+                    log("dictation cancelled: nothing said after the wake word \(sidField(d.sessionID))")
                     continue
                 }
-                if case .cut = verdict, !current { log("stop check: result discarded job=\(sidField(job.session)) generation=\(job.generation) current=\(sidField(d.sessionID)) generation=\(generation)") }
+                MacDictationSession.trimSilence(&d.samples, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
+                submitAndArm(d, cfg: config.cfg.dictation ?? DictationConfig(), reason: finishReasonToken("hotkey"))
+                continue
             }
-            if wake { continue }
-            if f.isEmpty { seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil; session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end(); continue }
+            if case let .shortcut(name, _) = frame {
+                speechPrefix = nil
+                guard dictation?.origin.isAutomatic != false else { continue }
+                let action: WakeAction?
+                if let name {
+                    guard let configured = config.cfg.action(named: name) else { log("action hotkey ignored: \(name) is not in the config"); continue }
+                    guard !handoffBusy.withLock({ $0 }) else { log("action skipped: previous dictation still in flight"); continue }
+                    if let busy = micInUse(by: config.cfg.skipWhileMicInUseBy ?? []) { log("skipped: \(busy) is using the microphone"); continue }
+                    action = configured
+                } else {
+                    guard config.cfg.dictation != nil, automaticWakeBlock(requireVoice: false) == nil else { continue }
+                    action = nil
+                }
+                // Why: the preceding automatic recording must not become part of the new target's message.
+                seg.reset()
+                silero = SileroStream()
+                session = MacDictationSession()
+                var next = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord),
+                                     silentFrames: 0, heardSpeech: false, action: action)
+                if action != nil, UserDefaults.standard.bool(forKey: soundKey) {
+                    actionWakeChime?.play()
+                    next.deafFrames = frames(ms: 600)
+                }
+                dictation = next
+                armRecordingKeys()
+                DictationJournal.note(next.sessionID, manual: true)
+                let label = action.map { "action-hotkey \($0.name)" } ?? "manual-hotkey \(next.origin.fields)"
+                log("dictation session: \(label) \(sidField(next.sessionID))")
+                continue
+            }
+            if let stopSequence {
+                if let result = stopCheck.take(sequence: stopSequence), var d = dictation {
+                    d.stop.receive(result, session: d.sessionID, generation: generation)
+                    if !finishStop(&d) { dictation = d }
+                }
+                continue
+            }
+            if f.isEmpty {
+                speechPrefix = nil
+                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil
+                session = MacDictationSession(); Hotkeys.end()
+                continue
+            }
+            if dictation == nil, playbackSuppressed { session.discardUnverifiedPlayback(&seg) }
             seg.adaptFloor = dictation == nil
-            let hal = playbackActive ? false : voiceBeingHeard()
-            let event = seg.push(f, voice: hal)
+            let hal = !playbackActive && capturedVoice
+            let previousEnergy = seg.lastWasEnergy
+            let energyWasQuiet = seg.energySilent > 0
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
             let sileroProbs = silero.push(f)
-            if dictation == nil {
+            let detectedVoice = silero.isAvailable ? sileroProbs.contains { $0 >= SpeechGate.threshold } : capturedVoice
+            let referenceAudible = (echo?.refRms ?? 0) >= echoCanceller.config.silenceRefRms
+            let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive,
+                                 detectedVoice: detectedVoice, independent: !playbackSuppressed && echoCanceller.independent,
+                                 referenceAudible: referenceAudible)
+            let listensForWake = dictation?.origin.isAutomatic != false && !playbackSuppressed
+            if listensForWake {
                 for p in sileroProbs { seg.noteVoice(p) }
             }
             let energy = seg.lastWasEnergy
             let speaking = seg.lastWasSpeech
-            // The automatic session opens on voice activity before any transcript, so a spoken wake word replaces it with the
-            // dictation the user asked for. The idle path below transcribes the same utterance again and opens that dictation.
-            var heardDuringAutomatic: Transcript?
-            if dictation?.origin.isAutomatic == true, case let .utterance(u)? = event,
-               let heard = try? await transcribe(u, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) {
-                guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
-                if speaksWake(heard) {
-                    dictation = nil; session.clearSpeech(); Hotkeys.end()
-                    log("dictation session: automatic replaced by wake word")
+            // Automatic capture starts before the wake word is complete. Keep probing the same utterance.
+            var earlyMatch: (samples: [Float], transcript: Transcript, verdict: WakeVerdict, stt: Int)?
+            let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
+            defer {
+                // Why: feed the beginning of the utterance while it is still being spoken. Only a completed probe can decide.
+                let next: [Float]?
+                if let d = dictation, !d.origin.isAutomatic {
+                    let window = seg.stopWindow(for: d.samples.count)
+                    next = !window.rolling && window.count >= Int(rate * 0.3) && energy && d.heardSpeech
+                        && !d.stop.pending && !d.stop.heard && config.cfg.stopWords?.isEmpty == false
+                        ? (speechPrefix == nil ? Array(d.samples.suffix(window.count)) : audioFrame) : nil
                 } else {
-                    heardDuringAutomatic = heard
+                    next = listensForWake && seg.wakeAllowed ? seg.audioForNextProbe(continuing: speechPrefix != nil) : nil
+                }
+                if let next {
+                    if speechPrefix == nil {
+                        speechPrefix = SpeechPrefix(locale: locale) { try await transcribeUnbounded($0, locale: $1) }
+                    }
+                    speechPrefix?.feed(next)
+                } else { speechPrefix = nil }
+            }
+            let probeBegan = Date()
+            if listensForWake, seg.wakeAllowed, event == nil,
+               let probe = try? await seg.recognizeProbe({
+                   let prepared = speechPrefix?.take($0, locale: locale)
+                   speechPrefix = nil
+                   return try await transcribe($0, locale: locale, prepared: prepared)
+               }) {
+                guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
+                let tr = probe.transcript
+                let stt = Int(Date().timeIntervalSince(probeBegan) * 1000)
+                let early = wakeVerdict(tr, sets: wakeSets(config.cfg), tailSilentFrames: seg.probeSilentFrames, closed: false)
+                if let early { earlyMatch = (probe.samples, tr, early, stt) }
+                if !probe.reused {
+                    let earlyOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds())
+                    log("dictation recognition: complete id=\(takeRecognitionId()) \(earlyOrigin.fields) \(sidField(nil))")
+                }
+                // No transcript text: this line is logged with noWakeWord on too.
+                log("wake probe: sttMs=\(stt) energySilentMs=\(seg.energySilent * 30) silentMs=\(seg.tailSilentFrames * 30) sileroSilentMs=\(seg.voiceSilentMs.map(String.init) ?? "-") bufMs=\(probe.samples.count * 1000 / Int(rate)) reused=\(probe.reused) hit=\(early != nil)")
+            }
+            var heardDuringAutomatic: Transcript?
+            var automaticBegan: Date?
+            if dictation?.origin.isAutomatic == true {
+                let audio: (samples: [Float], closed: Bool)? = switch event {
+                case let .utterance(u)?: (u, true)
+                case let .head(u)?: (u, false)
+                default: nil
+                }
+                var replaceAutomatic = earlyMatch != nil
+                if let audio, seg.wakeAllowed {
+                    automaticBegan = Date()
+                    heardDuringAutomatic = try? await transcribe(audio.samples, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
+                    guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
+                    if let heardDuringAutomatic {
+                        replaceAutomatic = wakeVerdict(heardDuringAutomatic, sets: wakeSets(config.cfg), tailSilentFrames: 0, closed: audio.closed) != nil
+                    }
+                }
+                if replaceAutomatic {
+                    guard Hotkeys.disarmForReplacement() else { continue }
+                    dictation = nil; session.clearSpeech()
+                    log("dictation session: automatic replaced by wake word")
                 }
             }
             if var d = dictation {
                 if session.hasSpeech, !session.phraseOutcome.isEmpty { endPhrase("dictation opened \(d.origin.fields) \(sidField(d.sessionID))") }
                 let dc = config.cfg.dictation ?? DictationConfig()
-                let key = Hotkeys.take()
-                if key == .cancel {
-                    dictation = nil; session.clearRecentSpeech(); Hotkeys.end()
-                    session.clearFollowup()
-                    log("dictation cancelled \(sidField(d.sessionID))"); continue
+                let onset = (energy && energyWasQuiet) || (speaking && d.silentFrames > 0)
+                if d.action?.target != nil {
+                    d.targetPlayback.observe(playing: playbackActive, audible: referenceAudible, speaking: speaking, onset: onset)
                 }
+                let possibleEcho = playbackActive && !capturedVoice && !echoCanceller.independent && d.heardSpeech
+                    && !d.origin.isAutomatic && d.action == nil && d.sticky == nil
+                d.stop.observeFrame(onset: onset, speaking: speaking, possibleEcho: possibleEcho,
+                                    at: d.heardSpeech ? d.samples.count : 0)
                 d.samples += audioFrame
+                let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
-                for p in sileroProbs {
-                    if p >= SpeechGate.threshold {
-                        d.sileroSawVoice = true
-                        d.sileroSilentMs = 0
-                    } else if p < 0.35, d.sileroSawVoice {
-                        d.sileroSilentMs += 32
-                    }
+                if speaking { d.targetRead = nil }
+                for p in sileroProbs { d.stop.noteSilero(p, threshold: SpeechGate.threshold, energy: energy) }
+                if d.origin.isAutomatic {
+                    let ready = d.checks.sourceReady
+                    d.checks.observe(playback: playbackActive, independent: seg.heardIndependent)
+                    if !ready && d.checks.sourceReady { armRecordingKeys() }
                 }
                 let speakerEval = SpeakerGate.evaluator(config.cfg)
                 if d.origin.isAutomatic, speakerEval != nil, let spk = speakerCheck.take(), spk.session == d.sessionID {
@@ -1971,14 +2200,14 @@ final class Listener {
                         break
                     }
                 }
-                if !d.confirmed, let check = wordCheck.take(), check.session == d.sessionID, check.agreed {
-                    d.wordAgreed = true
+                if !d.confirmed, let check = wordCheck.take(), check.session == d.sessionID {
+                    d.checks.agreement = check.agreed
                 }
-                if !d.confirmed, d.wordAgreed, speakerEval == nil || d.speakerConfirmed {
+                if !d.confirmed, d.checks.confirmedWords, speakerEval == nil || d.speakerConfirmed {
                     d.confirmed = true
                     log("dictation session: automatic confirmed by agreed words \(sidField(d.sessionID))")
                 }
-                if d.origin.isAutomatic, let speakerEval, !d.speakerConfirmed, !speakerCheck.pending {
+                if d.origin.isAutomatic, d.checks.sourceReady, let speakerEval, !d.speakerConfirmed, !speakerCheck.pending {
                     let thresholdSamples = d.speakerCheckedSamples == 0 ? Int(rate * 1.5) : d.speakerCheckedSamples + Int(rate * 1.2)
                     if d.samples.count >= thresholdSamples {
                         d.speakerCheckedSamples = d.samples.count
@@ -1989,108 +2218,105 @@ final class Listener {
                     }
                 }
                 let wordInterval = d.checkedSamples == 0 ? Int(rate * 0.6) : Int(rate * 0.5)
-                if !d.confirmed, !wordCheck.pending, d.samples.count - d.checkedSamples >= wordInterval {
+                if !d.confirmed, d.checks.sourceReady, d.checks.needsProbe, !wordCheck.pending, d.samples.count - d.checkedSamples >= wordInterval {
                     d.checkedSamples = d.samples.count
                     let samples = d.samples, session = d.sessionID, locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
-                    // A recognizer that fails confirms, as the handoff hands such a recording off.
-                    wordCheck.submit { (session, (try? await agreedWordCount(samples, locale: locale)).map { $0 >= NoWakePolicy.minAgreedCharacters } ?? true) }
+                    wordCheck.submit { (session, (try? await agreedWordCount(samples, locale: locale)).map { $0 >= NoWakePolicy.minAgreedCharacters }) }
                 }
                 session.advanceStopCheck(sampleCount: rawFrame.count)
-                let stopInterval = d.stopHeard ? Int(rate) * 6 / 100 : Int(rate) / 10
-                let stopReady = seg.isSkipping || seg.tailSilentFrames >= 1 || d.sileroSilentMs >= 96 || d.stopHeard
+                if finishStop(&d) { continue }
+                let closedCount: Int? = switch event {
+                case let .utterance(u)?, let .tail(u)?: u.count
+                default: nil
+                }
+                let window = seg.stopWindow(for: d.samples.count, closed: closedCount)
+                let extended = closedCount.map { window.count > $0 } ?? false
                 let stopAudio: (u: [Float], heard: Transcript?, kind: String)? = switch event {
+                case .utterance? where extended, .tail? where extended:
+                    (Array(d.samples.suffix(window.count)), nil, "utterance")
                 case let .utterance(u)?: (u, heardDuringAutomatic, "utterance")
                 case let .tail(u)?: (u, nil, "tail")
-                default: stopReady && !stopCheck.pending
-                    && d.samples.count - d.stopCheckedSamples >= stopInterval
-                    ? (Array(d.samples.suffix(Int(rate) * 3)), nil, "window") : nil
+                default: d.heardSpeech && d.silentFrames < frames(ms: config.cfg.hangoverMs ?? 300)
+                    && d.stop.shouldProbe(sampleCount: d.samples.count, energySilentFrames: seg.energySilent,
+                                          sileroWasQuiet: sileroWasQuiet, skipping: seg.isSkipping,
+                                          fading: energy && !window.rolling && StopWordCheck.mayBeEnding(f, threshold: seg.threshold))
+                    ? (Array(d.samples.suffix(window.count)), nil, "window") : nil
                 }
-                if let stopAudio, let words = config.cfg.stopWords, !words.isEmpty {
-                    let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
-                    let quiet = config.cfg.dictation?.noWakeWord?.enabled == true
+                if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords, !words.isEmpty {
+                    let quiet = d.action?.target != nil || config.cfg.dictation?.noWakeWord?.enabled == true
                     let sessionID = d.sessionID
-                    let sileroSilentMs = d.sileroSilentMs
-                    stopCheck.submit { await stopWordCut(stopAudio.u, heard: stopAudio.heard, stopWords: words, locale: locale, quiet: quiet, kind: stopAudio.kind, sessionID: sessionID, sileroSilentMs: sileroSilentMs) }
-                    d.stopCheckedSamples = d.samples.count
-                    stopJob = (d.sessionID, generation)
+                    let clipped = d.samples.count > stopAudio.u.count && (extended || stopAudio.kind != "utterance")
+                    let prepared = stopAudio.heard == nil ? speechPrefix?.take(stopAudio.u, locale: locale) : nil
+                    speechPrefix = nil
+                    stopCheck.submit {
+                        let match = await stopWordCut(stopAudio.u, heard: stopAudio.heard, stopWords: words, locale: locale, quiet: quiet,
+                                                      kind: stopAudio.kind, clipped: clipped, sessionID: sessionID, prepared: prepared)
+                        return (sessionID, generation, match)
+                    }
+                    d.stop.start(at: d.samples.count)
                     session.resetStopCheck()
                 }
                 guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
-                if d.deafFrames > 0 { d.deafFrames -= 1 } else if !d.heardSpeech && speaking {
-                    // Drop the wait before the text, keeping a preroll so the first syllable is whole.
-                    d.samples = Array(d.samples.suffix(frames(ms: config.cfg.prerollMs ?? 300) * frameLen + frameLen))
-                    d.heardSpeech = true
+                if !d.heardSpeech {
+                    // HAL and Silero may both still be reacting to the wake word. New energy can start the body immediately.
+                    if sileroProbs.contains(where: { $0 < 0.35 }) { d.awaitingWakeRelease = false }
+                    let voice = silero.isAvailable ? !d.awaitingWakeRelease && sileroProbs.contains { $0 >= SpeechGate.threshold } : nil
+                    if MacDictationSession.startsBody(energy: energy, hal: hal, voice: voice, chime: d.deafFrames > 0) {
+                        // Drop the wait before the text, keeping a preroll so the first syllable is whole.
+                        MacDictationSession.trimPreroll(&d.samples, targetPrefix: &d.targetPrefix, prerollMs: config.cfg.prerollMs)
+                        d.heardSpeech = true
+                    }
+                    if d.deafFrames > 0 { d.deafFrames -= 1 }
+                }
+                let silenceMs = d.silentFrames * frameLen * 1000 / Int(rate)
+                let endSilence = (d.origin.isAutomatic ? dc.noWakeWord?.endSilenceMs : nil) ?? dc.endSilenceMs ?? 1200
+                if !d.stop.heard, !d.stop.pending, silenceMs >= 300, silenceMs < endSilence, endSilence - silenceMs <= 300 {
+                    prepareTarget(&d)
                 }
                 dictation = d
                 if !d.heardSpeech {
-                    if d.silentFrames * frameLen * 1000 / Int(rate) >= dc.startTimeoutMs ?? 3000 {
-                        dictation = nil; session.clearRecentSpeech(); Hotkeys.end()
+                    if silenceMs >= dc.startTimeoutMs ?? 3000 {
+                        dictation = nil; session.clearRecentSpeech(); seg.reset(); Hotkeys.end()
                         log("dictation cancelled: nothing said after the wake word \(sidField(d.sessionID))")
                     }
                     continue
                 }
-                // A pending stop check holds the end, so a stop word is not submitted as text.
-                guard key == .finish || (!stopCheck.pending && (d.silentFrames * frameLen * 1000 / Int(rate) >= (d.origin.isAutomatic ? dc.noWakeWord?.endSilenceMs : nil) ?? dc.endSilenceMs ?? 1200
-                    || d.samples.count > Int((dc.maxSeconds ?? 60) * rate))) else { continue }
-                let reason = key == .finish ? "hotkey" : d.samples.count > Int((dc.maxSeconds ?? 60) * rate) ? "maxSeconds"
-                    : "\(d.silentFrames * frameLen * 1000 / Int(rate)) ms silence"
-                d.samples.removeLast(d.silentFrames * frameLen)
+                // A short silence timeout must not submit a provisional stop word as text.
+                let atLimit = d.samples.count > Int((dc.maxSeconds ?? 60) * rate)
+                guard d.stop.shouldEnd(silent: silenceMs >= endSilence, atLimit: atLimit) else { continue }
+                let reason = atLimit ? "maxSeconds" : "\(silenceMs) ms silence"
+                MacDictationSession.trimSilence(&d.samples, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
                 // A whole maxSeconds with no word Apple Speech and Whisper agreed on was the room, not a voice. Lift the floor
                 // as an idle over-cap head with no wake does; otherwise the next frame reads the same noise as speech and
                 // reopens a session at once, and the mic HUD never leaves (model: .claude/skills/verify-hud-noise).
                 if reason == "maxSeconds", d.origin.isAutomatic, !d.confirmed { rebaseFloorAfterNoWake(&seg) }
-                dictation = nil; session.clearRecentSpeech(); Hotkeys.end(); endedByUser = key == .finish
+                guard closeForDelivery(d) else { continue }
                 log("dictation ended by \(reason) after \(d.samples.count * 1000 / Int(rate)) ms of audio \(sidField(d.sessionID))")
                 submitAndArm(d, cfg: dc, reason: finishReasonToken(reason))
                 continue
             }
             if speaking && !playbackSuppressed {
-                session.noteSpeech(energy: energy, hal: hal, voice: seg.voiceSilentMs == 0, rms: seg.lastRms)
+                let voice = playbackActive ? detectedVoice : seg.voiceSilentMs == 0
+                session.noteSpeech(energy: energy, hal: hal, voice: voice, rms: seg.lastRms)
             } else if session.hasSpeech {
                 session.noteGap(rms: seg.lastRms)
                 if session.phraseGapExpired(hangoverMs: config.cfg.hangoverMs) {
                     if !session.phraseOutcome.isEmpty { endPhrase(session.phraseOutcome) }
-                    session.finishIdlePhrase()
+                    session.finishIdlePhrase(sourceReady: seg.sourceReady)
                 }
             }
-            session.appendRecent(audioFrame, prerollMs: config.cfg.prerollMs)
-            if Hotkeys.take() == .start {
-                if let name = Hotkeys.takeAction() {
-                    if let action = config.cfg.action(named: name) {
-                        // Same gates as a spoken action: a handoff still in flight would drop this recording in submit, and a busy mic is speech the wake word would skip.
-                        if handoffBusy.withLock({ $0 }) {
-                            log("action skipped: previous dictation still in flight")
-                        } else if let busy = micInUse(by: config.cfg.skipWhileMicInUseBy ?? []) {
-                            log("skipped: \(busy) is using the microphone")
-                        } else {
-                            dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: action)
-                            // Same chime as a spoken action waiting for text, so the press is heard the same way.
-                            if UserDefaults.standard.bool(forKey: soundKey) {
-                                actionWakeChime?.play()
-                                dictation?.deafFrames = frames(ms: 600)
-                            }
-                            Hotkeys.begin()
-                            DictationJournal.note(dictation!.sessionID, manual: true)
-                            log("dictation session: action-hotkey \(action.name) \(sidField(dictation?.sessionID))")
-                        }
-                    } else {
-                        log("action hotkey ignored: \(name) is not in the config")
-                    }
-                } else if config.cfg.dictation != nil, automaticWakeAllowed() {
-                    dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false)
-                    Hotkeys.begin()
-                    DictationJournal.note(dictation!.sessionID, manual: true)
-                    log("dictation session: manual-hotkey \(dictation!.origin.fields) \(sidField(dictation!.sessionID))")
-                }
-                continue
-            }
+            session.appendRecent(audioFrame, prerollMs: config.cfg.prerollMs, sourceReady: seg.sourceReady)
             let options = config.cfg.dictation?.noWakeWord
             // Starts even while the user types or moves the mouse; input idle no longer gates it.
             // Same short-circuit order as the single condition it replaces, so each clause can name itself in the phrase line.
-            let halRequired = !playbackActive && voiceActivity.withLock { $0.device != 0 } && config.cfg.dictation?.echoCancellation != false
             let longEnough = session.readyForAutomaticStart(halRequired: halRequired, sileroAvailable: silero.isAvailable, minSpeechMs: config.cfg.minSpeechMs)
             let modeSet = !(config.cfg.dictation?.superwhisperMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            let idle = speaking && longEnough && modeSet && !session.inOtherSpeakerCooldown ? MacInputActivity.idleSeconds() : nil
+            // Why: keep the first indication through gaps in this phrase; 30 ms frames can miss a 32 ms score.
+            let onset = previousEnergy && energy && (!halRequired || hal) && sileroProbs.contains { $0 >= SpeechGate.threshold }
+            voiceOnset = !longEnough && !playbackActive && session.hasSpeech && (onset || shown == .listening)
+                && modeSet && options?.enabled == true && !session.inOtherSpeakerCooldown && automaticWakeBlock(requireVoice: false) == nil
+            let idle = speaking && longEnough && modeSet && !session.inOtherSpeakerCooldown
+                ? (Replay.enabled ? 0 : MacInputActivity.idleSeconds()) : nil
             let origin = idle.flatMap { NoWakePolicy.onSpeech(options, idleSeconds: $0, inFollowupWindow: session.inFollowupWindow) }
             if speaking {
                 session.phraseOutcome = !longEnough ? "shorter than minSpeechMs"
@@ -2098,9 +2324,11 @@ final class Listener {
                     : !modeSet ? "superwhisperMode unset"
                     : idle == nil ? "input idle unavailable" : origin == nil ? "NoWakePolicy.onSpeech nil" : "allowed but no audio"
             }
-            if let origin {
+            if let origin, earlyMatch == nil, heardDuringAutomatic == nil {
                 if session.phraseForOtherApp {
                     session.phraseOutcome = "automatic wake blocked: phrase began while another app held the microphone"
+                } else if !seg.sourceReady {
+                    session.phraseOutcome = "automatic wake blocked: no independent voice during playback"
                 } else if !automaticWakeAllowed(playbackActive: playbackActive, playbackSuppressed: playbackSuppressed) {
                     if lastAutomaticBlock == Listener.noVoiceActivity { session.holdPhraseForVoice() }
                     if let block = lastAutomaticBlock, (config.cfg.skipWhileMicInUseBy ?? []).contains(where: { block == Listener.micHeldBy($0) }) { session.phraseForOtherApp = true }
@@ -2114,67 +2342,69 @@ final class Listener {
                         // Finish only: the user is mid-task elsewhere and their Escape belongs to that app. The finish key is the manual
                         // stop for when the stop word is misheard.
                         dictation = Dictation(samples: samples, generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, origin: origin)
-                        Hotkeys.begin(finishOnly: true)
+                        let playing = playbackActive || seg.mixedWithPlayback
+                        dictation?.checks.observe(playback: playing, independent: !playing || seg.heardIndependent)
+                        if Replay.enabled { Replay.mark("auto-open") }
+                        if dictation?.checks.sourceReady == true { armRecordingKeys() }
                         log("dictation session: automatic \(origin.fields) \(sidField(dictation?.sessionID))")
                         endPhrase("session opened \(sidField(dictation?.sessionID))")
                         continue
                     }
                 }
             }
-            // Experimental early wake (cfg.earlyWakeMs): STT on the open utterance before the hangover. A transcript that
-            // starts with a wake word and continues opens the dictation now; a bare wake word at a short gap fires now.
-            if event == nil, let buf = seg.probe() {
-                let began = Date()
-                let energySilentMs = seg.energySilent * frameLen * 1000 / Int(rate)
-                let voiceSilentMs = seg.voiceSilentMs
-                guard let tr = try? await transcribe(buf, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) else { continue }
-                guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
-                let earlyOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: MacInputActivity.idleSeconds())
-                log("dictation recognition: complete id=\(takeRecognitionId()) \(earlyOrigin.fields) \(sidField(nil))")
-                let stt = Int(Date().timeIntervalSince(began) * 1000)
-                let early = wakeVerdict(tr, sets: wakeSets(config.cfg), tailSilentFrames: seg.probeSilentFrames, closed: false)
-                // No transcript text: this line is logged with noWakeWord on too, where speech text stays out of the log.
-                log("wake probe: sttMs=\(stt) energySilentMs=\(energySilentMs) silentMs=\(seg.tailSilentFrames * frameLen * 1000 / Int(rate)) sileroSilentMs=\(voiceSilentMs.map(String.init) ?? "-") bufMs=\(buf.count * 1000 / Int(rate)) hit=\(early != nil)")
-                guard let early else { continue }
+            if let (buf, tr, early, stt) = earlyMatch {
                 let hit = early.start
                 let earlyAction = early.action
                 let start = config.cfg.dictation == nil && earlyAction == nil ? nil : hit
                 guard start != nil || hit == nil else { continue } // a continuing transcript without dictation is not a wake
                 if earlyAction != nil, handoffBusy.withLock({ $0 }) { log("action skipped: previous dictation still in flight"); continue }
+                if !Replay.enabled, earlyAction == nil, let excluded = config.cfg.dictation?.excludeBundleIDs, !excluded.isEmpty,
+                   let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, excluded.contains(id) {
+                    log("dictation skipped: \(id) is excluded"); continue
+                }
                 if let busy = micInUse(by: config.cfg.skipWhileMicInUseBy ?? []) { log("skipped: \(busy) is using the microphone"); continue }
-                if config.cfg.dictation?.noWakeWord?.enabled != true { log("early: \(tr.text)\(earlyAction.map { " action=\($0.name)" } ?? "")  [buf \(buf.count * 1000 / Int(rate)) ms, stt \(stt) ms]") }
+                if earlyAction?.target == nil, config.cfg.dictation?.noWakeWord?.enabled != true { log("early: \(tr.text)\(earlyAction.map { " action=\($0.name)" } ?? "")  [buf \(buf.count * 1000 / Int(rate)) ms, stt \(stt) ms]") }
+                let stickyCapture: StickySession? = early.sticky ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
+                guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
+                let awaitingWakeRelease = seg.voiceSilentMs == 0
+                let targetPlayback = seg.targetPlayback
                 seg.reset()
                 if let start {
-                    let stickyCapture: StickySession? = early.sticky ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
-                    dictation = Dictation(samples: trimmed(buf, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, action: earlyAction, sticky: stickyCapture)
+                    dictation = Dictation(samples: trimmed(buf, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, action: earlyAction, wakeAudio: buf, sticky: stickyCapture)
                     log("dictation started early (cut at \(Int(start.cutAt * 1000)) ms)\(earlyAction.map { " action=\($0.name)" } ?? "")")
-                    Hotkeys.begin()
+                    armRecordingKeys()
                 } else if config.cfg.dictation != nil || earlyAction != nil {
-                    let stickyCapture: StickySession? = early.sticky ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
-                    dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: earlyAction, sticky: stickyCapture)
+                    dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: earlyAction, wakeAudio: buf, sticky: stickyCapture)
+                    dictation?.awaitingWakeRelease = awaitingWakeRelease
                     if earlyAction != nil, UserDefaults.standard.bool(forKey: soundKey) {
                         actionWakeChime?.play()
                         dictation?.deafFrames = frames(ms: 600)
                     }
                     log("dictation started early (waiting for text)\(earlyAction.map { " action=\($0.name)" } ?? "")")
-                    Hotkeys.begin()
+                    armRecordingKeys()
                 } else {
                     Macrowhisper.prepare(config.cfg.macrowhisper)
                     Platform.runMacAction(config.cfg)
                 }
+                if earlyAction?.target != nil { dictation?.targetPlayback = targetPlayback }
                 continue
             }
-            guard let event else { continue }
+            guard let event, seg.wakeAllowed else { continue }
             // Only a dictation listens for a stop word at the end of a long utterance.
             if case .tail = event { continue }
             let (u, isHead) = switch event { case let .utterance(u): (u, false); case let .head(u): (u, true); case .tail: ([], false) }
-            config.reloadIfChanged()
-            DictationJournal.bind(config.cfg.dictation?.journalDir, journalTaskFile: config.cfg.dictation?.journalTaskFile,
-                                  fallback: journalFallback)
+            if !Replay.enabled {
+                config.reloadIfChanged()
+                DictationJournal.bind(config.cfg.dictation?.journalDir, journalTaskFile: config.cfg.dictation?.journalTaskFile,
+                                      fallback: journalFallback)
+            }
             seg.cfg = config.cfg
             let transcript: Transcript
-            let began = Date()
-            do { transcript = try await transcribe(u, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) } catch {
+            let began = automaticBegan ?? Date()
+            do {
+                if let heardDuringAutomatic { transcript = heardDuringAutomatic }
+                else { transcript = try await transcribe(u, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) }
+            } catch {
                 log(config.cfg.dictation?.noWakeWord?.enabled == true ? "transcribe failed" : "transcribe failed: \(error)")
                 // Over-cap head that timed out / failed STT: same trap as empty/no-wake; lift the floor (Windows RebaseFloor).
                 if isHead { rebaseFloorAfterNoWake(&seg) }
@@ -2183,10 +2413,10 @@ final class Listener {
             guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
             let t = transcript.text
             let strictMatch = speaksWake(transcript)
-            let relaxed = !strictMatch && !isHead && config.cfg.dictation?.noWakeWord?.relaxedReadingDistance2 == true
+            let relaxed = !strictMatch && !isHead && !transcript.beginsWithQuote && config.cfg.dictation?.noWakeWord?.relaxedReadingDistance2 == true
                 && !(config.cfg.dictation?.superwhisperMode?.isEmpty ?? true)
                 && macRelaxedWake(t, wakeWords: config.cfg.wakeWords)
-            let recognitionOrigin = WakeOrigin(rule: relaxed ? .relaxedD2 : .strict, inputIdleSeconds: MacInputActivity.idleSeconds())
+            let recognitionOrigin = WakeOrigin(rule: relaxed ? .relaxedD2 : .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds())
             let recognitionId = takeRecognitionId()
             if !isHead { WakeMissLabel.shared.observe(id: recognitionId, origin: recognitionOrigin, at: Date()) }
             log("dictation recognition: complete id=\(recognitionId) \(recognitionOrigin.fields) \(sidField(nil))")
@@ -2198,7 +2428,8 @@ final class Listener {
                 if isHead { rebaseFloorAfterNoWake(&seg) }
                 continue
             }
-            if !isHead, (config.cfg.stopWords ?? []).map(normalize).contains(t) {
+            let stopWords = config.cfg.stopWords ?? []
+            if !isHead, stopWords.map(normalize).contains(t), stopWordStart(transcript, stopWords: stopWords) != nil {
                 if let busy = micInUse(by: config.cfg.skipWhileMicInUseBy ?? []) {
                     // Only when observed busy. Prefer a stop-only URL: mic state can change before delivery.
                     if config.cfg.dictation?.noWakeWord?.enabled != true { log("heard: \(t)  -> stop \(busy)") }
@@ -2212,7 +2443,7 @@ final class Listener {
             let hit = verdict != nil && verdict?.action == nil && verdict?.start == nil
             if verdict == nil, !isHead { keepMiss(u, text: t, dir: config.cfg.dictation?.missCaptureDir) }
             // Utterance length shows whether the VAD holds on past the word; stt is recognizer time.
-            if config.cfg.dictation?.noWakeWord?.enabled != true { log("heard: \(t)\(hit ? "  -> wake" : "")  [utt \(u.count * 1000 / Int(rate)) ms, stt \(Int(Date().timeIntervalSince(began) * 1000)) ms]") }
+            if verdict?.action?.target == nil, config.cfg.dictation?.noWakeWord?.enabled != true { log("heard: \(t)\(hit ? "  -> wake" : "")  [utt \(u.count * 1000 / Int(rate)) ms, stt \(Int(Date().timeIntervalSince(began) * 1000)) ms]") }
             let start = verdict?.action != nil || config.cfg.dictation == nil ? nil : verdict?.start
             if let action = verdict?.action {
                 guard !handoffBusy.withLock({ $0 }) else {
@@ -2223,23 +2454,24 @@ final class Listener {
                 }
                 if let start = verdict?.start {
                     dictation = Dictation(samples: trimmed(u, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true,
-                                          action: action)
+                                          action: action, wakeAudio: u)
                     log("dictation started (cut at \(Int(start.cutAt * 1000)) ms) -> action \(action.name)")
                 } else {
-                    dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: action)
+                    dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: action, wakeAudio: u)
                     if UserDefaults.standard.bool(forKey: soundKey) {
                         actionWakeChime?.play()
                         dictation?.deafFrames = frames(ms: 600)
                     }
                     log("dictation started (waiting for text) -> action \(action.name)")
                 }
-                Hotkeys.begin()
+                if action.target != nil { dictation?.targetPlayback = seg.targetPlayback }
+                armRecordingKeys()
                 continue
             }
             if !hit && start == nil && relaxed, recognitionOrigin.inputIdleSeconds != nil,
                automaticWakeAllowed(playbackActive: playbackActive, playbackSuppressed: playbackSuppressed) {
                 dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, origin: recognitionOrigin)
-                Hotkeys.begin()
+                armRecordingKeys()
                 log("dictation session: wake-only \(recognitionOrigin.fields) \(sidField(dictation?.sessionID))")
                 continue
             }
@@ -2261,25 +2493,36 @@ final class Listener {
                 Platform.runMacAction(config.cfg)
                 continue
             }
-            if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+            if !Replay.enabled, let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
                config.cfg.dictation?.excludeBundleIDs?.contains(id) == true {
                 log("dictation skipped: \(id) is excluded"); continue
             }
+            let stickyCapture: StickySession? = verdict?.sticky == true ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
+            guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
             if let start {
-                let stickyCapture: StickySession? = verdict?.sticky == true ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
                 dictation = Dictation(samples: trimmed(u, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, sticky: stickyCapture)
                 log("dictation started (cut at \(Int(start.cutAt * 1000)) ms)")
             } else {
-                let stickyCapture: StickySession? = verdict?.sticky == true ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
                 dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, sticky: stickyCapture)
                 // Only here: in a one-breath dictation the user is already talking and the sound would be recorded.
-                if UserDefaults.standard.bool(forKey: soundKey) {
+                if !Replay.enabled, UserDefaults.standard.bool(forKey: soundKey) {
                     NSSound(named: "Tink")?.play()
                     dictation?.deafFrames = frames(ms: 600) // frames queued during STT predate the sound, so leave margin
                 }
                 log("dictation started (waiting for text)")
             }
-            Hotkeys.begin()
+            armRecordingKeys()
+        }
+        if Replay.enabled {
+            guard !stopCheck.pending, dictation == nil else { log("replay: unfinished dictation or stop check"); exit(1) }
+            Replay.mark("drained")
+            Replay.mark("playback\t\(replayPlayback)\t\(replaySuppressed)")
+            // Transcribe the cut body after the timed run, without invoking any delivery or history code.
+            if let replayBody, !replayBody.isEmpty {
+                let body = try? await transcribe(replayBody, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
+                Replay.mark("body\t\(body?.text ?? "")")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { Replay.mark("end"); exit(0) }
         }
     }
 
@@ -2297,11 +2540,11 @@ final class Listener {
         return block == nil
     }
 
-    private func automaticWakeBlock(playbackActive: Bool = false, playbackSuppressed: Bool = false) -> String? {
+    private func automaticWakeBlock(playbackActive: Bool = false, playbackSuppressed: Bool = false, requireVoice: Bool = true) -> String? {
         if localHistoryState.withLock({ $0.busy }) { return "previous recording still transcribing" }
         if playbackActive {
             if playbackSuppressed { return "playback echo suppressed" }
-        } else if config.cfg.dictation?.echoCancellation != false && !voiceRecentlyActive() {
+        } else if requireVoice && config.cfg.dictation?.echoCancellation != false && !voiceRecentlyActive() {
             return Listener.noVoiceActivity
         }
         if let busy = micInUse(by: config.cfg.skipWhileMicInUseBy ?? [], failClosed: true) { return Listener.micHeldBy(busy) }
@@ -2354,13 +2597,18 @@ final class Listener {
             log("dictation recognition: complete id=\(takeRecognitionId()) \(d.origin.fields) \(sidField(d.sessionID))")
             let text = transcript.runs.map(\.text).joined()
             if d.origin.isAutomatic || d.action != nil {
-                DictationJournal.note(d.sessionID, delivery: .history)
+                // Why: an unverified action may be recovered locally, never redirected to another recipient.
+                DictationJournal.note(d.sessionID, delivery: d.action == nil ? .history : .action)
                 DictationHistory.shared.add(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy)
                 return
             }
             await deliverThenJournal(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy) {
                 if let sticky = d.sticky {
-                    await deliverSticky(sticky, text: text)
+                    func current() -> Bool {
+                        localHistoryState.withLock { $0.generation == generation } && DictationHistory.shared.generation == historyGeneration
+                    }
+                    await deliverSticky(sticky, text: text, stillCurrent: current)
+                    if sticky.state.deliveries == 0 && (Task.isCancelled || !current()) { return nil }
                     return sticky.journalDelivery
                 }
                 let target = d.target
@@ -2394,9 +2642,15 @@ final class Listener {
                         log("dictation dropped: automatic audio had no speech reason=\(token) \(sidField(d.sessionID))")
                         return
                     }
-                } catch { log("speech gate failed; handing off anyway: \(error)") }
+                } catch {
+                    guard d.checks.canSkipFailedCheck else {
+                        log("dictation dropped: speech unverified during playback \(sidField(d.sessionID))")
+                        return
+                    }
+                    log("speech gate failed; handing off anyway: \(error)")
+                }
                 guard SpeakerGate.accepts(d.samples, cfg: config.cfg) else {
-                    log("dictation dropped: automatic audio was another speaker reason=\(token) \(sidField(d.sessionID))")
+                    log("dictation dropped: automatic speaker not verified reason=\(token) \(sidField(d.sessionID))")
                     return
                 }
                 // Silero still hears a voiced cough as speech. Whisper and Apple Speech each invent their own words for it,
@@ -2411,7 +2665,13 @@ final class Listener {
                             log("dictation dropped: automatic audio had no agreed words reason=\(token) \(sidField(d.sessionID))")
                             return
                         }
-                    } catch { log("word agreement failed; handing off anyway: \(error)") }
+                    } catch {
+                        guard d.checks.canSkipFailedCheck else {
+                            log("dictation dropped: words unverified during playback \(sidField(d.sessionID))")
+                            return
+                        }
+                        log("word agreement failed; handing off anyway: \(error)")
+                    }
                 }
                 guard let generation = claimLocalHistory(d) else { log("local history transcription busy; recording discarded \(sidField(d.sessionID))"); return }
                 defer { localHistoryState.withLock { $0.busy = false } }
@@ -2425,7 +2685,8 @@ final class Listener {
                 reportDelivery(.processing)
                 let outcome = await handoff(d.samples, cfg: cfg, target: NSWorkspace.shared.frontmostApplication,
                                             action: nil, origin: origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
-                                            stillCurrent: { self.localHistoryState.withLock { $0.generation == generation } }, whisperRMS: whisperRMS)
+                                            stillCurrent: { self.localHistoryState.withLock { $0.generation == generation }
+                                                && DictationHistory.shared.generation == d.historyGeneration }, whisperRMS: whisperRMS)
                 if outcome == .notDispatched { await transcribeToHistory(d, generation: generation) }
                 reportDelivery(outcome == .noResult ? .failed : .done)
             }
@@ -2442,14 +2703,57 @@ final class Listener {
         }
         Task {
             defer { handoffBusy.withLock { $0 = false } }
+            if let target = d.action?.target {
+                // Why: Superwhisper can rewrite the send instruction or auto-paste it into the frontmost app.
+                let ui = MacTargetUI()
+                reportDelivery(.processing)
+                let generation = d.captureGeneration
+                let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
+                let speakerAllowed = SpeakerGate.accepts(d.samples, cfg: config.cfg, forTarget: true)
+                guard speakerAllowed else {
+                    log("dictation dropped: target speaker not verified \(sidField(d.sessionID))")
+                    reportDelivery(.failed)
+                    return
+                }
+                let targetWords = config.cfg.macOS?.actions?.filter { $0.target != nil }.flatMap(\.wakeWords) ?? []
+                let body = d.targetPrefix == nil ? d.samples : TargetCommand.verificationAudio(d.samples, whisperRMS: whisperRMS)
+                // Why: both recordings are immutable. Neither recognition needs to wait for the other's result.
+                let prepared = d.targetRead?.body.take(body, locale: locale)
+                async let bodyResult = try? transcribe(body, locale: locale, prepared: prepared)
+                var full: Transcript?
+                if let prefix = d.targetPrefix, token != "MaximumDuration" {
+                    let audio = prefix + d.samples
+                    full = try? await transcribe(audio, locale: locale, prepared: d.targetRead?.full?.take(audio, locale: locale))
+                }
+                guard let transcript = await bodyResult else {
+                    reportDelivery(.failed)
+                    return
+                }
+                let text = transcript.runs.map(\.text).joined()
+                var complete = running && token != "MaximumDuration"
+                if d.targetPrefix != nil, complete {
+                    let command = TargetCommand(text, targetWords: targetWords)
+                    complete = full.map { command?.matches($0, target: target, sets: wakeSets(config.cfg), targetWords: targetWords) == true } ?? false
+                }
+                let delivered = await deliverVoiceTarget(target, transcript: text, samples: d.samples,
+                    sessionID: d.sessionID, origin: d.origin, expectedGeneration: d.historyGeneration,
+                    speakerVerified: speakerAllowed, complete: complete && d.targetPlayback != .unverified, targetWords: targetWords,
+                    stillCurrent: { [localHistoryState] in localHistoryState.withLock { $0.generation == generation } }, ui: ui)
+                reportDelivery(delivered ? .done : .failed)
+                return
+            }
             var d = d
             d.samples = SpeakerGate.withoutOtherSpeakers(d.samples, cfg: config.cfg)
+            let generation = d.captureGeneration
             reportDelivery(.processing)
             let outcome = await handoff(d.samples, cfg: cfg, target: d.target,
-                                        action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy, sticky: d.sticky, whisperRMS: whisperRMS)
+                                        action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
+                                        stillCurrent: { self.localHistoryState.withLock { $0.generation == generation }
+                                            && DictationHistory.shared.generation == d.historyGeneration }, sticky: d.sticky, whisperRMS: whisperRMS)
             if outcome == .notDispatched { await storeLocal(d) }
             let fellBack = d.sticky?.state.phase == .fellBack
-            reportDelivery(outcome == .noResult || fellBack ? .failed : .done)
+            let withheldAction = d.action != nil && outcome == .notDispatched
+            reportDelivery(outcome == .noResult || fellBack || withheldAction ? .failed : .done)
         }
     }
 
@@ -2538,6 +2842,7 @@ func playStopSound() {
 /// every other glyph is static, so a hidden HUD costs nothing.
 final class HUDGlyphView: NSView {
     private(set) var glyph: HUDLabel = .waiting
+    private var pendingReplayDraw = false
     /// The waking action's icon: drawn instead of the mic while .waiting, and under a red dot while .recording, so an
     /// action dictation stays distinct from a plain one; nil draws the usual glyph.
     var actionImage: NSImage? { didSet { needsDisplay = true } }
@@ -2550,6 +2855,7 @@ final class HUDGlyphView: NSView {
         // A glyph that reappears after the HUD hid starts its animation from zero, so a second dictation pulses again.
         if self.glyph != glyph || ticker == nil { began = Date() }
         self.glyph = glyph
+        pendingReplayDraw = Replay.enabled
         let animated = glyph == .recording || glyph == .autoRecording || glyph == .processing
         if animated, ticker == nil {
             ticker = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.needsDisplay = true }
@@ -2571,6 +2877,13 @@ final class HUDGlyphView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let side = min(bounds.width, bounds.height)
         guard side > 0 else { return }
+        // AppKit drawing completion only. The compositor and physical panel are unobserved.
+        defer {
+            if pendingReplayDraw, window?.isVisible == true {
+                Replay.mark("draw\t\(glyph.rawValue)")
+                pendingReplayDraw = false
+            }
+        }
         if glyph == .waiting || glyph == .recording, let actionImage {
             actionImage.draw(in: bounds)
             if glyph == .recording {
@@ -2599,9 +2912,11 @@ final class HUDGlyphView: NSView {
 
     private func color(for glyph: HUDLabel) -> NSColor {
         switch glyph {
-        case .waiting: return Ink.white.withAlphaComponent(0.65)
+        case .listening: return Ink.white.withAlphaComponent(0.65)
+        case .waiting: return Ink.white
         case .recording, .failed: return Ink.red
         case .autoRecording: return Ink.blue
+        case .stopping: return NSColor(srgbRed: 1, green: 179 / 255, blue: 64 / 255, alpha: 1)
         case .done, .saved: return Ink.green
         case .processing: return Ink.white.withAlphaComponent(0.9)
         case .paused: return Ink.gray
@@ -2621,6 +2936,13 @@ final class HUDGlyphView: NSView {
     private func drawGlyph() {
         let color = color(for: glyph)
         switch glyph {
+        case .listening:
+            let waveform = NSBezierPath()
+            for (i, height) in [4, 10, 16, 10, 4].enumerated() {
+                waveform.move(to: NSPoint(x: 4 + 4 * i, y: 12 - height / 2))
+                waveform.line(to: NSPoint(x: 4 + 4 * i, y: 12 + height / 2))
+            }
+            stroke(waveform, color, width: 2)
         case .waiting:
             mic(color)
         case .resumed:
@@ -2639,6 +2961,10 @@ final class HUDGlyphView: NSView {
                                         width: 11 + 10 * pulse, height: 11 + 10 * pulse)).fill()
             color.setFill()
             NSBezierPath(ovalIn: NSRect(x: 6.5, y: 6.5, width: 11, height: 11)).fill()
+        case .stopping:
+            stroke(NSBezierPath(ovalIn: NSRect(x: 3, y: 3, width: 18, height: 18)), color)
+            color.setFill()
+            NSBezierPath(rect: NSRect(x: 8, y: 8, width: 8, height: 8)).fill()
         case .processing:
             let track = NSBezierPath()
             track.appendArc(withCenter: NSPoint(x: 12, y: 12), radius: 8.5, startAngle: 0, endAngle: 360, clockwise: false)
@@ -2726,7 +3052,9 @@ enum DirectRunEnd { case done, failed, cancelled, superseded }
 final class HUD {
     private let glyphView = HUDGlyphView()
     private lazy var panel: NSPanel = {
-        let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 64, height: 40),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        p.animationBehavior = .none
         p.level = .statusBar
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         p.ignoresMouseEvents = false
@@ -2752,8 +3080,12 @@ final class HUD {
             glyphView.heightAnchor.constraint(equalToConstant: 22),
         ])
         p.contentView = bg
+        bg.layoutSubtreeIfNeeded()
         return p
     }()
+
+    // Why: build the panel now so the first dictation shows it without setup delay.
+    init() { _ = panel }
 
     private var shown = 0
     private var phase = Listener.Phase.idle
@@ -2771,7 +3103,7 @@ final class HUD {
     }
 
     func historyAvailable() {
-        guard phase != .recording && phase != .waiting && phase != .followup,
+        guard phase == .idle || phase == .ended,
               DictationHistory.shared.snapshot().first?.showsSavedIndicator == true else { return }
         deliver(.saved)
     }
@@ -2827,13 +3159,6 @@ final class HUD {
             }
             return
         }
-        // A glyph change on the visible pill fades, so it reads as the same HUD changing its icon.
-        if panel.isVisible, glyphView.glyph != view.label, let layer = glyphView.layer {
-            let fade = CATransition()
-            fade.type = .fade
-            fade.duration = 0.15
-            layer.add(fade, forKey: "glyph")
-        }
         glyphView.show(view.label)
         if let expiry = view.expiry {
             let mine = shown
@@ -2851,6 +3176,7 @@ final class HUD {
         let size = NSSize(width: 64, height: 40)
         panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 12, width: size.width, height: size.height), display: true)
         panel.orderFrontRegardless()
+        panel.displayIfNeeded()
     }
 }
 

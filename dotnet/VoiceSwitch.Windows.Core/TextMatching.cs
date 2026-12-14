@@ -1,16 +1,39 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace VoiceSwitch.Windows.Core;
 
 public static class TextMatching
 {
     private static readonly HashSet<char> Punctuation = new("、。,.!?！？「」");
+    internal const string TrailingPunctuation = " 、。,.!?！？\t\n\r　";
+
+    internal static bool WithdrawsDelivery(string instruction) =>
+        Regex.IsMatch(Normalize(instruction),
+            "^いいえ|保留(?:に)?して(?!いた|いる|います)|(?:送り|貼り|入れ)ません|"
+            + "(?:(?:送信|転送|送付|入力|貼り付け)(?:する)?|送る)(?:こと|の(?:方|ほう)?)?(?:だけ)?[はをも]?(?:一旦|いったん|まだ|しばらく)?"
+            + "(?:(?:いた)?しません|保留(?!中|の|解除)|見送(?:ります|って|る)|止めて|とめて|待って|お待ち(?:ください|下さい))") ||
+        Regex.IsMatch(Regex.Replace(instruction, @"\s+", ""),
+            "(?:送ら|貼ら|入れ|貼り付け)(?:な[いく]|ず)|(?:送信|転送|入力|貼り付け)(?:は|を)?(?:しな[いく]|せず|するな|禁止|不要)"
+            + "|送るな|貼るな|入れるな|キャンセル|取り?消|やめ[てる]|中止|やっぱり|(?:じゃ|では)な[いく]|訂正");
 
     public static string Normalize(string value)
     {
         // Recognizers capitalize Latin words ("ST") while configs are typed in lowercase.
         var chars = value.Where(c => !char.IsWhiteSpace(c) && !Punctuation.Contains(c)).Select(char.ToLowerInvariant);
         return new string(chars.ToArray());
+    }
+
+    // Why: Normalization removes Japanese quotation marks, so inspect the original command boundary first.
+    internal static bool StartsQuoted(string text) =>
+        "「『“\"".Contains(text.TrimStart().FirstOrDefault());
+
+    internal static bool EndsQuoted(string text)
+    {
+        var trimmed = text.AsSpan().TrimEnd(TrailingPunctuation);
+        return !trimmed.IsEmpty && ("」』”\"".Contains(trimmed[^1])
+            || trimmed.LastIndexOfAny("「『“") > trimmed.LastIndexOfAny("」』”")
+            || trimmed.Count("\"".AsSpan()) % 2 != 0);
     }
 
     // ー (U+30FC) is outside the folded range on purpose: MS-IME and SAPI both keep it in readings.
@@ -40,7 +63,7 @@ public static class TextMatching
     public static RuntimeDecision Decide(string recognizedText, VoiceSwitchConfig config)
     {
         var text = Normalize(recognizedText);
-        if (text.Length == 0)
+        if (text.Length == 0 || StartsQuoted(recognizedText) || EndsQuoted(recognizedText))
         {
             return RuntimeDecision.Ignore(text);
         }

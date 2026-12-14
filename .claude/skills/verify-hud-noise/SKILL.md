@@ -17,7 +17,7 @@ Users reported the mic HUD staying on screen for good after dictating (2026-10-2
 
 ## Status
 
-**A 案の表示規則に同期し、今回の検査で性質に合格**（60 状態、終了コード 0、2026-10-31）。`HudVisible` は `dict = "auto"`（8316b74 以降、未確認の自動セッションは灰色 `.waiting`、確認後は青 `.autoRecording`。2026-12-08 に確認後だけの式から直した）。待機中のフレーズの灰色マイクはモデル外。`maxSeconds` 終了時の `rebaseFloorAfterNoWake(&seg)` は維持している。2026-12-08 から表示式が未確認の自動セッションも含むので、この再調整を外す変異は `HUD の性質` に違反する（下の変異検査）。
+**A 案の表示規則に同期し、今回の検査で性質に合格**（60 状態、終了コード 0、2026-10-31）。`HudVisible` は `dict = "auto"`（8316b74 以降、未確認の自動セッションは灰色の波形 `.listening`、確認後は青 `.autoRecording`。2026-12-08 に確認後だけの式から直した）。待機中のフレーズの灰色の波形はモデル外。`maxSeconds` 終了時の `rebaseFloorAfterNoWake(&seg)` は維持している。2026-12-08 から表示式が未確認の自動セッションも含むので、この再調整を外す変異は `HUD の性質` に違反する（下の変異検査）。
 
 過去の実機確認（今回の再実行ではない）：`../verify-voice-switch-mac` の定常雑音音源では、再調整ありで `dictation vad: floor rebased floor=0.0010->0.0080 threshold=0.0240` の後に `hud: hidden` が続き、新しいセッションが開かなかった。再調整なしでは `ended by maxSeconds` の直後に再開するセッションが続いた。
 
@@ -56,7 +56,7 @@ Sync commit: `cf89a2f` の作業ツリー（未コミット）。`de4c434` の�
 | maxSeconds end → `floorHigh` | `if reason == "maxSeconds", d.origin.isAutomatic, !d.confirmed { rebaseFloorAfterNoWake(&seg) }` just before `dictation = nil` |
 | idle path opening | `MacDictationSession.noteSpeech()` while speaking, `readyForAutomaticStart` (Silero `heardVoice` when available, else `hasReachedMinimumSpeech`), `NoWakePolicy.onSpeech`, `automaticWakeAllowed()`, `dictation = Dictation(...)` then `continue` |
 | idle path `head` → `floorHigh` | `rebaseFloorAfterNoWake(&seg)` on an over-cap head (the three call sites after the opening block) |
-| `HudVisible` | `dict = "auto"`（未確認は灰色 `.waiting`、確認後は青 `.autoRecording`）。ウェイクの本文待ちとフレーズ待機の灰色マイクはこのモデルの対象外 |
+| `HudVisible` | `dict = "auto"`（未確認は灰色の波形 `.listening`、確認後は青 `.autoRecording`）。ウェイクの本文待ちとフレーズ待機の灰色の波形はこのモデルの対象外 |
 
 Bounds (`HudNoise.cfg`): `MinSpeech = 1`, `Cap = 2`, `Hang = 1`, `EndSilence = 2`, `MaxAge = 4` frames. They keep the code's order (`minSpeechMs` 300 ms < `maxSeconds + hangover` 2.8 s < `maxSeconds` 60 s; `hangoverMs` < `endSilenceMs`), not its sizes.
 
@@ -92,8 +92,8 @@ The user prefers a code-level fix over threshold or floor tuning (2026-10-29): v
 
 ## Not covered
 
-- 無音を挟む物音（キーボード、ドア）：この性質は部屋の音が安定することを仮定する。未確認のセッションが開けば灰色 `.waiting` が出る（モデルの `HudVisible` に含む）。物音単独の点滅は `../verify-hud-blip` で検査する。
-- 未確認の自動セッションが繰り返し開く退行は、灰色 `.waiting` が出続けるので 2026-12-08 から `HudHidesWhenNobodyTalks` が検出する（再調整を外す変異で違反）。
+- 無音を挟む物音（キーボード、ドア）：この性質は部屋の音が安定することを仮定する。未確認のセッションが開けば灰色の波形 `.listening` が出る（モデルの `HudVisible` に含む）。物音単独の点滅は `../verify-hud-blip` で検査する。
+- 未確認の自動セッションが繰り返し開く退行は、灰色の波形 `.listening` が出続けるので 2026-12-08 から `HudHidesWhenNobodyTalks` が検出する（再調整を外す変異で違反）。
 - `delivery` glyphs (`processing`, `done`, `saved`, `failed`) and their expiry timers; `.ended`'s 1.5 s; `notify` paused/resumed. These expire on their own and are left out.
 - Superwhisper's own recording (`delivery = .recording`, `followDirectSuperwhisper`): a HUD left on after direct Superwhisper use is not modeled.
 - The voice activity gate (`minVoiceSeconds`, `lastAutomaticBlock`), the speaker gate, `skipWhileMicInUseBy`, the follow-up window, early wake, wake-word dictations, stop words (see `ce14722`) and the window stop check.

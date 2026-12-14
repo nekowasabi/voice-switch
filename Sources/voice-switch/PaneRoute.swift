@@ -46,14 +46,33 @@ func parsePanes(_ text: String) -> [PaneLabel]? {
     return panes
 }
 
-/// A pane hits when any non-empty label is a case-insensitive substring of the utterance.
-/// Labels are the title, the window name, `pane_current_command`, and any allowlisted agent
-/// name in `agents` for that pane id. `lowercased()` matches Python `str.casefold` for the proof utterances.
-/// `agents` is injected by the caller. On Linux, `discoverAgentNames()` fills it from `/proc`.
-/// Mac has no `/proc`, so the map stays empty and only title, window, and current command match
-/// until a Mac equivalent exists. No Mac build is claimed.
+/// Why: a quoted denial can be the message. Only words outside balanced quotes control delivery.
+func unquotedInstruction(_ utterance: String) -> String? {
+    var instruction = ""
+    var quotes: [Character] = []
+    for ch in utterance {
+        if ch == "「" || ch == "『" {
+            quotes.append(ch == "「" ? "」" : "』")
+            instruction.append(" ")
+        } else if ch == "」" || ch == "』" {
+            guard quotes.popLast() == ch else { return nil }
+        } else if quotes.isEmpty {
+            instruction.append(ch)
+        }
+    }
+    return quotes.isEmpty ? instruction : nil
+}
+
+public func deliveryInstruction(_ utterance: String) -> String? {
+    guard let instruction = unquotedInstruction(utterance), !withdrawsDelivery(instruction) else { return nil }
+    return instruction
+}
+
 func matchingPanes(_ utterance: String, _ panes: [PaneLabel], agents: [String: [String]] = [:]) -> [PaneLabel] {
-    let folded = utterance.lowercased()
+    let memo = #"(?:^|[、。])メモ|メモ(?:$|[、。.!?！？]|だけ|として|して|する|に(?:残|保存))"#
+    guard let instruction = deliveryInstruction(utterance),
+          instruction.filter({ !$0.isWhitespace }).range(of: memo, options: .regularExpression) == nil else { return [] }
+    let folded = instruction.lowercased()
     return panes.filter { pane in
         var labels = [pane.title, pane.window, pane.command]
         labels.append(contentsOf: agents[pane.id] ?? [])
@@ -80,7 +99,7 @@ func tmuxSocketPath() -> String? {
 
 /// Walk `/proc/*/environ` for `TMUX_PANE=%N` on this tmux socket. The process command is `comm`
 /// and argv0's basename, each cut to 16 characters, and only the allowlist is kept.
-/// Returns pane id -> agent names. Empty when `/proc` is absent (Mac).
+/// Mac has no `/proc`, so only the pane's title, window and command are available there.
 func discoverAgentNames() -> [String: [String]] {
     let proc = "/proc"
     var isDir: ObjCBool = false
@@ -578,10 +597,7 @@ func scanLog(_ panes: [PaneLabel], matchKey: String) -> String {
     return "tmux: scan panes=\(n) cand=[\(shown.joined(separator: " "))] key=\"\(key)\""
 }
 
-/// One log line per dictation, e.g. `tmux: hits=2 jev=%2@0.87 -> send %2 (jev narrowed)`.
-/// Returns the same RouteResult Windows `TmuxPaneRouter.RouteAsync` does (the disposition for Decide).
-/// False when no tmux pane matches locally. Then routeDictation never sends to a pane (decideRoute case 0), so the
-/// journal can record superwhisper's paste before DictationHistory.add. True leaves the route to routeDictation.
+/// A preview of the current catalog only. Delivery uses its own single snapshot.
 public func dictationMayRouteToPane(_ text: String) -> Bool {
     guard let panes = fetchPanes() else { return false }
     return !matchingPanes(text, panes, agents: discoverAgentNames()).isEmpty
@@ -593,7 +609,7 @@ public func routeDictation(_ text: String) async -> RouteResult {
     let hits = matchingPanes(text, panes, agents: agents)
     let pick: JevPick?
     let jevField: String
-    switch await jevPick(text, panes, agents: agents) {
+    switch hits.isEmpty ? .off : await jevPick(text, panes, agents: agents) {
     case .off:
         pick = nil
         jevField = "off"
@@ -652,15 +668,8 @@ public func routeDictation(_ text: String) async -> RouteResult {
 /// text went before DictationHistory.add sees it, so a row a pane or Superwhisper's auto-paste delivered never reaches triage.
 /// Nil when nothing was routed (history refused the row).
 public func deliverWakeDictation(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int, policy: AutomaticTranscriptPolicy,
-                          originalRetained: Bool = false, history: DictationHistory = .shared, mayRoute: (String) -> Bool = dictationMayRouteToPane,
+                          originalRetained: Bool = false, history: DictationHistory = .shared,
                           route: (String) async -> RouteResult = routeDictation) async -> RouteResult? {
-    guard mayRoute(text) else {
-        // No pane matches locally, so route never sends (decideRoute case 0); it still logs the scan.
-        DictationJournal.note(id, delivery: .paste)
-        guard history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy,
-                          originalRetained: originalRetained) else { return nil }
-        return await route(text)
-    }
     var result = RouteResult.notRouted
     guard await deliverThenJournal(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy,
                                    originalRetained: originalRetained, history: history, attempt: {
@@ -683,13 +692,16 @@ extension JournalDelivery {
 /// first (a clear while Superwhisper ran means drop it), then the attempt runs, and the journal records what the attempt says
 /// happened before DictationHistory.add. An attempt that delivered nothing answers .history, so triage still sees the row.
 /// A clear during the attempt keeps the text out of the list but still journals it (attempted: it cannot be taken back).
-/// Nil when history refused the text; the attempt has not run then.
+/// An attempt cancelled before touching the target returns nil and never enters triage.
 @discardableResult
 public func deliverThenJournal(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy,
                                originalRetained: Bool = false, history: DictationHistory = .shared,
-                               attempt: () async -> JournalDelivery) async -> JournalDelivery? {
-    guard history.admits(text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
-    let delivery = await attempt()
+                               attempt: () async -> JournalDelivery?) async -> JournalDelivery? {
+    guard history.beginDelivery(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
+    guard let delivery = await attempt() else {
+        history.cancelDelivery(id)
+        return nil
+    }
     DictationJournal.note(id, delivery: delivery)
     history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy, attempted: true,
                 originalRetained: originalRetained)

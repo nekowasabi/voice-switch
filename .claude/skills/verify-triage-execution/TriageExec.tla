@@ -162,7 +162,7 @@ Retry(u) == /\ alive /\ stage[u] \in {"unknown", "failed"} /\ verdict[u] = inten
             /\ stage' = Set(stage, u, "approved")
             /\ UNCHANGED <<intent, intentRoute, picked, route, runRoute, verdict, verified, persisted, runs, runKind, graced, userOK, dismissed, dRuns, alive, crashes>>
 
-ConfirmDone(u) == /\ alive /\ stage[u] = "unknown"
+ConfirmDone(u) == /\ alive /\ stage[u] \in {"unknown", "failed"}
                   /\ stage' = Set(stage, u, "done")
                   /\ persisted' = Set(persisted, u, "done")
                   /\ UNCHANGED <<intent, intentRoute, picked, route, runRoute, verdict, verified, runs, runKind, graced, userOK, retries, dismissed, dRuns, alive, crashes>>

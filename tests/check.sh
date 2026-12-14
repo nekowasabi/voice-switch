@@ -46,6 +46,7 @@ step "superwhisper mode proof (source anchors)" python3 scripts/superwhisper_mod
 step "grokbot swift mirror (baseline)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py baseline
 step "grokbot swift mirror (grokbot)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py grokbot
 step "sticky anchors (model to code)" sh .claude/skills/verify-sticky-mode/anchors.sh
+model "voice control statecharts and Swift traces" python3 tests/voice-control/check.py
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
 # side-by-side steps: verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
 model "tla+ send path" sh .claude/skills/verify-triage-execution/check.sh design
@@ -61,9 +62,9 @@ model "tla+ mic fallback" sh .claude/skills/verify-mic-fallback/check.sh
 model "tla+ mic live (zeros)" sh .claude/skills/verify-mic-live/check.sh .claude/skills/verify-mic-live/MicLive.tla Design
 model "tla+ mic port (windows)" sh .claude/skills/verify-mic-port-windows/check.sh .claude/skills/verify-mic-port-windows/MicPortWindows.tla Design
 model "tla+ sticky delivery" sh .claude/skills/verify-sticky-mode/check.sh
-# Why: these prove the models above still catch a removed guard, and that finding F1 still stands (R11: nothing ran them).
+# Why: removing a guard, including the F1 terminal guard, must still produce a counterexample.
 model "tla+ sticky breaks" sh .claude/skills/verify-sticky-mode/break.sh
-model "tla+ sticky finding F1" sh .claude/skills/verify-sticky-mode/finding.sh
+model "tla+ sticky field fallback regression" sh .claude/skills/verify-sticky-mode/finding.sh
 model "tla+ hud blip break" sh .claude/skills/verify-hud-blip/break.sh
 model "tla+ boundary (mac utterance)" sh .claude/skills/verify-voice-switch-mac/boundary/check.sh
 model "tla+ boundary break" sh .claude/skills/verify-voice-switch-mac/boundary/break.sh
@@ -87,11 +88,20 @@ step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
 step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.sh
 step "journal append" bash .claude/skills/verify-journal-append/run.sh check
 step "swift macOS dictation session" sh tests/macos/MacDictationSession/run.sh
+step "wake timing and word boundaries" sh tests/macos/WakeStart/run.sh
+step "wake completion after the last syllable" sh tests/macos/WakePrediction/run.sh
+step "stop timing and cancellation" sh tests/macos/StopWord/run.sh
+step "playback reference and output changes" sh tests/macos/SystemAudioTap/run.sh
+step "voice control scoring" python3 tests/voice-control/test_score.py
+if [ "${full}" = false ]; then
+    step "Jev memo and Muse routes" python3 tests/triage_muse_cases.py
+fi
 step "swift playback echo canceller" sh tests/macos/PlaybackEchoCanceller/run.sh
 step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
 step "swift HUD view" sh tests/macos/HudView/run.sh
 step "swift pane triage (DeliveredNotListed)" sh tests/macos/PaneTriage/run.sh
 step "swift wake action triage (unsent action reopened)" sh tests/macos/WakeActionTriage/run.sh
+step "swift voice target (simulated field and send key)" sh tests/macos/VoiceTarget/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh
@@ -103,6 +113,7 @@ step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
 # dotnet/VoiceSwitch.Windows.Core into the same obj/ as the wake allowances step, so both start after those end.
 wait
 step "swift --check names unknown keys (real binary)" sh tests/macos/ConfigUnknownKeys/binary.sh
+step "isolated replay and HUD timing" python3 tests/voice-control/replay_test.py
 step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
 wait
 failed=""

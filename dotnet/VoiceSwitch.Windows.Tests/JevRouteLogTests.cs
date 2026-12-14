@@ -45,6 +45,8 @@ internal static class JevRouteLogTests
         var paste = RouteResult.NotRouted;
         var cases = new (string Name, string Dictation, bool Key, Func<HttpResponseMessage>[] Replies, string[] Expected, RouteResult Result)[]
         {
+            ("withdrawn before Jev", "editorに「非公開」を送らないで", true, [], ["tmux: hits=0 jev=off body=- -> skip (no pane matched)"], paste),
+            ("memo before Jev", "「editor」を含むメモだけ保存して", true, [], ["tmux: hits=0 jev=off body=- -> skip (no pane matched)"], paste),
             ("no key", Quoted, false, [], ["tmux: hits=1 jev=off body=quoted -> send %1 (unique hit)"], sent),
             ("no key, body", Unquoted, false, [], ["tmux: hits=1 jev=off body=no body pick -> skip (no send body for %1; not sending)"], noBody),
             ("pane pick", Quoted, true, [Pane("%1")], ["tmux: hits=1 jev=%1@0.90 body=quoted -> send %1 (unique hit)"], sent),

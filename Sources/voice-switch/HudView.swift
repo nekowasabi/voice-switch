@@ -1,12 +1,12 @@
 /// Every HUD glyph, drawn as a vector path so the HUD no longer depends on emoji artwork. Windows DictationHud.cs
 /// mirrors these names and shapes; only the drawing code differs per platform.
 public enum HUDLabel: String, CaseIterable, Sendable {
-    case followup, waiting, recording, autoRecording, processing, done, failed, saved, paused, resumed
+    case followup, listening, waiting, recording, autoRecording, stopping, processing, done, failed, saved, paused, resumed
 }
 
 /// The listener's dictation phase. `stopping`: a stop word was heard and the dictation is waiting the moment that confirms it.
 /// `autoRecording`: an automatic (no wake word) recording, drawn blue so it reads apart from one the user started.
-public enum DictationPhase: CaseIterable, Sendable { case idle, waiting, recording, autoRecording, stopping, ended, followup }
+public enum DictationPhase: CaseIterable, Sendable { case idle, listening, waiting, recording, autoRecording, stopping, ended, followup }
 
 /// What superwhisper is doing with a recording, beside the listener's own phase.
 public enum DeliveryState: CaseIterable, Sendable { case recording /* superwhisper's own mic recording */, processing, done, failed, saved }
@@ -24,9 +24,9 @@ package func menuBarStatus(listening: Bool, reviewCount: Int, retry: Bool) -> (t
 public func hudView(phase: DictationPhase, delivery: DeliveryState?, notice: HUDLabel?) -> (label: HUDLabel, expiry: Double?)? {
     if let notice { return (notice, 1) }
     return switch (phase, delivery) {
+    case (.listening, _): (.listening, nil)
     case (.waiting, _): (.waiting, nil)
-    // The same glyph a confirmed stop shows, so the user sees the stop word land the moment it is recognized.
-    case (.stopping, _): (.processing, nil)
+    case (.stopping, _): (.stopping, nil)
     case (.autoRecording, _): (.autoRecording, nil)
     case (.recording, _), (_, .recording?): (.recording, nil)
     case (_, .processing?): (.processing, nil)

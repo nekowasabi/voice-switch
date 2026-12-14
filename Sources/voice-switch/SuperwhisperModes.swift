@@ -90,7 +90,13 @@ public func superwhisperAutoPasteDisabled(_ wanted: String?, modeJsons: [String]
 // Why: a size or similarity threshold misses one changed digit. Keep decimal points and signs significant.
 private func changedTranscript(_ original: String, _ polished: String, replacements: [String: String]?) -> Bool {
     func content(_ text: String) -> String {
-        text.filter { $0 != "、" && $0 != "。" }.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Why: joining 十、五 changes the number, but a kanji numeral can also belong to an approved name.
+        var result = ""
+        for part in text.split(whereSeparator: { $0 == "、" || $0 == "。" }) {
+            if result.last?.isNumber == true && part.first?.isNumber == true { result.append("、") }
+            result.append(contentsOf: part)
+        }
+        return result.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     func numericParts(_ text: String) -> [String] {
         let characters = CharacterSet.decimalDigits.union(CharacterSet(charactersIn: "+-−.％%＋－．"))
@@ -138,16 +144,19 @@ public func protectedTranscriptModes(_ names: [String]?) -> Set<String> {
 /// onRun hears "started id=<run>" once per new run folder and "result id=<run> kind=<case>" when one is read, never the text.
 public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<String> = [], waitForLLM: Bool = false,
                         preserveTranscriptModeNames: [String]? = nil, transcriptReplacements: [String: String]? = nil,
+                        requireSingleRecording: Bool = false, restoreFocus: () async -> Void = {},
                         onRetained: () -> Void = {},
                         onRun: (String) -> Void = { _ in }) async -> String? {
     let protected = protectedTranscriptModes(preserveTranscriptModeNames)
     var early: (id: String, text: String)?
     var seen: Set<String> = []
     var observedFolders: Set<String> = []
-    for _ in 0 ..< 300 {
+    for poll in 0 ..< 300 {
+        // Why: checking focus and the result together avoids a fixed two-second delay for a ready recording.
+        if poll < 20 { await restoreFocus() }
         // Count folders across polls. A second writer may not have finished meta.json or may disappear.
         let folders = recordingFolders(in: dir, since: since, excluding: previousRuns)
-        if !protected.isEmpty { observedFolders.formUnion(folders) }
+        if requireSingleRecording || !protected.isEmpty { observedFolders.formUnion(folders) }
         if observedFolders.count > 1 {
             onRun("multiple new recordings, result withheld")
             return nil
@@ -187,7 +196,7 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                     return text
                 }
                 // The newest judged run is ours; an older finished run must not stand in while it waits.
-                if protected.isEmpty { early = (name, text) }
+                if !requireSingleRecording && protected.isEmpty { early = (name, text) }
                 break runs
             }
         }

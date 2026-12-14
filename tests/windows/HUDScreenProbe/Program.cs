@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using VoiceSwitch.Windows;
 using VoiceSwitch.Windows.Core;
 using VoiceSwitch.Windows.Tray;
 
@@ -48,12 +49,29 @@ internal static class Program
                          {
                              (DictationPhase.Waiting, HudGlyph.Waiting),
                              (DictationPhase.Recording, HudGlyph.Recording),
+                             (DictationPhase.Stopping, HudGlyph.Stopping),
+                             (DictationPhase.Recording, HudGlyph.Recording),
+                             (DictationPhase.Stopping, HudGlyph.Stopping),
                              (DictationPhase.Ended, HudGlyph.Processing)
                          })
                 {
                     hud.Show(phase);
                     Check(IsWindowVisible(hud.Handle), $"{phase}: native HUD window is hidden.");
                     Check(hud.VisibleGlyph == want, $"{phase}: glyph is {hud.VisibleGlyph?.ToString() ?? "none"}, wanted {want}.");
+                    if (phase == DictationPhase.Stopping)
+                    {
+                        foreach (var delivery in Enum.GetValues<DeliveryState>())
+                        {
+                            hud.Deliver(delivery);
+                            Check(hud.VisibleGlyph == want, $"A late {delivery} covered the pending stop.");
+                        }
+                        using var image = new Bitmap(hud.Width, hud.Height);
+                        hud.DrawToBitmap(image, hud.ClientRectangle);
+                        bool OrangeAt(int offset) => image.GetPixel(image.Width / 2 + offset, image.Height / 2)
+                            is { R: 255, G: 179, B: 64 };
+                        Check(OrangeAt(0) && !OrangeAt(image.Height / 4) && OrangeAt(image.Height * 3 / 8),
+                            "Stopping: expected an orange square, a gap and an orange ring.");
+                    }
                     Check(GetWindowRect(hud.Handle, out var rectangle), "GetWindowRect failed.");
                     var actual = Rectangle.FromLTRB(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom);
                     var expected = new Rectangle(area.Left + (area.Width - hud.Width) / 2,

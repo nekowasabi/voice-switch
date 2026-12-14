@@ -293,11 +293,11 @@
       "id": "dictation_finish_cancel_shortcuts",
       "macos": {
         "file": "Sources/voice-switch/MacApp.swift",
-        "markers": ["enum Hotkeys", "case finish, cancel", "Hotkeys.take()", "swallowUp"]
+        "markers": ["enum Hotkeys", "st.keys.request(command)", "wakeCont.yield(.command(sessionID))", "Hotkeys.end() == .cancel", "finishReasonToken(\"hotkey\")", "swallowUp"]
       },
       "windows": {
         "file": "dotnet/VoiceSwitch.Windows/DictationRuntime.cs",
-        "markers": ["hotkeys.Take()", "DictationCommand.Cancel", "FinishReason.FinishCommand", "hotkeys?.End()"]
+        "markers": ["hotkeys.Take(out var actionName)", "DictationCommand.Cancel", "FinishReason.FinishCommand", "hotkeys?.End()"]
       }
     },
     {

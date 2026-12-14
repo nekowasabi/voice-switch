@@ -34,6 +34,7 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("automatic audio without a verified no-auto-paste mode falls back to unpasted local history", () => Check(NoWakeTests.ControlledMode())),
     ("clearing history invalidates pending transcription", () => Check(NoWakeTests.ClearPendingHistory())),
     ("automatic wake gates and immutable provenance", () => Check(NoWakeTests.WakeRules())),
+    ("enrolled speaker requires enough audio and a working model", () => Check(NoWakeTests.EnrolledSpeakerRequired())),
     ("automatic recording shows 録音中 only once two recognizers agree, drops a cough they disagree on, hands off when they fail, and pastes when ended by the stop word", () => Check(NoWakeTests.AutomaticWordAgreement())),
     ("an automatic session is dropped, not handed off, once Superwhisper starts recording during it", () => Check(NoWakeTests.AutomaticYieldsToSuperwhisperMidSession())),
     ("automatic runtime repeats sessions, fails closed on idle or microphone uncertainty, yields to a spoken wake word, records fragmented speech from its start, and logs playback-vs-mic levels at start and end", () => Check(NoWakeTests.AutomaticRuntime())),
@@ -44,6 +45,13 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("automatic delivery tries Superwhisper first and keeps only history; wake delivery skips history", () => Check(NoWakeTests.AutomaticDelivery())),
     ("wake telemetry records idle contexts without transcript text", () => Check(NoWakeTests.Telemetry())),
     ("stop verdict names standalone, trailing, window, tail and a probe's heard stop", () => Check(StopWindowTests.VerdictNamesTheStopKind())),
+    ("voice control excludes silent preroll from the periodic wake probe", () => Check(VoiceControlTests.ProbeExcludesPreroll())),
+    ("voice control trims the longest stop with the first body, even in one breath", () => Check(VoiceControlTests.FirstBodyStop())),
+    ("voice control keeps quoted commands and a stop followed by more words", () => Check(VoiceControlTests.QuotedAndEmbeddedWords())),
+    ("voice control opens the wake wait during automatic recording before the utterance closes", () => Check(VoiceControlTests.EarlyAutomaticWake())),
+    ("voice control distinguishes a pause after a short wake from punctuation after the body", () => Check(VoiceControlTests.ShortWakePause())),
+    ("voice control follows a playback change before a wake and retries a missing reference", () => Check(VoiceControlTests.PlaybackChange())),
+    ("voice control keeps resumed speech when a stop window arrives late", () => Check(VoiceControlTests.ResumedAfterWindow())),
     ("a body head that completes after Finish reset the session logs no text", () => Check(StopWindowTests.StaleBodyHeadStaysPrivate())),
     ("handoff root decision keeps the short-path resolver's answer as given", () => Check(HandoffRootTests.DecisionKeepsTheShortName())),
     ("a real 8.3 short name of an intake-unsafe folder reaches Superwhisper unexpanded", HandoffRootTests.RealShortNameReachesSuperwhisper),
@@ -134,8 +142,11 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("dictation action icon follows Waiting and Recording and clears on other phases", () => Check(DictationActionIconFollowsWaitingAndRecording())),
     ("dictation phases follow lone wake ended by stop word", () => Check(DictationPhasesFollowLoneWakeEndedByStop())),
     ("dictation phase stays recording when the wake word is repeated while waiting", () => Check(DictationPhaseStaysRecordingOnRepeatedWake())),
-    ("dictation phase ends when a recording probe hears the stop word, before the hangover closes it", () => Check(DictationPhaseEndsWhenProbeHearsStop())),
-    ("dictation phase returns to recording when the closed utterance is not the stop the probe heard", () => Check(DictationPhaseReturnsToRecordingWhenHeardStopIsNotConfirmed())),
+    ("dictation phase ends on confirmed stop before the handoff runs", () => Check(DictationPhaseEndsOnConfirmedStop())),
+    ("dictation phase stays recording when a probe's stop is not confirmed", () => Check(DictationPhaseStaysRecordingOnUnconfirmedStop())),
+    ("dictation phase clears a pending stop after a recognition error", () => Check(DictationPhaseClearsFailedStop())),
+    ("dictation phase drops a pending or late stop on the first resumed frame", () => Check(DictationPhaseResumesAfterStopProbe())),
+    ("dictation phase keeps Escape during a pending stop and clears it before the next session", () => Check(DictationPhaseCancelsPendingStop())),
     ("dictation phases follow lone wake ended by start timeout", () => Check(DictationPhasesFollowLoneWakeStartTimeout())),
     ("dictation runtime end silence counts from when the body is applied", () => Check(DictationRuntimeEndSilenceCountsFromBodyApplied())),
     ("dictation runtime start timeout counts from when the wake is applied", () => Check(DictationRuntimeStartTimeoutCountsFromWakeApplied())),
@@ -154,13 +165,15 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("dictation hotkeys load preferences with per-key fallback", () => Check(DictationHotkeysLoadPreferencesWithFallback())),
     ("config pauseShortcut loads and parses as a key chord", () => Check(ConfigPauseShortcutParses())),
     ("dictation hotkeys swallow armed presses and their key ups", () => Check(DictationHotkeysSwallowArmedPressesAndKeyUps())),
+    ("dictation hotkeys preserve a cancel between polling and submission", () => Check(VoiceControlTests.LateCancel())),
     ("dictation hotkeys armed finish-only take the toggle key and pass Escape", () => Check(DictationHotkeysFinishOnlyPassesEscape())),
     ("the toggle key ends a shown automatic dictation and pastes it", () => Check(NoWakeTests.AutomaticFinishKeyPastesOnceShown())),
     ("the toggle key passes through to Superwhisper while an automatic session is unconfirmed", () => Check(NoWakeTests.AutomaticFinishKeyPassesThroughUntilConfirmed())),
     ("Escape reaches the app during an automatic dictation", () => Check(NoWakeTests.AutomaticEscapeReachesTheApp())),
     ("dictation hotkey finish while recording submits FinishCommand", () => Check(DictationHotkeyFinishWhileRecordingSubmitsFinishCommand())),
     ("dictation hotkey cancel while recording submits nothing", () => Check(DictationHotkeyCancelWhileRecordingSubmitsNothing())),
-    ("dictation hotkey finish while waiting without speech is ignored", () => Check(DictationHotkeyFinishWhileWaitingIsIgnored())),
+    ("dictation hotkey finish leaves an empty wait without a timeout or submission", () => Check(DictationHotkeyFinishWhileWaiting())),
+    ("dictation hotkey replaces automatic audio with a new addressed recording", () => Check(VoiceControlTests.ActionDuringAutomatic())),
     ("dictation hotkey finish after speech hands off before the body is recognized", () => Check(DictationHotkeyFinishAfterSpeechHandsOffBeforeBody())),
     ("dictation hotkeys disarm when the runtime stops mid-dictation", () => Check(DictationHotkeysDisarmWhenRuntimeStopsMidDictation())),
     ("dictation stop sound rings once on stop and not on a lone wake", () => Check(DictationStopSoundRingsOnStopOnly())),
@@ -207,6 +220,12 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("config loads dictation.echoCancellation and defaults it on", () => Check(ConfigLoadsEchoCancellation())),
     ("echo-cancelled capture downsamples 48 kHz stereo and 44.1 kHz mono to 16 kHz mono at the same level", () => Check(EchoCancelledDownsamplerKeepsRateAndLevel())),
     ("config loads windows.actions and rejects invalid ones", () => Check(ConfigLoadsWindowsActions())),
+    ("voice target config accepts one exact destination and rejects ambiguous actions", () => Check(VoiceTargetTests.Config())),
+    ("voice target wake requires the spoken phrase and keeps the whole command", () => Check(VoiceTargetTests.StrictWake())),
+    ("voice target only sends explicit commands and preserves quoted text", () => Check(VoiceTargetTests.Intent())),
+    ("voice target delivery bypasses auto-paste and performs a single directed send", () => Check(VoiceTargetTests.Delivery())),
+    ("voice target keeps history without sending through changed or ambiguous controls", () => Check(VoiceTargetTests.StopsSafely())),
+    ("voice target runs from synthetic capture without Superwhisper dispatch", () => Check(VoiceTargetTests.Runtime(DictationRuntimeTestConfig(), TwoUtteranceFrames()))),
     ("wake action URL carries the text as one input item", () => Check(WakeActionUrlCarriesInput())),
     ("wake action URL with default inputParam stays byte-identical to input=", () => Check(WakeActionUrlDefaultInputParamStaysByteIdentical())),
     ("wake action inputParam=text puts the dictation in text=", () => Check(WakeActionInputParamTextPutsDictationInText())),
@@ -234,7 +253,8 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("dictation handoff WAV keeps at most 120 ms of quiet before the first speech", () => Check(DictationHandoffWavTrimsQuietHead())),
     ("whisper handoff WAV keeps soft edges but no wake, stop or excess room noise", () => Check(WhisperHandoffKeepsSoftEdges())),
     ("whisper handoff skips silence, room noise and a click", () => Check(WhisperHandoffSkipsNoise())),
-    ("dictation handoff restores focus 20 times before polling", () => Check(DictationHandoffRestoresFocusBeforePolling())),
+    ("dictation handoff restores focus through 20 polls for a slow result", () => Check(DictationHandoffRestoresFocusWhilePolling(20))),
+    ("dictation handoff accepts a result at the first focus check", () => Check(DictationHandoffRestoresFocusWhilePolling(1))),
     ("superwhisper result preserves dictation only for the selected modes", SuperwhisperResultFixture),
     ("superwhisper result waits for the final pair from the new recording", () => Check(SuperwhisperResultHandoff())),
     ("superwhisper result keeps the second cleanup mode in automatic history only", () => Check(SuperwhisperResultHandoff(automatic: true))),
@@ -1640,16 +1660,17 @@ static bool SegmenterProbeFiresAtGapsAndGrowth()
     var off = Trace(new Segmenter(Config(null)), (7, false), (17, true), (12, false));
     var actionGaps = Trace(new Segmenter(Config(null) with { Windows = new WindowsActions([new WakeAction("progress", ["プログレス"], "alter://action/1")]) }), (7, false), (40, true), (12, false));
     var growth = new Segmenter(Config(300));
-    var beforeReset = Trace(growth, (7, false), (17, true));
+    var beforeReset = Trace(growth, (7, false), (20, true));
     growth.Reset();
-    var afterReset = Trace(growth, (7, false), (3, true));
+    var afterReset = Trace(growth, (7, false), (10, true));
     var capped = new Segmenter(Config(10000, maxSeconds: 0.5));
     var skippedProbes = Trace(capped, (7, false), (40, true), (2, false));
     return gaps.SequenceEqual(["25:12480:960", "28:13920:2400"])
         && off.Count == 0
         && actionGaps.SequenceEqual(["48:23520:960", "51:24960:2400"])
-        && beforeReset.SequenceEqual(["9:4800:0", "19:9600:0"])
-        && afterReset.SequenceEqual(["9:4800:0"])
+        // Why: the probe retains the seven preroll frames but only the subsequent speech starts its timer.
+        && beforeReset.SequenceEqual(["16:8160:0", "26:12960:0"])
+        && afterReset.SequenceEqual(["16:8160:0"])
         && capped.IsSkipping
         && skippedProbes.Count == 0;
 }
@@ -2945,42 +2966,125 @@ static bool DictationPhaseStaysRecordingOnRepeatedWake()
 // TwoUtteranceFrames: "wakebody" opens the body, the second utterance (frames 27-38) is answered by closedKind. Probes of the
 // first utterance hear only body text; probes of the second hear the stop word. The pause after frame 40 lets the 60 ms gap probe land,
 // the one after frame 49 the closed utterance, before EOF skips the loop-bottom phase publish.
-static (int Code, string Output, IReadOnlyList<DictationPhase> Phases, IReadOnlyList<DictationAudio> Submissions) RunStopProbe(int? earlyWakeMs, string closedKind)
+static (int Code, string Output, IReadOnlyList<DictationPhase> Phases, IReadOnlyList<DictationAudio> Submissions, int StopSounds) RunStopProbe(int? earlyWakeMs, string closedKind)
 {
     var secondUtterance = 26L * Segmenter.FrameLength;
-    var recognizer = new ScriptedDictationRecognizer(request => Task.FromResult(Utterance(request,
-        request.Range.End <= secondUtterance ? (request.Extent == RecognitionExtent.Probe ? "body" : "wakebody")
-        : request.Extent == RecognitionExtent.Probe ? "stop" : closedKind)));
-    var observer = new PhaseRecorder();
+    var recognizer = new ScriptedDictationRecognizer(request =>
+    {
+        if (request.Range.End <= secondUtterance)
+            return Task.FromResult(Utterance(request, request.Extent == RecognitionExtent.Probe ? "body" : "wakebody"));
+        if ((closedKind == "error" && request.Extent == RecognitionExtent.ClosedUtterance)
+            || (closedKind == "probe-error" && request.TailSilenceSamples == DictationBoundaries.PrefixGapSamples))
+            throw new InvalidOperationException("failed stop check");
+        return Task.FromResult(Utterance(request, request.Extent == RecognitionExtent.Probe || closedKind == "stop" ? "stop" : "body"));
+    });
+    using var phasePublished = new SemaphoreSlim(0);
+    var observer = new PhaseRecorder(_ => phasePublished.Release());
     var handoff = new RecordingDictationHandoff();
+    int[] pauses = earlyWakeMs is null ? [24] : [24, 40, closedKind == "probe-error" ? 43 : 49];
     var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(endSilenceMs: 1200) with { EarlyWakeMs = earlyWakeMs },
-        new FixturePcmCapture(TwoUtteranceFrames(), [24, 40, 49]), recognizer, handoff, dryRun: true, observer);
+        new FixturePcmCapture(TwoUtteranceFrames(), pauses) { WaitAfterFrame = phasePublished.WaitAsync }, recognizer, handoff, dryRun: true, observer);
     var code = RunWithCapturedConsole(runtime, TimeSpan.FromSeconds(5), out var output);
-    return (code, output, observer.Phases.ToArray(), handoff.Submissions.ToArray());
+    return (code, output, observer.Phases.ToArray(), handoff.Submissions.ToArray(), observer.StopSounds);
 }
 
-static bool DictationPhaseEndsWhenProbeHearsStop()
+static bool DictationPhaseEndsOnConfirmedStop()
 {
     var early = RunStopProbe(10000, "stop");
     var today = RunStopProbe(null, "stop");
     var lines = early.Output.Split('\n');
+    var stopping = Array.FindIndex(lines, line => line.Contains("dictation phase: Stopping", StringComparison.Ordinal));
     var ended = Array.FindIndex(lines, line => line.Contains("dictation phase: Ended", StringComparison.Ordinal));
-    var closed = Array.FindLastIndex(lines, line => line.Contains("extent=ClosedUtterance", StringComparison.Ordinal) && line.Contains("enqueued", StringComparison.Ordinal));
+    var probe = Array.FindLastIndex(lines, line => line.Contains("extent=Probe", StringComparison.Ordinal) && line.Contains("complete", StringComparison.Ordinal));
+    var closed = Array.FindLastIndex(lines, line => line.Contains("extent=ClosedUtterance", StringComparison.Ordinal) && line.Contains("complete", StringComparison.Ordinal));
+    var handoff = Array.FindIndex(lines, line => line.Contains("dictation handoff:", StringComparison.Ordinal));
     return early.Code == 0 && today.Code == 0
-        && ended >= 0 && closed >= 0 && ended < closed
-        && early.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Ended])
+        && stopping >= 0 && stopping < closed && probe >= 0 && probe < closed && closed < ended && ended < handoff
+        && early.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Ended])
+        && today.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Ended])
+        && early.StopSounds == 1 && today.StopSounds == 1
         && early.Submissions.Select(audio => (audio.Reason, audio.Range)).SequenceEqual(today.Submissions.Select(audio => (audio.Reason, audio.Range)))
         && early.Submissions.Single().Reason == FinishReason.StandaloneStop;
 }
 
-static bool DictationPhaseReturnsToRecordingWhenHeardStopIsNotConfirmed()
+static bool DictationPhaseStaysRecordingOnUnconfirmedStop()
 {
     var early = RunStopProbe(10000, "body");
     var today = RunStopProbe(null, "body");
     return early.Code == 0 && today.Code == 0
-        && early.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Ended, DictationPhase.Recording, DictationPhase.Idle])
+        && early.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Recording, DictationPhase.Idle])
+        && today.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Idle])
+        && early.StopSounds == 0 && today.StopSounds == 0
         && early.Submissions.Select(audio => (audio.Reason, audio.Range)).SequenceEqual(today.Submissions.Select(audio => (audio.Reason, audio.Range)))
         && early.Submissions.Single().Reason == FinishReason.Silence;
+}
+
+static bool DictationPhaseClearsFailedStop() =>
+    new[] { "error", "probe-error" }.All(failure =>
+    {
+        var result = RunStopProbe(10000, failure);
+        return result.Code == 0 && result.StopSounds == 0 && result.Output.Contains("failed stop check")
+            && result.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Recording, DictationPhase.Idle])
+            && result.Submissions is [{ Reason: FinishReason.Silence }];
+    });
+
+static bool DictationPhaseResumesAfterStopProbe()
+{
+    bool Run(bool late)
+    {
+        var frames = TwoUtteranceFrames().Take(41).ToList();
+        AddFramesWithSample(frames, 6, 7000);
+        AddFrames(frames, 12, loud: false);
+        using var phasePublished = new SemaphoreSlim(0);
+        var observer = new PhaseRecorder(_ => phasePublished.Release());
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recognizer = new ScriptedDictationRecognizer(async request =>
+        {
+            if (request.Range.End == 41L * Segmenter.FrameLength)
+            {
+                if (late) await resumed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                return Utterance(request, "stop");
+            }
+            return Utterance(request, request.Range.End == 25L * Segmenter.FrameLength ? "wakebody" : "body");
+        });
+        var handoff = new RecordingDictationHandoff();
+        int[] pauses = late ? [24] : [24, 40, 41];
+        var capture = new FixturePcmCapture(frames, pauses) { WaitAfterFrame = phasePublished.WaitAsync };
+        var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig() with { EarlyWakeMs = 10000 },
+            capture, recognizer, handoff, dryRun: true, observer);
+        var code = RunWithCapturedConsole(runtime, TimeSpan.FromSeconds(5), out _, line =>
+        {
+            if (line.Contains($"speech-onset at={41 * Segmenter.FrameLength}")) resumed.TrySetResult();
+        });
+        return code == 0 && resumed.Task.IsCompleted && observer.StopSounds == 0
+            && observer.Phases.SequenceEqual(late ? [DictationPhase.Recording, DictationPhase.Idle]
+                : [DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Recording, DictationPhase.Idle])
+            && handoff.Submissions is [{ Reason: FinishReason.Silence } audio] && audio.Samples.Contains((short)7000);
+    }
+    return Run(late: false) && Run(late: true);
+}
+
+static bool DictationPhaseCancelsPendingStop()
+{
+    using var phasePublished = new SemaphoreSlim(0);
+    var hotkeys = new DictationHotkeys();
+    var cancelled = false;
+    var observer = new PhaseRecorder(phase =>
+    {
+        if (phase == DictationPhase.Stopping && phase.IsOpen())
+            cancelled = hotkeys.OnKey(0x1B, KeyMods.None, down: true, nowMs: 0);
+        phasePublished.Release();
+    });
+    var recognizer = new ScriptedDictationRecognizer(request => Task.FromResult(Utterance(request,
+        request.Range.End > 26L * Segmenter.FrameLength && request.Range.End <= 49L * Segmenter.FrameLength
+            ? "stop" : request.Extent == RecognitionExtent.Probe ? "body" : "wakebody")));
+    var handoff = new RecordingDictationHandoff();
+    var capture = new FixturePcmCapture(ThreeUtteranceFrames(), [24, 40, 41, 72]) { WaitAfterFrame = phasePublished.WaitAsync };
+    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig() with { EarlyWakeMs = 10000 },
+        capture, recognizer, handoff, dryRun: true, observer, hotkeys: hotkeys, readShortcuts: () => null);
+    return RunWithTimeout(runtime, TimeSpan.FromSeconds(5)) == 0 && cancelled && observer.StopSounds == 0
+        && observer.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Idle, DictationPhase.Recording, DictationPhase.Idle])
+        && handoff.Submissions is [{ Reason: FinishReason.Silence } audio] && audio.Range.Start >= 49L * Segmenter.FrameLength;
 }
 
 static bool DictationPhasesFollowLoneWakeStartTimeout()
@@ -3503,7 +3607,7 @@ static bool DictationHotkeyCancelWhileRecordingSubmitsNothing()
         && observer.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Idle]);
 }
 
-static bool DictationHotkeyFinishWhileWaitingIsIgnored()
+static bool DictationHotkeyFinishWhileWaiting()
 {
     var frames = new List<PcmFrame>();
     AddFrames(frames, 3, loud: false);
@@ -3511,17 +3615,32 @@ static bool DictationHotkeyFinishWhileWaitingIsIgnored()
     AddFrames(frames, 40, loud: false);
     var hotkeys = new DictationHotkeys();
     var swallowed = false;
+    var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var observer = new PhaseRecorder(phase =>
     {
         if (phase == DictationPhase.Waiting)
         {
             swallowed = hotkeys.OnKey(0x20, KeyMods.Control, down: true, nowMs: 0);
+            pending.TrySetResult();
         }
+        if (phase == DictationPhase.Idle && swallowed) closed.TrySetResult();
     });
     var handoff = new RecordingDictationHandoff();
-    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(startTimeoutMs: 300), new FixturePcmCapture(frames, delayAfterFrame: 24), Recognizing("wake"), handoff, dryRun: true, observer, hotkeys: hotkeys, readShortcuts: () => null);
+    var pauses = new Queue<Task>([pending.Task, closed.Task]);
+    var beforeTimeout = true;
+    var capture = new FixturePcmCapture(frames, [24, 26])
+    {
+        WaitAfterFrame = async token =>
+        {
+            var condition = pauses.Dequeue();
+            beforeTimeout &= await Task.WhenAny(condition, Task.Delay(1000, token)) == condition;
+        }
+    };
+    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(startTimeoutMs: 300), capture,
+        Recognizing("wake"), handoff, dryRun: true, observer, hotkeys: hotkeys, readShortcuts: () => null);
     return RunWithTimeout(runtime, TimeSpan.FromSeconds(5)) == 0
-        && swallowed
+        && swallowed && beforeTimeout && pauses.Count == 0
         && handoff.Submissions.Count == 0
         && observer.Phases.SequenceEqual([DictationPhase.Waiting, DictationPhase.Idle]);
 }
@@ -4696,7 +4815,7 @@ static bool WhisperHandoffSkipsNoise()
     return !sent && result.Path is null && (!Directory.Exists(root) || !Directory.EnumerateFiles(root, "*.wav").Any());
 }
 
-static bool DictationHandoffRestoresFocusBeforePolling()
+static bool DictationHandoffRestoresFocusWhilePolling(int readyAfter)
 {
     using var temp = RuntimeTemp();
     var recordings = Path.Combine(temp.Dir, "recordings");
@@ -4704,14 +4823,14 @@ static bool DictationHandoffRestoresFocusBeforePolling()
     var handoff = FakeSuperwhisper(Path.Combine(temp.Dir, "handoff"), recordings, _ => Process.GetCurrentProcess(), target =>
     {
         targets.Add(target);
-        if (targets.Count == 20)
+        if (targets.Count == readyAfter)
         {
             WriteSuperwhisperMeta(recordings, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), """{"result":"ok"}""");
         }
     });
     var result = SubmitHandoff(handoff, new DictationAudio(Guid.NewGuid(), new SampleRange(0, 1), ImmutableArray.Create<short>(1), Target: 0x1234));
     return result.Status == HandoffStatus.Transcribed
-        && targets.Count == 20
+        && targets.Count == readyAfter
         && targets.All(target => target == 0x1234);
 }
 
@@ -4799,7 +4918,7 @@ static bool SuperwhisperSwitchedAction()
     using var temp = RuntimeTemp();
     var recordings = Path.Combine(temp.Dir, "recordings");
     var modes = Directory.CreateDirectory(Path.Combine(temp.Dir, "modes")).FullName;
-    File.WriteAllText(Path.Combine(modes, "safe.json"), """{"key":"safe","name":"匿名化","languageModelID":"model"}""");
+    File.WriteAllText(Path.Combine(modes, "safe.json"), """{"key":"safe","name":"匿名化","languageModelID":"model","autoPaste":false}""");
     File.WriteAllText(Path.Combine(modes, "plain.json"), """{"key":"plain","name":"そのまま"}""");
     var jsons = Directory.GetFiles(modes).Select(File.ReadAllText).ToArray();
     if (!SuperwhisperModes.UsesLanguageModel("safe", jsons, activeMode: "plain")
@@ -5470,8 +5589,8 @@ static bool DictationHandoffActionOpensUrl()
     var modes = Path.Combine(temp.Dir, "modes");
     var preferences = Path.Combine(temp.Dir, "preferences.json");
     Directory.CreateDirectory(modes);
-    File.WriteAllText(Path.Combine(modes, "dedicated.json"), """{"key":"new-mode-1","name":"voice_switch"}""");
-    File.WriteAllText(Path.Combine(modes, "action.json"), """{"key":"action-mode","name":"input-voice-switch"}""");
+    File.WriteAllText(Path.Combine(modes, "dedicated.json"), """{"key":"new-mode-1","name":"voice_switch","autoPaste":false}""");
+    File.WriteAllText(Path.Combine(modes, "action.json"), """{"key":"action-mode","name":"input-voice-switch","autoPaste":false}""");
     File.WriteAllText(Path.Combine(modes, "default.json"), """{"key":"default","name":"Default"}""");
     var launches = new List<string>();
     var routes = 0;
@@ -5508,6 +5627,13 @@ static bool DictationHandoffActionOpensUrl()
         var action = new WakeAction("progress", ["プログレス"], "alter://action/1?input=old&k=v", actionMode);
         var result = SubmitHandoff(handoff, new DictationAudio(Guid.NewGuid(), new SampleRange(0, 2), ImmutableArray.Create<short>(1, 2), Target: 0x42, Action: action));
         return result.Status == HandoffStatus.Transcribed ? [.. launches] : ["status " + result.Status];
+    }
+
+    foreach (var value in new[] { "true", "null", "0" })
+    {
+        File.WriteAllText(Path.Combine(modes, "other.json"), $$"""{"key":"other","autoPaste":{{value}}}""");
+        if (!Submit("voice_switch", "other").SequenceEqual(["status FailedBeforeDispatch"]) || launches.Count != 0)
+            return false;
     }
 
     const string opened = "rundll32.exe url.dll,FileProtocolHandler alter://action/1?k=v&input=%E4%BB%8A%E6%97%A5%20a%26b";
@@ -5552,7 +5678,7 @@ static bool DictationHandoffPostActionPostsText()
     var modes = Path.Combine(temp.Dir, "modes");
     var preferences = Path.Combine(temp.Dir, "preferences.json");
     Directory.CreateDirectory(modes);
-    File.WriteAllText(Path.Combine(modes, "dedicated.json"), """{"key":"new-mode-1","name":"voice_switch"}""");
+    File.WriteAllText(Path.Combine(modes, "dedicated.json"), """{"key":"new-mode-1","name":"voice_switch","autoPaste":false}""");
     File.WriteAllText(Path.Combine(modes, "default.json"), """{"key":"default","name":"Default"}""");
     File.WriteAllText(preferences, """{"activeMode":"default"}""");
     var opened = new List<string>();

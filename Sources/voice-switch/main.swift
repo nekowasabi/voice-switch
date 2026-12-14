@@ -43,9 +43,11 @@ if mode == "--enroll-speaker" {
     let hud = HUD()
     let steps: [(String, () -> Void)] = [
         ("followup", { hud.show(.followup) }),
+        ("listening", { hud.show(.listening) }),
         ("waiting", { hud.show(.waiting) }),
         ("recording", { hud.show(.recording) }),
         ("autoRecording", { hud.show(.autoRecording) }),
+        ("stopping", { hud.show(.stopping) }),
         ("processing", { hud.show(.idle); hud.deliver(.processing) }),
         ("failed", { hud.deliver(.failed) }),
         ("done", { hud.deliver(.done) }),
@@ -89,6 +91,10 @@ if mode == "--enroll-speaker" {
     }
     // Each step: what to do, how long to let timers run, and what the HUD must then show.
     let sequences: [(String, [(String, (HUD) -> Void, TimeInterval, String)])] = [
+        ("wake-during-auto", [("listening", { $0.show(.listening) }, 0.1, HUDLabel.listening.rawValue),
+                              ("waiting", { $0.show(.waiting) }, 0.1, HUDLabel.waiting.rawValue)]),
+        ("stop-resumed", [("stopping", { $0.show(.stopping) }, 0.1, HUDLabel.stopping.rawValue),
+                          ("recording", { $0.show(.recording) }, 0.1, HUDLabel.recording.rawValue)]),
         ("ended-then-done", [("ended", { $0.show(.ended) }, 0.3, HUDLabel.processing.rawValue),
                              ("done", { $0.deliver(.processing); $0.deliver(.done) }, 0.3, HUDLabel.done.rawValue),
                              ("1.3s", { _ in }, 1.0, "hidden")]),
@@ -157,7 +163,12 @@ if mode == "--enroll-speaker" {
     exit(failures.isEmpty ? 0 : 1)
 } else if mode == "--vad-selftest" {
     // Catches an app bundle that lost the Silero resource; the runtime gate itself fails open.
-    guard (try? SpeechGate.voicedWindows([Float](repeating: 0, count: Int(rate)))) == 0 else {
+    let silence = [Float](repeating: 0, count: Int(rate))
+    guard (try? SpeechGate.voicedWindows(silence)) == 0,
+          SpeakerGate.minimumScore(0.4, voicedSamples: 32000, forTarget: true) == 0.4,
+          SpeakerGate.minimumScore(0.4, voicedSamples: 32000, forTarget: false) < 0.4,
+          SpeakerGate.minimumScore(0.4, voicedSamples: 48000, forTarget: false) == 0.4,
+          !SpeakerGate.accepts(silence, cfg: Config(speakerEnrollment: "unused")) else {
         print("vad-selftest: FAILED (speech gate)")
         exit(1)
     }
@@ -180,37 +191,59 @@ if mode == "--enroll-speaker" {
     }
     dispatchMain()
 } else if mode == "--hotkey-test" {
-    Hotkeys.begin()
-    let armedUntil = Date() + 8
-    while Date() < armedUntil {
-        RunLoop.main.run(until: Date() + 0.03)
-        if let c = Hotkeys.take() { log("hotkey-test: dictation \(c == .finish ? "finished" : "cancelled") by hotkey"); break }
+    Hotkeys.begin { CFRunLoopStop(CFRunLoopGetMain()) }
+    CFRunLoopRunInMode(.defaultMode, 8, false)
+    if let c = Hotkeys.end() {
+        log("hotkey-test: dictation \(c == .finish ? "finished" : "cancelled") by hotkey")
     }
-    Hotkeys.end()
     log("hotkey-test: tap idle, keys pass through")
     RunLoop.main.run(until: Date() + 8)
     exit(0)
 } else if mode == "--simulate" {
-    guard args.count == 1 || (args.count == 3 && args[1] == "--triage-fixture") else {
-        log("usage: --simulate <audio> [--triage-fixture <fixture.json>]")
+    guard args.count == 1 || Replay.enabled || (args.count == 3 && args[1] == "--triage-fixture") else {
+        log("usage: --simulate <audio> [replay [--reference <audio>]|--triage-fixture <fixture.json>]")
         exit(1)
     }
     let fixture = try args.count == 3 ? JSONDecoder().decode(TriageService.Simulation.self,
         from: Data(contentsOf: URL(fileURLWithPath: args[2]))) : nil
     let fixtureHome = ProcessInfo.processInfo.environment["HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
-    if fixture != nil {
+    if fixture != nil || Replay.enabled {
         let nativeHome = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) }
         guard let fixtureHome, fixtureHome.resolvingSymlinksInPath().path != nativeHome,
               ProcessInfo.processInfo.environment["VOICE_SWITCH_CONFIG"]?.isEmpty == false else {
-            log("triage simulation: set an isolated HOME and VOICE_SWITCH_CONFIG")
+            log("\(Replay.enabled ? "replay" : "triage simulation"): set an isolated HOME and VOICE_SWITCH_CONFIG")
             exit(1)
         }
     }
+    if Replay.enabled {
+        guard let fixtureHome, ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] == fixtureHome.path,
+              URL(fileURLWithPath: configPath).resolvingSymlinksInPath().deletingLastPathComponent() == fixtureHome.resolvingSymlinksInPath()
+        else { log("replay: config and CFFIXED_USER_HOME must be in the isolated HOME"); exit(1) }
+    }
+    let config = try ConfigFile(path: configPath, strict: Replay.enabled)
+    if Replay.enabled {
+        guard let dc = config.cfg.dictation, dc.missCaptureDir == nil,
+              (dc.noWakeWord == nil && dc.superwhisperMode == nil) ||
+                (dc.noWakeWord?.enabled == true && dc.superwhisperMode == "replay"),
+              dc.triage == nil, config.cfg.macOS == nil, config.cfg.macrowhisper == nil,
+              SpeakerGate.evaluator(config.cfg) == nil,
+              dc.excludeBundleIDs?.isEmpty != false,
+              config.cfg.skipWhileMicInUseBy?.isEmpty != false else {
+            log("replay: expected plain wake-word dictation"); exit(1)
+        }
+        if dc.noWakeWord != nil {
+            guard ProcessInfo.processInfo.environment["VOICE_SWITCH_DISABLE_SPEECH_CPP"] == "1",
+                  FileManager.default.fileExists(atPath: WhisperGate.modelPath) else {
+                log("replay: automatic capture needs the isolated local Whisper model"); exit(1)
+            }
+        }
+    }
     let fallback = fixture == nil ? nil : fixtureHome?.appendingPathComponent("Library/Application Support/voice-switch/journal").path
-    let listener = Listener(config: try ConfigFile(path: configPath), journalFallback: fallback)
-    _ = NSApplication.shared
+    let listener = Listener(config: config, journalFallback: fallback)
+    let app = NSApplication.shared
+    if Replay.enabled { app.setActivationPolicy(.accessory); app.finishLaunching() }
     let hud = HUD()
-    listener.onPhase = { log("phase: \($0)"); hud.show($0, icon: $1) }
+    listener.onPhase = { log("phase: \($0)"); Replay.mark("show\t\($0)"); hud.show($0, icon: $1) }
     listener.onDelivery = { hud.deliver($0) }
     let dictation = listener.config.cfg.dictation
     let triage: TriageService? = MainActor.assumeIsolated {
@@ -231,13 +264,23 @@ if mode == "--enroll-speaker" {
     } else {
         Task {
             do {
-                try await ensureModel(Locale(identifier: listener.config.cfg.locale ?? "ja_JP"))
-                await listener.feed(try loadSamples(args[0]) + [Float](repeating: 0, count: Int(rate) * 5),
-                                    realtime: ProcessInfo.processInfo.environment["SIMULATE_REALTIME"] != nil)
+                if !Replay.enabled { try await ensureModel(Locale(identifier: listener.config.cfg.locale ?? "ja_JP")) }
+                var samples = try loadSamples(args[0])
+                Replay.mark("input\t\(samples.count)")
+                samples += [Float](repeating: 0, count: Int(rate) * 5)
+                var playback: [Float]?
+                if Replay.enabled, args.count == 4 {
+                    let source = try loadSamples(args[3])
+                    guard source.count <= samples.count else { log("replay: reference longer than input"); exit(1) }
+                    playback = source + [Float](repeating: 0, count: samples.count - source.count)
+                }
+                await listener.feed(samples, realtime: Replay.enabled || ProcessInfo.processInfo.environment["SIMULATE_REALTIME"] != nil,
+                                    playback: playback)
             } catch { log("fatal: \(error)"); exit(1) }
         }
     }
     withExtendedLifetime(triage) { RunLoop.main.run(until: Date() + min(40, max(1, fixture?.seconds ?? 40))) }
+    if Replay.enabled { log("replay: timed out before input drained"); exit(1) }
     exit(0)
 } else {
     if isatty(STDOUT_FILENO) == 0 {

@@ -19,7 +19,7 @@ An automatic recording should start only when the user speaks into the microphon
 
 ## Driving it with verify.sh
 
-`--simulate` feeds a file and never calls `Listener.start`, so the tap never starts and it cannot prove this feature. Use the installed app only with the user's agreement. The first start asks for permission to record system audio.
+`python3 tests/voice-control/replay.py --case video --case overlap --case auto-gap --case auto-room` で合成参照音を試せる。`--simulate` では実機の音声タップは起動しない。以下の出力機器の試験は別途実機で行う。
 
 - `VO1`: start listening, `afplay <speech.wav>` for 30 s, nobody speaks. Pass: the log has `playback tap: on rate=` and no automatic session. Control: the same with `"echoCancellation": false` must start one.
 - `VO11`: with music playing, start and stop listening; the music level must not change.
@@ -29,5 +29,5 @@ An automatic recording should start only when the user speaks into the microphon
 
 - `playback tap: unavailable (...)` names the CoreAudio step that failed. The app then relies on the HAL detector alone.
 - `playback tap: default output changed, restarting` follows a change of output device.
-- While something plays, the HAL detector is ignored. A voice passes only when the canceller calls it double talk, and the bar depends on whether the canceller has locked the playback's delay. Before the lock only a mic 1.5 times the playback's power passes, and recognition hears the rest at a tenth of its level. After it, a voice under 0.008 RMS is still treated as echo. Headphones leave no echo to lock on: on synthetic audio (music 0.115 RMS, voice 0.044 RMS, no echo) the first 4 s of speech were treated as echo. Not confirmed with a live mic; `VO12` decides it.
+- 再生中はマイク信号と参照音の遅れと相関を調べ、独立した声を遅れの確定前から通す。抑制した区間の認識用・録音用の音は無音とし、時間幅を保つ。自動起動と起動語・停止語の判定では180ミリ秒の範囲に声の検出が3回必要。出力機器の切り替え、参照の途切れ、小声、ヘッドホンも別々に試す。
 - `"echoCancellation": false` turns off both the tap and the gate.

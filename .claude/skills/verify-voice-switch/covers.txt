@@ -8,6 +8,7 @@ dotnet/VoiceSwitch.Windows.Core/SpeakerGate.cs
 dotnet/VoiceSwitch.Windows.Core/SpeechGate.cs
 dotnet/VoiceSwitch.Windows.Core/TextMatching.cs
 dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs
+dotnet/VoiceSwitch.Windows.Core/VoiceTarget.cs
 dotnet/VoiceSwitch.Windows/DictationRuntime.cs
 dotnet/VoiceSwitch.Windows/EchoCancelledCapture.cs
 dotnet/VoiceSwitch.Windows/NoiseReduction.cs
@@ -21,5 +22,6 @@ dotnet/VoiceSwitch.Windows/Tray/KeyboardHook.cs
 dotnet/VoiceSwitch.Windows/Tray/TrayHost.cs
 dotnet/VoiceSwitch.Windows/Tray/TrayIpc.cs
 dotnet/VoiceSwitch.Windows/WinMmCapture.cs
+dotnet/VoiceSwitch.Windows/WindowsVoiceTarget.cs
 dotnet/VoiceSwitch.Windows/WordAgreement.cs
 scripts/windows-say.ps1

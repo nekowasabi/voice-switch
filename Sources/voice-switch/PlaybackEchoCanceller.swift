@@ -66,6 +66,13 @@ public struct EchoFrameResult: Sendable {
     public let erleDb: Float
     public let delaySamples: Int
 
+    package var speechInput: (detection: [Float], recording: [Float]) {
+        guard playbackSuppressed else { return (vadAudio, cleaned) }
+        // Why: dropping the frame shifts the speech timestamps used to cut a stop word.
+        let silence = [Float](repeating: 0, count: cleaned.count)
+        return (silence, silence)
+    }
+
     public init(
         cleaned: [Float],
         vadAudio: [Float],
@@ -95,6 +102,7 @@ public struct EchoFrameResult: Sendable {
 /// and 50% overlap-add spectral residual echo suppression, implemented in pure Swift.
 public struct PlaybackEchoCanceller: Sendable {
     public var config: PlaybackEchoConfig
+    package private(set) var independent = false
 
     private let blockSize: Int
     private let fftSize: Int
@@ -126,6 +134,13 @@ public struct PlaybackEchoCanceller: Sendable {
     private var xHead = 0
 
     // Delay tracking
+    private static let reflectionSpan = 1440  // 90 ms at 16 kHz, beyond the direct path
+    private var echoLags: [Int] = []
+    private var recentOffsets: [Int] = []
+    private var roomOffsets: [Int] = []
+    private var remainingEchoSamples = 0
+    private var unrelatedSamples = 0
+    private var matchedDelay: Int?
     private var currentDelay = 0
     private var delayLocked = false
     private var candidateDelay = 0
@@ -137,9 +152,12 @@ public struct PlaybackEchoCanceller: Sendable {
     private var dtdHangover = 0
     private var blocksSinceLock = 0
     private var refEnvPow: Float = 0
+    private var gap = ReferenceGap()
 
     private static let fft512 = Radix2FFT(size: 512)
     private static let fft8192 = Radix2FFT(size: 8192)
+    private static let playbackMatch: Float = 0.85
+    private static let speechFloor: Float = 0.005
     private static let hann512: [Float] = (0..<512).map { i in
         Float(0.5 - 0.5 * cos(2.0 * Double.pi * Double(i) / 512.0))
     }
@@ -163,6 +181,7 @@ public struct PlaybackEchoCanceller: Sendable {
     }
 
     public mutating func reset() {
+        independent = false
         refHistory.removeAll(keepingCapacity: true)
         micHistory.removeAll(keepingCapacity: true)
         micPending.removeAll(keepingCapacity: true)
@@ -184,6 +203,12 @@ public struct PlaybackEchoCanceller: Sendable {
         totalPower = [Float](repeating: 1e-4, count: halfBins)
         echoSmoothPower = [Float](repeating: 0, count: halfBins)
         xHead = 0
+        echoLags = []
+        recentOffsets = []
+        roomOffsets = []
+        remainingEchoSamples = 0
+        unrelatedSamples = 0
+        matchedDelay = nil
         currentDelay = 0
         delayLocked = false
         candidateDelay = 0
@@ -193,9 +218,81 @@ public struct PlaybackEchoCanceller: Sendable {
         dtdHangover = 0
         blocksSinceLock = 0
         refEnvPow = 0
+        gap = ReferenceGap()
     }
 
-    public mutating func process(mic: [Float], ref: [Float]) -> EchoFrameResult {
+    package mutating func resetForMissingReference() {
+        // Why: a stalled tap invalidates samples and filter weights, but not the level of the echo just heard.
+        let recent = gap
+        reset()
+        gap = recent
+    }
+
+    package mutating func resetForOutputChange() {
+        // Why: Only the recent render can still reach the mic. Never carry mic samples or filter weights across devices.
+        let keep = delayLocked && activeHangover > 0 ? config.maxDelaySamples : 0
+        let previous = Array(refHistory.suffix(keep))
+        reset()
+        refHistory = previous
+    }
+
+    private struct ReferenceGap {
+        var peak: Float = 0
+        var remaining = 0
+        var quiet = 0
+        var holding = false
+
+        mutating func suppress(_ frame: EchoFrameResult, matched: Bool, audible: Bool, voice: Bool) -> Bool {
+            let count = frame.cleaned.count
+            guard !voice, count > 0 else { self = ReferenceGap(); return false }
+            quiet = frame.micRms < speechFloor ? min(4800, quiet + count) : 0
+            // Why: the tap can pad a stalled callback with silence. A spurious double-talk estimate then erased the last match.
+            if frame.playbackActive && (audible || frame.playbackSuppressed) && (!holding || matched) {
+                guard frame.playbackSuppressed && matched else { self = ReferenceGap(); return false }
+                if audible { peak = max(peak, frame.micRms) }
+                remaining = quiet < 4800 ? 24000 : 0
+                holding = false
+                return false
+            }
+            // Why: stopping reference callbacks during a sentence used to expose the video as a new voice.
+            // Release on a 3 dB rise, 300 ms of silence, or 1.5 s without a fresh match at 16 kHz.
+            guard remaining > 0, peak >= speechFloor, frame.micRms * frame.micRms <= 2 * peak * peak else {
+                self = ReferenceGap()
+                return false
+            }
+            remaining = quiet >= 4800 ? 0 : remaining - count
+            holding = true
+            return true
+        }
+    }
+
+    public mutating func process(mic: [Float], ref: [Float], voice: Bool = false) -> EchoFrameResult {
+        independent = false
+        remainingEchoSamples = max(0, remainingEchoSamples - mic.count)
+        if remainingEchoSamples == 0 { roomOffsets = [] }
+        let frame = cancel(mic: mic, ref: ref)
+        let audible = frame.refRms >= config.silenceRefRms
+        // Why: a quiet word can begin while the last playback samples are still reaching the mic.
+        // Do not use a constant input level or a prediction beyond the last real reference as evidence.
+        let overlap = frame.playbackActive && !audible && !frame.playbackSuppressed && delayLocked
+            && refHistory.suffix(matchedDelay ?? 0).contains { abs($0) > config.silenceRefRms }
+            && mic.contains { $0 > Self.speechFloor } && mic.contains { $0 < -Self.speechFloor }
+        if voice || (independent && !audible && Self.rms(frame.vadAudio) >= Self.speechFloor) {
+            remainingEchoSamples = 0
+        }
+        // Why: a missing reference cannot prove a new voice. Retain possible speech for a recording already in progress.
+        if !audible && !voice { independent = false }
+        guard gap.suppress(frame, matched: delayLocked && matchedDelay != nil, audible: audible || overlap, voice: voice)
+                || (remainingEchoSamples > 0 && ref.count == mic.count && !frame.playbackActive && repeatedEcho(frame)) else {
+            return frame
+        }
+        independent = false
+        return EchoFrameResult(cleaned: frame.cleaned, vadAudio: frame.vadAudio, playbackActive: true,
+                               playbackSuppressed: true, doubleTalk: false, refRms: frame.refRms,
+                               micRms: frame.micRms, residualRms: frame.residualRms, erleDb: frame.erleDb, delaySamples: frame.delaySamples)
+    }
+
+    private mutating func cancel(mic: [Float], ref: [Float]) -> EchoFrameResult {
         let count = mic.count
         let micRms = Self.rms(mic)
         let refRms = Self.rms(ref)
@@ -223,8 +320,20 @@ public struct PlaybackEchoCanceller: Sendable {
             activeHangover -= 1
         }
 
-        let playbackActive = activeHangover > 0
-        if !playbackActive {
+        if refRms >= config.silenceRefRms, delayLocked, matchedDelay != nil, echoLags.count > 1 {
+            recentOffsets = Self.reflectionOffsets(echoLags)
+            for offset in roomOffsets where !recentOffsets.contains(offset) { recentOffsets.append(offset) }
+            remainingEchoSamples = 24000 // 1.5 s at 16 kHz
+            unrelatedSamples = 0
+        }
+        let window = 2400
+        if refHistory.count > micHistory.count && micHistory.count - count >= config.maxDelaySamples {
+            refHistory.removeFirst(refHistory.count - micHistory.count)
+        }
+        if activeHangover == 0 {
+            let tail = refHistory.count > micHistory.count && micRms >= Self.speechFloor
+                && nearEndEvidence(win: min(count, window)) == .none
+            matchedDelay = nil
             micPending.removeAll(keepingCapacity: true)
             refPending.removeAll(keepingCapacity: true)
             outCleaned.removeAll(keepingCapacity: true)
@@ -234,7 +343,7 @@ public struct PlaybackEchoCanceller: Sendable {
             olaTail = [Float](repeating: 0, count: blockSize)
             dtdHangover = 0
             return EchoFrameResult(
-                cleaned: mic, vadAudio: mic, playbackActive: false, playbackSuppressed: false,
+                cleaned: mic, vadAudio: mic, playbackActive: tail, playbackSuppressed: tail,
                 doubleTalk: false, refRms: refRms, micRms: micRms, residualRms: micRms, erleDb: 0, delaySamples: currentDelay
             )
         }
@@ -243,14 +352,16 @@ public struct PlaybackEchoCanceller: Sendable {
 
         let gccInterval = delayLocked ? 25 : 3
         if refRms >= config.silenceRefRms, framesSinceGcc >= gccInterval,
-           micHistory.count >= 2400, refHistory.count >= 2400 + config.maxDelaySamples {
+           micHistory.count >= window + config.maxDelaySamples {
             framesSinceGcc = 0
-            updateDelayWithGcc()
+            if let lag = gccLag(win: window) { updateDelay(lag) }
         }
 
+        let evidence = micRms >= Self.speechFloor ? nearEndEvidence(win: min(count, window)) : .none
         micPending.append(contentsOf: mic)
         refPending.append(contentsOf: ref)
 
+        let continuing = dtdHangover > 0
         var anyDoubleTalk = false
         while micPending.count >= blockSize && refPending.count >= blockSize {
             let mBlock = Array(micPending.prefix(blockSize))
@@ -267,7 +378,7 @@ public struct PlaybackEchoCanceller: Sendable {
                 dBlock = rBlock
             }
 
-            let dt = processBlock(micBlock: mBlock, delayedRefBlock: dBlock)
+            let dt = processBlock(micBlock: mBlock, delayedRefBlock: dBlock, evidence: evidence, continuing: continuing)
             if dt { anyDoubleTalk = true }
         }
 
@@ -306,9 +417,44 @@ public struct PlaybackEchoCanceller: Sendable {
         )
     }
 
-    private mutating func updateDelayWithGcc() {
-        let win = 2400
-        let rLen = min(gccSize, min(refHistory.count, win + config.maxDelaySamples))
+    private static func reflectionOffsets(_ lags: [Int]) -> [Int] {
+        guard let first = lags.first else { return [] }
+        return lags.dropFirst().map { abs($0 - first) }.filter { $0 >= 160 } // At least 10 ms apart at 16 kHz.
+    }
+
+    // Why: the timing between the direct and reflected copies can survive a stalled reference.
+    // A periodic voice also correlates at that lag. Check for a sharp peak at both one and four samples away.
+    private mutating func repeatedEcho(_ frame: EchoFrameResult) -> Bool {
+        guard frame.micRms >= Self.speechFloor else { return false }
+        let start = micHistory.count - Self.reflectionSpan
+        func correlation(_ lag: Int) -> Float {
+            var left: Float = 0, right: Float = 0, dot: Float = 0
+            for i in start..<micHistory.count {
+                let j = i - lag
+                let x = micHistory[i] - 2 * micHistory[i - 1] + micHistory[i - 2]
+                let y = micHistory[j] - 2 * micHistory[j - 1] + micHistory[j - 2]
+                left += x * x
+                right += y * y
+                dot += x * y
+            }
+            return left * right > 1e-12 ? abs(dot) / sqrt(left * right) : 0
+        }
+        for offset in recentOffsets where start >= offset + 6 {
+            let peak = correlation(offset)
+            if peak >= 0.22,
+               peak - (correlation(offset - 4) + correlation(offset + 4)) / 2 >= 0.11,
+               peak - (correlation(offset - 1) + correlation(offset + 1)) / 2 >= 0.06 {
+                unrelatedSamples = 0
+                return true
+            }
+        }
+        unrelatedSamples += frame.cleaned.count
+        if unrelatedSamples >= 2 * Self.reflectionSpan { remainingEchoSamples = 0 }
+        return false
+    }
+
+    private mutating func gccLag(win: Int) -> Int? {
+        let rLen = min(gccSize, min(refHistory.count, win + config.maxDelaySamples + Self.reflectionSpan))
         let mSlice = Array(micHistory.suffix(win))
         let rSlice = Array(refHistory.suffix(rLen))
 
@@ -346,7 +492,7 @@ public struct PlaybackEchoCanceller: Sendable {
         var bestVal: Float = 0
         var absSum: Double = 0
         var count = 0
-        for lag in 0...config.maxDelaySamples {
+        for lag in 0...min(config.maxDelaySamples, rLen - 1) {
             let idx = (lag - baseShift + gccSize) % gccSize
             let v = abs(pRe[idx])
             absSum += Double(v)
@@ -359,7 +505,35 @@ public struct PlaybackEchoCanceller: Sendable {
         let meanAbs = Float(absSum / Double(max(1, count)))
         let confidence = meanAbs > 0 ? bestVal / meanAbs : 0
 
-        guard confidence >= 3.5 else { return }
+        guard confidence >= 3.5 else { return nil }
+        if confidence > 5 {
+            // Why: the loudest path alone can leave delayed copies that sound like a second speaker.
+            let left = max(0, bestLag - Self.reflectionSpan)
+            let right = min(bestLag + Self.reflectionSpan, rLen - 1)
+            var lags = [bestLag]
+            while lags.count < 4 {
+                var next: Int?
+                var peak = bestVal * 0.2
+                for lag in left...right {
+                    let value = abs(pRe[(lag - baseShift + gccSize) % gccSize])
+                    if value > peak && lags.allSatisfy({ abs($0 - lag) >= 16 }) {
+                        next = lag
+                        peak = value
+                    }
+                }
+                guard let next else { break }
+                lags.append(next)
+            }
+            if lags.count > 1 {
+                // Why: a 30 ms probe can miss a reflection that was clear in the 150 ms delay estimate.
+                if win > Self.reflectionSpan { roomOffsets = Self.reflectionOffsets(lags) }
+                echoLags = lags
+            }
+        }
+        return bestLag
+    }
+
+    private mutating func updateDelay(_ bestLag: Int) {
         // Require 2 consistent GCC hits before initial lock (or re-lock) so startup noise never locks a bogus delay.
         if !delayLocked {
             if abs(bestLag - candidateDelay) <= 128 && candidateHits >= 1 {
@@ -392,17 +566,101 @@ public struct PlaybackEchoCanceller: Sendable {
     }
 
     private mutating func resetFilterOnRelock() {
+        // Why: A delay change invalidates render history and weights. Pending microphone samples still carry speech.
         for p in 0..<partitions {
-            for k in 0..<halfBins { wRe[p][k] = 0; wIm[p][k] = 0 }
+            for k in 0..<halfBins {
+                wRe[p][k] = 0; wIm[p][k] = 0
+                xSpecRe[p][k] = 0; xSpecIm[p][k] = 0
+            }
         }
-        resOverlap = [Float](repeating: 0, count: blockSize)
-        estOverlap = [Float](repeating: 0, count: blockSize)
-        olaTail = [Float](repeating: 0, count: blockSize)
+        refDelayedOverlap = [Float](repeating: 0, count: blockSize)
         echoSmoothPower = [Float](repeating: 0, count: halfBins)
-        dtdHangover = 0
     }
 
-    private mutating func processBlock(micBlock: [Float], delayedRefBlock: [Float]) -> Bool {
+    private enum NearEndEvidence { case none, mixed, independent }
+
+    // Why: Check the actual reference while the adaptive filter catches up with volume or delay changes.
+    private mutating func nearEndEvidence(win: Int) -> NearEndEvidence {
+        func correlation(_ lag: Int) -> Float? {
+            var dot = 0.0, micPower = 0.0, refPower = 0.0, coveredPower = 0.0
+            for i in 1...win {
+                let mic = Double(micHistory[micHistory.count - i])
+                let j = refHistory.count - i - lag
+                let ref = j >= 0 ? Double(refHistory[j]) : 0
+                if ref != 0 { coveredPower += mic * mic }
+                dot += mic * ref
+                micPower += mic * mic
+                refPower += ref * ref
+            }
+            guard refPower > 0, micPower > 0 else { return nil }
+            let full = Float(abs(dot) / sqrt(micPower * refPower))
+            // Why: Ignore padding only after a full-frame match. A single click otherwise always scores 1.
+            guard delayLocked, lag == matchedDelay, full >= config.dtdCorrThreshold, coveredPower > 0 else { return full }
+            return Float(abs(dot) / sqrt(coveredPower * refPower))
+        }
+        let cached = matchedDelay ?? 0
+        let previous = correlation(cached)
+        // Zero padding in a known echo path cannot establish a new voice. Keep ongoing speech.
+        if previous == nil && delayLocked && dtdHangover == 0 { return .none }
+        var best = previous ?? 0
+        if best >= Self.playbackMatch {
+            matchedDelay = cached
+            return .none
+        }
+        if matchesReflections(win) { return .none }
+        if let lag = gccLag(win: win), let current = correlation(lag) {
+            if current >= Self.playbackMatch || matchesReflections(win) {
+                matchedDelay = lag
+                return .none
+            }
+            best = max(best, current)
+        }
+        return best < config.dtdCorrThreshold ? .independent : .mixed
+    }
+
+    private func matchesReflections(_ win: Int) -> Bool {
+        guard !echoLags.isEmpty else { return false }
+        func matches(_ count: Int) -> Bool {
+            guard micHistory.count >= count else { return false }
+            var error = Array(micHistory.suffix(count))
+            let power = error.reduce(Float(0)) { $0 + $1 * $1 }
+            guard power > 1e-8 else { return false }
+            for lag in echoLags { removeReference(lag, from: &error) }
+            return error.reduce(Float(0)) { $0 + $1 * $1 } < power * (1 - Self.playbackMatch * Self.playbackMatch)
+        }
+        // Why: a new reflection can span multiple frames. During speech a longer window masks quiet consonants.
+        return matches(min(win, 480)) || (dtdHangover == 0 && matches(1200))
+    }
+
+    private func removeReference(_ lag: Int, from error: inout [Float], pending: Int = 0,
+                                 power: Double = 0, threshold: Float = 0) {
+        let first = refHistory.count - pending - error.count - lag
+        guard first >= 0 else { return }
+        var refPower = 0.0, dot = 0.0
+        for i in error.indices {
+            let ref = Double(refHistory[first + i])
+            refPower += ref * ref
+            dot += Double(error[i]) * ref
+        }
+        guard refPower > 1e-8, dot * dot > refPower * power * Double(threshold * threshold) else { return }
+        // Why: regularize the recorded signal with residual power so a loud near voice cannot drive the echo gain.
+        let gain = Float(dot / (refPower + power))
+        for i in error.indices { error[i] -= gain * refHistory[first + i] }
+    }
+
+    private func suppressResidualEcho(_ error: inout [Float], power: Double) {
+        guard delayLocked, let matchedDelay else { return }
+        // Why: sample clocks can drift by a fraction of a sample. The residual then straddles adjacent taps.
+        for offset in [0, -1, 1] where matchedDelay + offset >= 0 {
+            removeReference(matchedDelay + offset, from: &error, pending: refPending.count, power: power, threshold: 0.30)
+        }
+        guard let direct = echoLags.first, abs(direct - matchedDelay) <= 16 else { return }
+        for lag in echoLags where abs(lag - matchedDelay) >= 16 {
+            removeReference(lag, from: &error, pending: refPending.count, power: power, threshold: 0.35)
+        }
+    }
+
+    private mutating func processBlock(micBlock: [Float], delayedRefBlock: [Float], evidence: NearEndEvidence, continuing: Bool) -> Bool {
         var refTime = [Float](repeating: 0, count: fftSize)
         var refIm = [Float](repeating: 0, count: fftSize)
         for i in 0..<blockSize {
@@ -457,10 +715,7 @@ public struct PlaybackEchoCanceller: Sendable {
             errPow += Double(e) * Double(e)
             micEstDot += Double(m) * Double(yHat)
         }
-        outCleaned.append(contentsOf: errBlock)
-
-        // 1) Adaptation protection (freezeAdapt): only freeze when mic clearly exceeds reference
-        // or when filter error starts exceeding input mic power.
+        // 1) Keep unrelated speech out of the echo estimate, including when headphones leave no echo to lock on.
         let micMeanPow = Float(micPow / Double(blockSize))
         let estMeanPow = Float(estPow / Double(blockSize))
         let corr: Float = (micPow > 1e-10 && estPow > 1e-10)
@@ -468,7 +723,10 @@ public struct PlaybackEchoCanceller: Sendable {
             : 0
         if delayLocked { blocksSinceLock += 1 }
         let converged = delayLocked && blocksSinceLock >= 8 && estMeanPow > 1e-7
-        let freezeAdapt = (micMeanPow > refEnvPow * 0.50 && refEnvPow > 1e-7)
+        let echoOnly = converged && abs(corr) >= Self.playbackMatch
+        let nearEnd = evidence == .independent && !echoOnly
+        if nearEnd { independent = true }
+        let freezeAdapt = nearEnd || (micMeanPow > refEnvPow * 0.50 && refEnvPow > 1e-7)
             || (converged && errPow > micPow * 1.15 && corr < config.dtdCorrThreshold)
 
         // 2) PBFDAF weight update
@@ -511,6 +769,10 @@ public struct PlaybackEchoCanceller: Sendable {
         }
         xHead = (xHead + 1) % partitions
 
+        // Why: The adaptive filter needs the original error to learn a speaker volume change.
+        suppressResidualEcho(&errBlock, power: errPow)
+        outCleaned.append(contentsOf: errBlock)
+
         // 3) 50% Overlap-Add (OLA) Residual Echo Suppression (RES) for VAD audio
         var resTime = [Float](repeating: 0, count: fftSize)
         var resIm = [Float](repeating: 0, count: fftSize)
@@ -531,7 +793,7 @@ public struct PlaybackEchoCanceller: Sendable {
         Self.fft512.forward(re: &estWinTime, im: &estWinIm)
 
         let alpha = freezeAdapt ? config.resOverSub * 0.30 : config.resOverSub
-        let minG = freezeAdapt ? max(config.resMinGain, 0.25) : config.resMinGain
+        let minG = evidence != .none && !echoOnly ? max(config.resMinGain, 0.85) : config.resMinGain
         for k in 0..<halfBins {
             let ePwr = resTime[k] * resTime[k] + resIm[k] * resIm[k]
             let echoPwr = estWinTime[k] * estWinTime[k] + estWinIm[k] * estWinIm[k]
@@ -555,8 +817,8 @@ public struct PlaybackEchoCanceller: Sendable {
 
         var vadBlock = [Float](repeating: 0, count: blockSize)
         var vadPow: Double = 0
-        // Before delay lock, attenuate vadAudio unless strong near-end speech is present so Silero does not accumulate speaker onset
-        let preLockGain: Float = (!delayLocked && !freezeAdapt) ? 0.1 : 1.0
+        // VAD trails the input by one block, so retain the voice tail during hangover.
+        let preLockGain: Float = (!delayLocked && !nearEnd && dtdHangover == 0) ? 0.1 : 1.0
         for i in 0..<blockSize {
             let v = (olaTail[i] + resTime[i]) * preLockGain
             vadBlock[i] = v
@@ -565,17 +827,21 @@ public struct PlaybackEchoCanceller: Sendable {
         }
         outVad.append(contentsOf: vadBlock)
 
-        // 4) Double-talk detection for playbackSuppressed gate:
-        // Before delay lock or convergence, only allow strong near-end speech (Geigel);
-        // after convergence, allow when mic jumps above predicted echo or RES preserves >55% of mic RMS.
+        // 4) Use the filter's power tests only when playback partially explains the mic.
         let vadRms = Float(sqrt(vadPow / Double(blockSize)))
-        let micRmsBlock = Float(sqrt(micMeanPow))
         let strongNearEnd = refEnvPow > 1e-6 && micMeanPow > refEnvPow * 1.5
-        let nearJump = delayLocked && converged && (micMeanPow > estMeanPow * 2.0) && (vadRms >= 0.008)
-        let resSurvived = delayLocked && converged && (vadRms >= 0.015) && (vadRms >= micRmsBlock * 0.65)
-        let rawDt = strongNearEnd || nearJump || resSurvived
+        let gainJump = micMeanPow > estMeanPow * config.dtdRatioThreshold
+        let floor: Float = gainJump && dtdHangover == 0 ? 0.008 : Self.speechFloor
+        let mixedVoice = converged && (abs(corr) < config.dtdCorrThreshold || vadRms >= floor)
+        let rawDt = nearEnd || (evidence == .mixed && !echoOnly && (strongNearEnd || mixedVoice))
         if rawDt {
-            dtdHangover = config.dtdHangoverFrames
+            // Why: an isolated reflection needs one short hold. Only a continuing voice can extend a quiet syllable.
+            if !continuing && (matchedDelay != nil || refHistory.count > micHistory.count) {
+                dtdHangover = min(2, config.dtdHangoverFrames)
+            } else {
+                let quiet = errPow < Double(blockSize) * 0.02 * 0.02
+                dtdHangover = delayLocked && continuing && quiet ? config.dtdHangoverFrames * 3 : config.dtdHangoverFrames
+            }
         } else if dtdHangover > 0 {
             dtdHangover -= 1
         }

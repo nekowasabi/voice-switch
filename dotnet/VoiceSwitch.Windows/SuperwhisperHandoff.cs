@@ -89,6 +89,8 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
             return new HandoffResult(HandoffStatus.DryRunSuppressed, audio.SessionId, null, "dry-run kept audio in memory only");
         }
 
+        if (audio.Action?.Target is not null)
+            return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "target actions require local recognition");
         if (DictationHistory.Shared.Select(audio.SessionId) is not null)
             return new HandoffResult(HandoffStatus.RecordedLocally, audio.SessionId, null, "duplicate session already retained");
         var wav = HandoffWav(audio);
@@ -113,9 +115,9 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         if (!await RecoverOwnedAsync(root, audio.Target) || !await RecoverFromAsync(sharedRoot, audio.Target))
             return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "mode recovery is unresolved");
         var actionMode = string.IsNullOrWhiteSpace(audio.Action?.SuperwhisperMode) ? null : audio.Action.SuperwhisperMode.Trim();
-        // An action's text goes only to its URL, so it also needs the no-auto-paste mode unless the action names its own.
-        var wantedMode = controlled ? superwhisperMode : audio.Action is null ? null : actionMode ?? superwhisperMode;
-        if (controlled && !SuperwhisperModes.HasAutoPasteDisabled(wantedMode, ReadModes()))
+        var wantedMode = controlled ? superwhisperMode : audio.Action is null ? null : actionMode ?? superwhisperMode ?? ReadActiveMode();
+        var exclusive = controlled || audio.Action is not null;
+        if (exclusive && !SuperwhisperModes.HasAutoPasteDisabled(wantedMode, ReadModes()))
             return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "no verified no-auto-paste mode; local history required");
         var (modeRequested, previousMode) = await EnterModeAsync(wantedMode, audio.Target);
         string? text = null;
@@ -125,7 +127,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         var since = 0L;
         try
         {
-            if (controlled && (!modeRequested || !SuperwhisperModes.HasAutoPasteDisabled(wantedMode, ReadModes())))
+            if (exclusive && (!modeRequested || !SuperwhisperModes.HasAutoPasteDisabled(wantedMode, ReadModes())))
                 return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "controlled mode not confirmed; local history required");
             if (controlled || protect)
             {
@@ -156,28 +158,24 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
 
             since = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 2;
             var clock = Stopwatch.StartNew();
-            // Opening a file brings Superwhisper to the front, and it skips auto-paste while it is still frontmost.
-            for (var i = 0; i < 20; i++)
-            {
-                await delay(Tick);
-                restoreFocus(audio.Target);
-            }
-
             var waitForLlm = (previousMode is not null || protect)
                 && SuperwhisperModes.UsesLanguageModel(wantedMode, ReadModes(), protect ? ReadActiveMode() : null);
-            HashSet<string>? observedFolders = protect ? [] : null;
+            HashSet<string>? observedFolders = protect || exclusive ? [] : null;
             for (var i = 0; i < 300 && text is null; i++)
             {
+                // Why: restoring focus and checking the result together avoids a fixed two-second wait.
+                if (i < 20) restoreFocus(audio.Target);
                 text = FindResult(recordingsDir, since, previousRuns, waitForLlm,
                     preserveTranscriptModeNames: preserveTranscriptModeNames, transcriptReplacements: transcriptReplacements,
                     observedFolders: observedFolders, onRetained: () => originalRetained = true);
+                if (observedFolders is { Count: > 1 }) break;
                 if (text is null)
                 {
                     await delay(Tick);
                 }
             }
 
-            if (text is null && !protect) text = FindResult(recordingsDir, since, previousRuns, acceptPending: true);
+            if (text is null && observedFolders is null) text = FindResult(recordingsDir, since, previousRuns, acceptPending: true);
 
             if (text is not null)
             {

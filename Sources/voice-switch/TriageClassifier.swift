@@ -100,20 +100,25 @@ enum TriageClassifier {
         ids.allSatisfy { id in answers[id].map { (0...1).contains($0) } ?? false }
     }
 
-    static func decide(_ answers: [String: Double]?, thresholds: [String: Band] = [:]) -> [String] {
+    static func decide(_ answers: [String: Double]?, thresholds: [String: Band] = [:],
+                       requireClearContent: Bool = false) -> [String] {
         guard let answers, valid(answers) else { return ["unjudged:error"] }
-        switch bucket("wants_action", answers, thresholds) {
+        let intent = bucket("wants_action", answers, thresholds)
+        if requireClearContent || intent == .no {
+            switch bucket("is_filler", answers, thresholds) {
+            case .yes: return ["filler"]
+            case .unsure: return ["unjudged:content"]
+            case .no: break
+            }
+        }
+        switch intent {
         case .yes:
             let kinds = TriageKind.allCases.filter { bucket("kind_\($0.rawValue)", answers, thresholds) == .yes }
             return kinds.isEmpty ? ["unjudged:kind"] : kinds.map { "action:\($0.rawValue)" }
         case .unsure:
             return ["unjudged:intent"]
         case .no:
-            switch bucket("is_filler", answers, thresholds) {
-            case .yes: return ["filler"]
-            case .unsure: return ["unjudged:content"]
-            case .no: return ["thought"]
-            }
+            return ["thought"]
         }
     }
 

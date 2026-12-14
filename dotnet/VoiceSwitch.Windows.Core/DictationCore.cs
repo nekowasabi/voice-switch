@@ -64,7 +64,14 @@ public enum DictationPhase
     Waiting,
     Recording,
     Ended,
-    Followup
+    Followup,
+    Stopping
+}
+
+public static class DictationPhases
+{
+    public static bool IsOpen(this DictationPhase phase) =>
+        phase is DictationPhase.Waiting or DictationPhase.Recording or DictationPhase.Stopping;
 }
 
 public sealed record LexicalRun(string Text, SampleRange Range, string? Reading = null);
@@ -87,7 +94,7 @@ public sealed record RecognizedUtterance(
     bool FromStopGrammar = false,
     // SAPI's runner-up readings of the same audio; diagnostics only.
     ImmutableArray<RecognitionAlternate> Alternates = default,
-    // Silence at the end of a Probe's audio; 0 while speech continues.
+    // Silence at the end of a probe, or following a prefix window during recognition.
     long TailSilenceSamples = 0,
     // Dedicated stop recognizer (option C). False and null when that engine did not report a stop.
     bool TailStop = false,
@@ -108,6 +115,9 @@ public sealed record DictationAudio(Guid SessionId, SampleRange Range, Immutable
 {
     public WakeOrigin Wake => Origin ?? new WakeOrigin(WakeRule.Strict, null);
     public float? WhisperRms { get; init; }
+    public bool TargetSpeakerAccepted { get; init; }
+    public uint? TargetInputTick { get; init; }
+    public string[] TargetWords { get; init; } = [];
 }
 
 public sealed record HandoffResult(HandoffStatus Status, Guid Id, string? Path, string Message);
@@ -201,6 +211,8 @@ public static class DictationBoundaries
     // anything that is not a probe keeps the reading and rejected-hypothesis fallbacks after the exact text layer.
     public static WakeVerdict? Verdict(RecognizedUtterance recognition, IReadOnlyList<WakeSet> sets)
     {
+        if (TextMatching.StartsQuoted(recognition.Text)
+            || recognition.Extent == RecognitionExtent.Probe && recognition.HadRejectedSpeech) return null;
         var all = sets.SelectMany(set => set.Wakes).ToArray();
         var text = TextMatching.Normalize(recognition.Text);
         var probe = recognition.Extent == RecognitionExtent.Probe;
@@ -231,6 +243,8 @@ public static class DictationBoundaries
                 .FirstOrDefault(verdict => verdict is not null);
         }
 
+        if (exact?.Set.Owner?.Target is not null && (recognition.HadRejectedSpeech || recognition.RejectedText is not null || exact.Prefix.ByReading is not null
+            || !exact.Set.Wakes.Any(wake => text.StartsWith(wake.Text, StringComparison.Ordinal)))) return null;
         if (exact is not null || probe)
         {
             return exact;
@@ -247,6 +261,7 @@ public static class DictationBoundaries
         }
 
         return sets.Skip(1)
+            .Where(set => set.Owner?.Target is null)
             .Select(set => LeadingWake(recognition, set.Wakes, all) is { Distance: > 0 } hit ? new WakeVerdict(set, hit) : null)
             .FirstOrDefault(verdict => verdict is not null);
     }
@@ -260,6 +275,7 @@ public static class DictationBoundaries
     // longer: every configured wake word, so a wake that starts any of them needs a pause before the body.
     internal static WakePrefix? LeadingWake(RecognizedUtterance recognition, IReadOnlyList<WakeWord> wakes, IReadOnlyList<WakeWord> longer)
     {
+        if (TextMatching.StartsQuoted(recognition.Text)) return null;
         var lexemes = recognition.Lexemes.Where(run => TextMatching.Normalize(run.Text).Length > 0).ToArray();
         if (lexemes.Length == 0)
         {
@@ -281,6 +297,14 @@ public static class DictationBoundaries
 
         bool StartsLongerWake(string wake) =>
             guardWords.Any(value => value.Length > wake.Length && value.StartsWith(wake, StringComparison.Ordinal));
+
+        bool MentionsWake(int next, string body = "")
+        {
+            for (var i = next; i < lexemes.Length && body.Length < 4; i++)
+                body += TextMatching.Normalize(lexemes[i].Text);
+            return body.StartsWith("という", StringComparison.Ordinal) || body.StartsWith("について", StringComparison.Ordinal)
+                || body.StartsWith('の') && (body.Length == 1 || body[1] is >= '\u3400' and <= '\u9fff');
+        }
 
         // A probe that has ended in the prefix gap is read like a closed utterance, so an exact おんせい can fire early.
         var closed = recognition.Extent == RecognitionExtent.ClosedUtterance
@@ -319,6 +343,7 @@ public static class DictationBoundaries
                 // pause a short wake (音声 beside 音声入力) needs, so 音声認識 never splits.
                 if (fusedSplit is null && built.Length > wake.Length && built.StartsWith(wake, StringComparison.Ordinal) && !StartsLongerWake(wake))
                 {
+                    if (MentionsWake(end, built[wake.Length..])) return null;
                     var last = lexemes[end - 1];
                     var lastLength = TextMatching.Normalize(last.Text).Length;
                     var wakeCharsInLast = wake.Length - (built.Length - lastLength);
@@ -367,9 +392,14 @@ public static class DictationBoundaries
         var bodyStart = index < lexemes.Length ? lexemes[index].Range.Start : (long?)null;
         // Mac Transcript v3: 音声 is also an ordinary noun (音声認識の…), so as the start of a longer wake it is a wake only
         // when a pause follows it.
-        if (bodyStart is long body && lastExact is { } word && StartsLongerWake(word) && body - consumedEnd < PrefixGapSamples)
+        if (bodyStart is long body && (lastExact is { } word && StartsLongerWake(word) || MentionsWake(index)))
         {
-            return null;
+            var comma = recognition.Lexemes.FirstOrDefault(run => run.Range.Start >= consumedEnd
+                && run.Range.End <= body && run.Text.Trim() is "、" or ",");
+            if (comma is not null) bodyStart = comma.Range.Start;
+            else if (body - consumedEnd < PrefixGapSamples
+                && lexemes[index - 1].Text.TrimEnd().LastOrDefault() is not ('、' or ',')
+                && lexemes[index].Text.TrimStart().FirstOrDefault() is not ('、' or ',')) return null;
         }
 
         return new WakePrefix(consumedEnd, bodyStart, byReading);
@@ -591,6 +621,7 @@ public static class DictationBoundaries
         if (recognition.Extent != RecognitionExtent.ClosedUtterance
             || TextMatching.Normalize(recognition.Text).Length > 0
             || recognition.RejectedText is not { } rejected
+            || TextMatching.StartsQuoted(rejected)
             || !(recognition.Confidence >= RejectedWakeMinConfidence))
         {
             return null;
@@ -617,7 +648,7 @@ public static class DictationBoundaries
         StandaloneStopMatch(recognition, stopWords) ?? TrailingStopMatch(recognition, stopWords);
 
     // Standalone, then trailing and window only while recording, then the dedicated tail; the order Apply finishes in.
-    // A probe while recording that ends in a stop word yields Heard, which shows the end but finishes nothing.
+    // A probe while recording that ends in a stop word yields Heard; neither recording nor its HUD ends yet.
     public static StopVerdict? FindStop(RecognizedUtterance recognition, IEnumerable<string> stopWords, bool dedicatedTail, bool recording)
     {
         if (StandaloneStopRange(recognition, stopWords) is { } standalone) return new(StopKind.Standalone, standalone);
@@ -631,7 +662,7 @@ public static class DictationBoundaries
 
     private static SampleRange? StandaloneStopMatch(RecognizedUtterance recognition, IEnumerable<string> stopWords)
     {
-        if (recognition.HadRejectedSpeech)
+        if (recognition.HadRejectedSpeech || TextMatching.EndsQuoted(recognition.Text))
         {
             return null;
         }
@@ -665,29 +696,36 @@ public static class DictationBoundaries
 
     private static SampleRange? TrailingStopMatch(RecognizedUtterance recognition, IEnumerable<string> stopWords)
     {
-        if (recognition.HadRejectedSpeech || recognition.FromStopGrammar)
+        if (recognition.HadRejectedSpeech || recognition.FromStopGrammar || TextMatching.EndsQuoted(recognition.Text))
         {
             return null;
         }
 
         var words = stopWords.Select(TextMatching.Normalize).Where(word => word.Length > 0).ToHashSet();
         var runs = recognition.Lexemes.Where(run => TextMatching.Normalize(run.Text).Length > 0).ToArray();
+        var text = TextMatching.Normalize(recognition.Text);
+        var raw = recognition.Text.AsSpan().TrimEnd(TextMatching.TrailingPunctuation);
         var suffix = "";
+        SampleRange? longest = null;
         for (var i = runs.Length - 1; i >= 0; i--)
         {
             suffix = TextMatching.Normalize(runs[i].Text) + suffix;
-            if (words.Contains(suffix))
+            if (!text.EndsWith(suffix, StringComparison.Ordinal)
+                || !words.Any(word => word.EndsWith(suffix, StringComparison.Ordinal)))
             {
-                return new SampleRange(runs[i].Range.Start, runs[^1].Range.End);
+                break;
             }
 
-            if (!words.Any(word => word.EndsWith(suffix, StringComparison.Ordinal)))
+            // Why: SAPI can split "agreed" into "agre" + "ed", where "ed" alone is a configured stop.
+            var joined = suffix.Length <= 2 && char.IsAsciiLetter(suffix[0]) && raw.Length > suffix.Length
+                && char.IsAsciiLetterOrDigit(raw[^(suffix.Length + 1)]);
+            if (words.Contains(suffix) && !joined)
             {
-                return null;
+                longest = new SampleRange(runs[i].Range.Start, runs[^1].Range.End);
             }
         }
 
-        return null;
+        return longest;
     }
 
     // Mac ce14722: speech going on past a stop word would be heard within half a second.
@@ -695,8 +733,7 @@ public static class DictationBoundaries
     public const long WindowStopQuietSamples = 8000;
 
     // Mac stopWordCut kind "window": steady room noise above the threshold keeps one utterance open past the cap, so no
-    // closed utterance or tail ever comes. A PrefixHead window of the newest seconds stops only when nothing was recognized
-    // in its last half second.
+    // closed utterance or tail ever comes. Keep the longer quiet margin unless the VAD also observed silence.
     public static SampleRange? WindowStopRange(RecognizedUtterance recognition, IEnumerable<string> stopWords)
     {
         if (recognition.Extent != RecognitionExtent.PrefixHead)
@@ -711,7 +748,7 @@ public static class DictationBoundaries
 
         // A stop read from text without word timings cannot show where the speech ended, so it counts as heard until the end.
         var runs = recognition.Lexemes.Where(run => TextMatching.Normalize(run.Text).Length > 0).ToArray();
-        if (!QuietTail(recognition, runs.Length > 0 ? runs[^1].Range.End : recognition.Source.End))
+        if (runs.Length == 0 || !QuietTail(recognition, runs[^1].Range.End))
         {
             return null;
         }
@@ -742,7 +779,9 @@ public static class DictationBoundaries
             || recognition.TailStopEnd is not long end
             || end <= start
             || start < recognition.Source.Start
-            || end > recognition.Source.End)
+            || end > recognition.Source.End
+            || TextMatching.EndsQuoted(recognition.Text)
+            || recognition.Lexemes.Any(run => run.Range.Start >= end && TextMatching.Normalize(run.Text).Length > 0))
         {
             return null;
         }
@@ -755,7 +794,7 @@ public static class DictationBoundaries
 
         // Steady room noise keeps the utterance open, so only PrefixHead windows see the stop (Mac ce14722). A window cut
         // inside the stop word can report a span inside the body (exe: 30080..47840 at 0.89 while the body ran to 34560),
-        // so what runs into the stop must run through it, and the window must be quiet for half a second after it.
+        // so what runs into the stop must run through it, and the window must be quiet after it.
         // The stop engine timed the stop itself, so a window with no dictation words is quiet from the stop's end.
         if (recognition.Extent == RecognitionExtent.PrefixHead)
         {
@@ -771,9 +810,9 @@ public static class DictationBoundaries
         return new TailStopDecision(new SampleRange(start, end), recognition.TailStopWord ?? "", recognition.TailStopConfidence.Value, string.Concat(lexemes.Select(run => run.Text)), lexemes);
     }
 
-    // Mac ce14722: nothing was heard in the window's last WindowStopQuietSamples.
+    // Why: Like Mac's 250 ms fallback without streaming Silero, count uninterrupted quiet observed while decoding.
     private static bool QuietTail(RecognizedUtterance window, long heardUntil) =>
-        heardUntil <= window.Source.End - WindowStopQuietSamples;
+        heardUntil <= window.Source.End - WindowStopQuietSamples || window.TailSilenceSamples >= Segmenter.Rate / 4;
 }
 
 public enum StopKind { Standalone, Trailing, Window, Tail, Heard }
@@ -814,6 +853,7 @@ public sealed class DictationSession
     private long startTimeoutEnd;
     private long wakeEnd;
     private long wakeSourceEnd;
+    private long? targetProbeEnd;
     private bool awaitingBody;
     private bool terminal;
 
@@ -847,15 +887,33 @@ public sealed class DictationSession
     public StopVerdict? LastStop { get; private set; }
 
     // now: the capture clock (sample position) when this recognition is applied; it trails the audio by the recognizer's latency.
-    public DictationAudio? Apply(RecognizedUtterance recognition, Func<SampleRange, ImmutableArray<short>> copyAudio, long now = 0, WakeOrigin? origin = null)
+    public DictationAudio? Apply(RecognizedUtterance recognition, Func<SampleRange, ImmutableArray<short>> copyAudio,
+        long now = 0, WakeOrigin? origin = null, long lastSpeechOnset = 0)
     {
-        LastStop = DictationBoundaries.FindStop(recognition, config.StopWords ?? [], DedicatedStopEnabled, recording: IsActive);
         if (terminal)
         {
             events.Add(DictationEvent.Error(FinishReason.StaleRecognition));
             return null;
         }
 
+        // Why: an early recognition can name a different conversation from the completed phrase.
+        if (targetProbeEnd is { } end && recognition.Extent != RecognitionExtent.Probe)
+        {
+            if (recognition.Source.Start >= end || recognition.Source.End < end
+                || DictationBoundaries.Verdict(recognition, wakeSets)?.Set != wakeSet)
+            {
+                Cancel(FinishReason.RecognitionFailed);
+                return null;
+            }
+            targetProbeEnd = null;
+        }
+
+        var verdict = !IsActive && !awaitingBody ? DictationBoundaries.Verdict(recognition, wakeSets) : null;
+        // Why: An open window cannot exclude a continuation heard during decoding. A closed stop may precede a new wake.
+        var resumed = recognition.Extent == RecognitionExtent.PrefixHead && lastSpeechOnset >= recognition.Source.End;
+        // Why: The first body may already end with a stop, even in the same utterance as the wake word.
+        LastStop = resumed ? null : DictationBoundaries.FindStop(recognition, config.StopWords ?? [], DedicatedStopEnabled,
+            recording: IsActive || awaitingBody || verdict?.Prefix.BodyStart is not null);
         if (awaitingBody)
         {
             if (LastStop is { Kind: StopKind.Standalone })
@@ -890,23 +948,17 @@ public sealed class DictationSession
             }
 
             var start = Math.Max(wake?.BodyStart ?? recognition.Source.Start, wakeEnd);
-            var dedicated = TryFinishDedicatedTail(recognition, start, copyAudio, now);
-            if (dedicated is not null || terminal)
-            {
-                return dedicated;
-            }
-
-            StartBody(start, recognition.Source.End, now);
-            return null;
+            return FirstBody(recognition, start, copyAudio, now);
         }
 
         if (bodyStart is null)
         {
-            var verdict = DictationBoundaries.Verdict(recognition, wakeSets);
             var wake = verdict?.Prefix;
             if (verdict is not null)
             {
                 wakeSet = verdict.Set;
+                if (Action?.Target is not null && recognition.Extent == RecognitionExtent.Probe)
+                    targetProbeEnd = recognition.Source.End;
             }
 
             if (wake is null && config.Dictation?.NoWakeWord?.RelaxedReadingDistance2 == true
@@ -925,22 +977,13 @@ public sealed class DictationSession
             maxEnd = (wake.BodyStart ?? wake.WakeEnd) + SecondsToSamples(config.Dictation?.MaxSeconds ?? config.MaxSeconds ?? 60);
             if (wake.BodyStart is long start)
             {
-                var dedicated = TryFinishDedicatedTail(recognition, start, copyAudio, now);
-                if (dedicated is not null || terminal)
-                {
-                    return dedicated;
-                }
-
-                StartBody(start, recognition.Source.End, now);
-            }
-            else
-            {
-                wakeEnd = wake.WakeEnd;
-                wakeSourceEnd = recognition.Source.End;
-                startTimeoutEnd = Math.Max(wake.WakeEnd, now) + MsToSamples(config.Dictation?.StartTimeoutMs ?? 3000);
-                awaitingBody = true;
+                return FirstBody(recognition, start, copyAudio, now);
             }
 
+            wakeEnd = wake.WakeEnd;
+            wakeSourceEnd = recognition.Source.End;
+            startTimeoutEnd = Math.Max(wake.WakeEnd, now) + MsToSamples(config.Dictation?.StartTimeoutMs ?? 3000);
+            awaitingBody = true;
             return null;
         }
 
@@ -955,16 +998,10 @@ public sealed class DictationSession
             return Finish(new SampleRange(bodyStart.Value, Math.Min(lastSpeechEnd, maxEnd)), FinishReason.MaximumDuration, copyAudio);
         }
 
-        // The tail stop finishes below, where it is also checked against the body start.
-        if (LastStop is { Kind: StopKind.Standalone or StopKind.Trailing or StopKind.Window } stop)
+        if (LastStop is { Ends: true } stop && stop.Range.Start >= bodyStart.Value
+            && (stop.Kind != StopKind.Tail || stop.Range.Start > bodyStart.Value))
         {
-            return Finish(new SampleRange(bodyStart.Value, Math.Max(bodyStart.Value, stop.Range.Start)), FinishReason.StandaloneStop, copyAudio);
-        }
-
-        var dedicatedTail = TryFinishDedicatedTail(recognition, bodyStart.Value, copyAudio, now);
-        if (dedicatedTail is not null || terminal)
-        {
-            return dedicatedTail;
+            return Finish(new SampleRange(bodyStart.Value, stop.Range.Start), FinishReason.StandaloneStop, copyAudio);
         }
 
         lastSpeechEnd = Math.Min(Math.Max(lastSpeechEnd, recognition.Source.End), maxEnd);
@@ -1088,6 +1125,11 @@ public sealed class DictationSession
 
     private DictationAudio? Finish(SampleRange range, FinishReason reason, Func<SampleRange, ImmutableArray<short>> copyAudio)
     {
+        if (targetProbeEnd is not null)
+        {
+            Cancel(FinishReason.RecognitionFailed);
+            return null;
+        }
         terminal = true;
         if (range.IsEmpty)
         {
@@ -1106,31 +1148,22 @@ public sealed class DictationSession
     private static long MsToSamples(int ms) =>
         checked((long)Math.Round(ms * Segmenter.Rate / 1000.0, MidpointRounding.AwayFromZero));
 
-    // Null and not terminal: no dedicated stop, caller keeps the normal path.
-    // Audio: the stop ends the body. Null and terminal: the stop left no body audio, so the session was cancelled.
-    private DictationAudio? TryFinishDedicatedTail(RecognizedUtterance recognition, long bodyCutStart, Func<SampleRange, ImmutableArray<short>> copyAudio, long now)
+    private DictationAudio? FirstBody(RecognizedUtterance recognition, long start, Func<SampleRange, ImmutableArray<short>> copyAudio, long now)
     {
-        if (DictationBoundaries.TryDedicatedTailStop(recognition, config.StopWords ?? [], DedicatedStopEnabled) is not { } tail)
+        if (LastStop is not { Ends: true } stop)
         {
+            StartBody(start, recognition.Source.End, now);
             return null;
         }
 
-        if (tail.Range.Start <= bodyCutStart)
+        if (stop.Range.Start <= start)
         {
-            if (bodyStart is null)
-            {
-                Cancel(FinishReason.Empty);
-            }
-
+            Cancel(FinishReason.Empty);
             return null;
         }
 
-        if (bodyStart is null)
-        {
-            StartBody(bodyCutStart, tail.Range.Start, now);
-        }
-
-        return Finish(new SampleRange(bodyStart ?? bodyCutStart, tail.Range.Start), FinishReason.StandaloneStop, copyAudio);
+        StartBody(start, stop.Range.Start, now);
+        return Finish(new SampleRange(start, stop.Range.Start), FinishReason.StandaloneStop, copyAudio);
     }
 
     private void StartBody(long start, long end, long now)

@@ -53,7 +53,7 @@ def main() -> int:
         check_speech_gate_behavior(result, args.require_swift)
     check_mutation_gate(result, repo, contract)
 
-    result.note("macOS runtime execution skipped: Apple Speech, AVFoundation, and the macOS SDK are not available in this WSL environment.")
+    result.note("The parity suite does not exercise microphone capture or the live macOS speech recognizer.")
     result.print()
     return 1 if result.failures else 0
 
@@ -508,7 +508,10 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
         mac,
         [
             "let controlled = origin.isAutomatic",
-            "let wantedMode = controlled ? cfg.superwhisperMode : action == nil ? nil : action?.superwhisperMode ?? cfg.superwhisperMode",
+            "let wantedMode = controlled ? cfg.superwhisperMode : action == nil ? nil : action?.superwhisperMode ?? cfg.superwhisperMode ?? readSuperwhisperActiveMode()",
+            "let exclusive = controlled || stickySession != nil || action != nil",
+            "guard modeRequested, superwhisperAutoPasteDisabled(enteredMode",
+            "requireSingleRecording: exclusive",
             "enterSuperwhisperMode(wantedMode, target: target)",
             "preserveTranscriptModeNames: cfg.preserveTranscriptModeNames",
             "transcriptReplacements: cfg.transcriptReplacements",
@@ -545,7 +548,10 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
             [
                 "Func<string, Task<RouteResult>>",
                 "var controlled = audio.Wake.IsAutomatic;",
-                "var wantedMode = controlled ? superwhisperMode : audio.Action is null ? null : actionMode ?? superwhisperMode;",
+                "var wantedMode = controlled ? superwhisperMode : audio.Action is null ? null : actionMode ?? superwhisperMode ?? ReadActiveMode();",
+                "var exclusive = controlled || audio.Action is not null;",
+                "if (exclusive && (!modeRequested || !SuperwhisperModes.HasAutoPasteDisabled",
+                "observedFolders = protect || exclusive ? [] : null;",
                 "SuperwhisperModes.Decide(modeRequested, route.Disposition)",
             ],
         )
@@ -600,10 +606,29 @@ def check_swift_runtime_call_chain(result: Result, repo: SourceTree) -> None:
         body,
         [
             "var seg = Segmenter(cfg: config.cfg)",
-            "let event = seg.push(f, voice: hal)",
+            "let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive,",
+            "detectedVoice: detectedVoice, independent: !playbackSuppressed && echoCanceller.independent,",
+            "referenceAudible: referenceAudible)",
+            "if listensForWake, seg.wakeAllowed, event == nil",
+            "if let audio, seg.wakeAllowed",
+            "guard let event, seg.wakeAllowed else { continue }",
+            "if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords",
             "transcript = try await transcribe",
             "let verdict = wakeVerdict(transcript, sets: wakeSets(config.cfg), tailSilentFrames: 0, closed: !isHead)",
             "Platform.runMacAction(config.cfg)",
+        ],
+    )
+    require_substrings(
+        result,
+        "Swift voice target checks source continuity and the configured speaker threshold before delivery",
+        mac,
+        [
+            "let referenceAudible = (echo?.refRms ?? 0) >= echoCanceller.config.silenceRefRms",
+            "dictation?.targetPlayback = targetPlayback",
+            "dictation?.targetPlayback = seg.targetPlayback",
+            "d.targetPlayback.observe(playing: playbackActive, audible: referenceAudible, speaking: speaking, onset: onset)",
+            "let speakerAllowed = SpeakerGate.accepts(d.samples, cfg: config.cfg, forTarget: true)",
+            "speakerVerified: speakerAllowed, complete: complete && d.targetPlayback != .unverified",
         ],
     )
     require_substrings(

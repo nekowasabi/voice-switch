@@ -109,6 +109,12 @@ if let p = step(fresh, .classify("a", .kind(.selfTask), verified: false, flagged
    let f = step(s.state, .fail("a"), "fail") {
     if f.state.rows["a"]?.stage != .failed || f.effects != [.persist("a", .failed)] { fail("reducer: a failed send is not filed as failed") }
     refused(f.state, .start("a"), "start after fail")
+    if let done = step(f.state, .confirmDone("a"), "confirmed receipt after a lost response") {
+        if done.effects != [.persist("a", .done)] || done.state.rows["a"]?.runs != 1 {
+            fail("recording confirmed receipt must not repeat the send")
+        }
+        refused(done.state, .retry("a", .selfTask), "retry after confirmed receipt")
+    }
 }
 // 6. the user's chosen candidate is the one that runs
 if let c = step(fresh, .classify("a", .kind(.lookUp), verified: false, flagged: false), "classify heavy"),

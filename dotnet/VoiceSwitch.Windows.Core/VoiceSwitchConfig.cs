@@ -126,8 +126,8 @@ public sealed record WakeWord(string Text, string Reading)
 
 public sealed record WindowsActions(WakeAction[]? Actions = null);
 
-/// <summary>A wake phrase whose dictation opens its own URL with the text as `input=` instead of being pasted or routed.</summary>
-public sealed record WakeAction(string Name, string[] WakeWords, string Url, string? SuperwhisperMode = null, string? InputParam = null, string? TokenEnv = null, string? Icon = null, IReadOnlyDictionary<string, string>? Fields = null, string? Shortcut = null)
+/// <summary>A wake phrase whose dictation goes to its own URL or configured window.</summary>
+public sealed record WakeAction(string Name, string[] WakeWords, string? Url = null, string? SuperwhisperMode = null, string? InputParam = null, string? TokenEnv = null, string? Icon = null, IReadOnlyDictionary<string, string>? Fields = null, string? Shortcut = null, VoiceTarget? Target = null)
 {
     [JsonIgnore]
     public string?[]? WakeReadings { get; init; }
@@ -137,6 +137,7 @@ public sealed record WakeAction(string Name, string[] WakeWords, string Url, str
     // Mac WakeAction.openArguments: every `input` item is replaced by one percent-encoded item; other items stay as written.
     public string InputUrl(string input)
     {
+        if (Url is null) throw new InvalidOperationException("This action has no URL.");
         var param = InputParam ?? "input";
         var text = GrokBotPrompt.IsPrompt(Url) ? GrokBotPrompt.Fit(input).Fitted : input;
         var hash = Url.IndexOf('#');
@@ -328,7 +329,16 @@ public static class ConfigLoader
                 throw new InvalidDataException($"{field}.inputParam must be a non-empty RFC 3986 unreserved query name (A-Z a-z 0-9 - . _ ~).");
             }
 
-            if (!IsActionUrl(action.Url))
+            if (action.Target is { } target)
+            {
+                if (action.Url is not null || action.TokenEnv is not null || action.Fields is not null
+                    || action.InputParam is not null || action.SuperwhisperMode is not null)
+                    throw new InvalidDataException($"{field}.target uses local recognition and cannot have URL or Superwhisper options.");
+                target.Validate(field);
+                continue;
+            }
+
+            if (action.Url is null || !IsActionUrl(action.Url))
             {
                 throw new InvalidDataException($"{field}.url must be an absolute application URL (for example superwhisper://record); encode spaces as %20, use valid percent escapes, and do not use file/data/javascript URLs.");
             }
@@ -356,6 +366,17 @@ public static class ConfigLoader
                     throw new InvalidDataException($"{field}.fields must not have an empty field name, a name with a quote or line break, or a null value.");
                 }
             }
+        }
+
+        foreach (var action in actions.Where(item => item.Target is not null))
+        {
+            var others = actions.Where(item => item != action);
+            var shortcut = action.Shortcut is { } key ? DictationHotkeys.Parse(key) : null;
+            var reserved = config.WakeWords.Concat(config.StopWords ?? []).Concat(others.SelectMany(item => item.WakeWords));
+            if (action.Shortcut is not null && (shortcut is null || config.PauseShortcut is { } pause && DictationHotkeys.Parse(pause) == shortcut)
+                || others.Any(item => item.Name == action.Name || shortcut is not null && item.Shortcut is { } other && DictationHotkeys.Parse(other) == shortcut)
+                || action.WakeWords.Select(TextMatching.Normalize).Intersect(reserved.Select(TextMatching.Normalize)).Any())
+                throw new InvalidDataException("windows.actions with a target need a unique name, wake words and shortcut.");
         }
 
         if (config.Dictation?.NoWakeWord is { } noWake && (noWake.FollowupMs is < 1000 or > 30000))

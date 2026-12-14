@@ -118,6 +118,7 @@ public sealed class Segmenter
             {
                 utterance.AddRange(ring);
                 utteranceSamples = ringSamples;
+                lastProbeSamples = ringSamples - frame.Length;
                 silent = 0;
                 silentSamples = 0;
                 levelSum = lastRms;

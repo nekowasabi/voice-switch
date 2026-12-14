@@ -15,7 +15,7 @@ cmd_doctor() {
 }
 
 # The app inherits launchd's PATH when opened from Finder or \`open\`. tmuxExecutable also looks in the install
-# locations; when neither has tmux, capture silently becomes a field capture (finding F1).
+# locations. Known terminals fall back to the clipboard if the pane cannot be identified.
 cmd_path() {
   pid=$(pgrep -x voice-switch | head -n 1 || true)
   if [ -z "$pid" ]; then echo "SKIP path: voice-switch is not running"; return 0; fi
@@ -24,7 +24,7 @@ cmd_path() {
   for d in $(printf '%s' "$app_path" | tr ':' ' ') /opt/homebrew/bin /usr/local/bin /opt/local/bin; do
     if [ -x "$d/tmux" ]; then echo "ok   path: the running app resolves tmux at $d/tmux (PATH=$app_path)"; return 0; fi
   done
-  echo "WARN path: no tmux in the app's PATH ($app_path) or the install locations; sticky in a tmux pane takes the field path (F1)"
+  echo "WARN path: no tmux in the app's PATH (${app_path}) or the install locations; known terminals cannot receive sticky pastes"
 }
 
 cmd_drive() {

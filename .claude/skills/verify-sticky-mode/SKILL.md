@@ -17,15 +17,16 @@ The previous model (StickyMode.tla, removed) checked only `stickyStep`. Its wron
 | `NeverSecurePaste` | A secure field never receives the text. | A password field gets the dictation. |
 | `EnterOnlyAllowed` | Return goes only where the text went, and only in an app listed in `macOS.stickyEnterApps`. | A chat sends a message, or a shell runs a line, the user did not mean to submit. |
 | `AtMostOnePaste` | One dictation pastes at most once. | The sentence appears twice. |
+| `NoStaleReturn` | Withdrawing a send or changing the recording generation prevents Return. | A paused session can submit pasted text. |
 
 ## Check items, in this order
 
 1. **Observe on the real Mac (a person does this).** Build and run the app (`make relaunch`), then: in a Ghostty or WezTerm tmux pane say a sticky wake word and a sentence, say the stop word, switch to another tmux pane. Expected: the text appears in the first pane, and the log (`make logs`) has `sticky: captured kind=tmux app=<bundle> pane=%N` then `sticky: tmux chars=… enter=…`. If the log says `kind=field` for a terminal, the capture fell back silently (finding F1) and the result of the next items does not describe this run. Repeat once in a native app (Notes): speak, switch to another app, expect the text in Notes or on the clipboard, never in the other app. Until a person has done this on the current commit, report the change as model-checked only.
 2. **Anchors.** `sh .claude/skills/verify-sticky-mode/anchors.sh` prints `ok` for every line of `anchors.tsv`. Each line is one guard in `Sources/voice-switch/MacApp.swift` or `PaneRoute.swift` that a model step stands for. A FAIL means the code no longer matches the model: read the change, update the model action and the anchor together, or treat the removed guard as a bug.
-3. **Model.** `sh .claude/skills/verify-sticky-mode/check.sh` ends with `Model checking completed. No error has been found.` (710 distinct states at the sync commit).
-4. **The model can fail.** `sh .claude/skills/verify-sticky-mode/break.sh` prints `ok` three times: without the frontmost-app check (`BreakFront.cfg`) and without the focused-element check (`BreakFocus.cfg`) TLC finds a wrong paste; without the `stickyEnterApps` gate (`BreakEnter.cfg`) it finds a Return in a non-listed app.
-5. **Finding F1 still stands.** `sh .claude/skills/verify-sticky-mode/finding.sh` exits 0 and prints `F1 stands`. When it exits 1, F1 is fixed: update the Findings section and drop this item.
-6. **PATH of the running app.** `sh .claude/skills/verify-sticky-mode/verify.sh path` prints `ok` when the running app can run tmux, `WARN` when it cannot (then F1 happens on every sticky wake in a tmux pane).
+3. **Model.** `sh .claude/skills/verify-sticky-mode/check.sh` exhausts the state graph, including missing and ambiguous panes.
+4. **The model can fail.** Run `sh .claude/skills/verify-sticky-mode/break.sh`. Removing a frontmost-app or focus check violates `NeverWrongPaste`, removing the app allowlist violates `EnterOnlyAllowed`, and skipping the last approval check violates `NoStaleReturn`.
+5. **F1 regression.** `sh .claude/skills/verify-sticky-mode/finding.sh` must reproduce `NeverWrongPaste` with the unsafe field fallback explicitly restored.
+6. **PATH of the running app.** `sh .claude/skills/verify-sticky-mode/verify.sh path` prints `ok` when the running app can run tmux or `WARN` when known terminals will fall back to the clipboard.
 7. **stickyStep logic.** The Swift harness `tests/macos/StickyMode/main.swift` prints `PASS sticky logic 300 states`. It covers the pure state machine in `StickyMode.swift`, not where the text lands.
 
 `sh .claude/skills/verify-sticky-mode/verify.sh drive` runs items 2 to 7. `verify.sh doctor` checks java, swiftc, and gh. TLC is pinned to v1.7.4 (`tla2tools.jar`, sha256 checked, fetched with `gh` into `~/.cache/tla2tools-v1.7.4/`, the same jar as `verify-mic-fallback`). A full drive takes about 10 seconds.
@@ -38,27 +39,27 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 
 | Model step | Code (Sources/voice-switch/MacApp.swift) |
 |---|---|
-| `Wake` | `captureStickyTarget`: secure (`IsSecureEventInputEnabled` or subrole `AXSecureTextField`) first, then `stickyTmuxPane(terminalPID:)` (tmux `list-clients` + `descends`), else the AX focused text field. `MISS` allows the tmux lookup to return nil |
+| `Wake` | `captureStickyTarget` checks secure input first. `stickyTmuxPanes` collects pane IDs under the app. `stickyCaptureKind` requires one pane and one window. With no pane it refuses a known terminal and leaves other apps on the AX field path. |
 | `TextReady` | `deliverSticky` is called from `handoff` or `storeLocal` |
 | `Check` | `if secureNow { … stickyFallback(reason: "secure") }`, then the tmux or field path |
 | `TmuxPaste` / `TmuxEnter` | `stickyPasteToPane` (`load-buffer`, `paste-buffer -p -d -t <pane>`), then `send-keys -t <pane> Enter` only if `session.enter` |
 | `Activate` | `_ = target.activate()` (may or may not bring the app forward) |
 | `Wait` | `guard await stickyFrontIs(session.pid), stickyFocusIs(session.pid, element)` |
 | `Post` | `guard stillTarget(), postKey(0x09, flags: .maskCommand)` |
-| `Enter` | `if !session.enter { no key } else if stillTarget(), postKey(0x24, flags: [])` |
+| `Enter` | The same approval and a fresh `stillTarget()` check after the paste, immediately before Return |
 | `Here` | CGEvent goes to `.cghidEventTap`, so it lands in the frontmost app's focused element, and in a terminal in the active tmux pane |
 
 ## Assumptions and scope
 
 - **A1.** `stillTarget()` and the `postKey` after it are one step. The real gap is microseconds plus HID queue latency; a switch inside it is not modelled.
-- **A2.** `StickyDelivery.cfg` sets `MISS = FALSE`: when the frontmost terminal runs tmux, `stickyTmuxPane` finds the pane. F1 below is what happens when it does not.
+- **A2.** The model assumes the frontmost terminal is recognized and the only matching local tmux pane is the intended one. The normal model allows the lookup to miss. `MISS = TRUE` restores the former field path on a miss.
 - **A3.** tmux pane ids are not reused within one tmux server (`%N` only grows). A server restart between wake and delivery, which can reuse `%N`, is out of scope.
 - **A4.** A terminal's native splits or tabs without tmux are out of scope: the model's terminal has one AX text area and panes only through tmux.
 - Not modelled: the clipboard snapshot and restore, focus return after delivery, the 3-minute expiry (`stickyAdvanceAge`, covered by item 7), Superwhisper mode switching.
 
 ## Findings
 
-**F1: a missed tmux lookup pastes into the wrong pane.** Counterexample (`finding.sh`, `FindingTmuxMiss.cfg`): the wake word fires in tmux pane p1 of the terminal; `stickyTmuxPane` returns nil, so `captureStickyTarget` records the terminal's AX text area as a field; the user switches to pane p2; the text is ready; `activate` keeps the terminal in front; `stickyFrontIs` and `stickyFocusIs` pass, because the AX element is the same for every pane; Cmd+V lands in p2. Observed on the real Mac on 2026-11-21 (log `sticky: field chars=27`). The lookup missed on 2026-11-21 because an app opened by Finder or `open` has `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, so `/usr/bin/env tmux` failed (log `env: tmux: No such file or directory`, 00:33Z). That trigger is fixed: every tmux call now goes through `tmuxExecutable` (PaneRoute.swift), which also looks in `/opt/homebrew/bin`, `/usr/local/bin`, and `/opt/local/bin` (anchor `TmuxPath`). F1 still stands for the other misses: `list-clients` over its 400 ms cap, or a tmux client that is not a descendant of the terminal (for example tmux inside ssh). `verify.sh path` shows whether the running app can resolve tmux. The same miss also lets Return go astray: the text is pasted into p1, the user switches to p2 within the 80 ms before Return, and Return lands in p2 (`EnterOnlyAllowed`, seen in the model only; it needs the terminal in `macOS.stickyEnterApps`). A fix for the remaining misses would refuse a field capture in an app that has any tmux client; not done.
+**F1 regression.** A terminal can keep the same AX text area while the user switches panes. A missing lookup once led to a paste in the newly selected pane. The normal model now falls back without posting. `FindingTmuxMiss.cfg` restores the old path. Ghostty, WezTerm, Terminal and iTerm2 require a unique local tmux pane and a single window, including when the shell has no tmux client or the client runs remotely. Other terminals with an unidentified client remain outside this guarantee.
 
 ## When a check fails
 
@@ -70,8 +71,8 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 
 | Check | Covers |
 |---|---|
-| `StickyDelivery.tla` + `anchors.tsv` | `tmuxExecutable` in PaneRoute.swift, `captureStickyTarget`, `stickyTmuxPane`, `descends`, `deliverSticky`, `stickyPasteToPane`, `stickyTmux`, `stickyFrontIs`, `stickyFocusIs`, `StickySession.enter` in Sources/voice-switch/MacApp.swift; `stickyWakeWords`/`stickyEnterApps` in Config.swift |
-| `tests/macos/StickyMode/main.swift` | `stickyStep`, `stickyMayPaste`, `stickyMayEnter`, `stickyAdvanceAge`, `stickyEnabled` in Sources/voice-switch/StickyMode.swift |
+| `StickyDelivery.tla` + `anchors.tsv` | `tmuxExecutable` in PaneRoute.swift, `captureStickyTarget`, `stickyTmuxPanes`, `descends`, `deliverSticky`, `stickyPasteToPane`, `stickyTmux`, `stickyFrontIs`, `stickyFocusIs`, `StickySession.enter` in Sources/voice-switch/MacApp.swift; `stickyWakeWords`/`stickyEnterApps` in Config.swift |
+| `tests/macos/StickyMode/main.swift` | `stickyCaptureKind`, `stickyStep`, `stickyMayPaste`, `stickyMayEnter`, `stickyAdvanceAge`, `stickyEnabled` in Sources/voice-switch/StickyMode.swift |
 | `verify.sh path` | the PATH the running VoiceSwitch.app inherited |
 
 Sync: `464db40` on `feat/sticky-mode` (verify.sh drive passed there on 2026-11-21). Move this forward only after confirming that the model table and `anchors.tsv` still describe the code at the new commit.

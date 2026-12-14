@@ -30,8 +30,8 @@ public static class SpeakerGate
         log ??= Console.WriteLine;
         if (samples.Length < MinSamples)
         {
-            log($"speaker gate: skipped, {samples.Length * 1000L / 16000} ms is under 3000 ms");
-            return true;
+            log($"speaker gate: unverified, {samples.Length * 1000L / 16000} ms is under 3000 ms");
+            return false;
         }
         var stage = "enrollment";
         try
@@ -46,8 +46,8 @@ public static class SpeakerGate
         }
         catch (Exception error)
         {
-            log($"speaker gate: {stage} unavailable, passing through: {error.Message}");
-            return true;
+            log($"speaker gate: {stage} unavailable, speaker not verified: {error.Message}");
+            return false;
         }
     }
 

@@ -2,7 +2,7 @@
 EXTENDS Integers
 
 \* One request with a clear kind, two candidates. None means an ambiguous or unavailable call.
-\* A request without a call wants the default (0). Other review rules are represented by flagged.
+\* Without a call the default is the index of Muse, or 0 when absent. Other review rules are represented by flagged.
 None == -1
 Candidates == {0, 1}
 VARIABLES wanted, heavy, phase, saved, row, verified, sent

@@ -18,6 +18,17 @@ public enum StickyKind: Hashable {
   case noField
 }
 
+public func stickyCaptureKind(_ field: StickyKind, bundleID: String?, panes: Set<String>, windows: Int) -> StickyKind {
+  if field == .secure { return .secure }
+  // Why: all tmux panes share a terminal's AX element. Its identity cannot confirm a pane after a switch.
+  if !panes.isEmpty { return panes.count == 1 && windows == 1 ? .tmux : .noField }
+  switch bundleID {
+  case "com.mitchellh.ghostty", "com.github.wez.wezterm", "com.googlecode.iterm2", "com.apple.Terminal":
+    return .noField
+  default: return field
+  }
+}
+
 public enum StickyFocus: Hashable {
   case user
   case target

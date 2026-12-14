@@ -11,7 +11,12 @@ mkdir -p "${work}/fakebin"
 cat > "${work}/fakebin/tmux" <<'EOF'
 #!/bin/sh
 case "$1" in
-  list-panes) printf '%%7\tcodex\tcodex\tcodex\n' ;;
+  list-panes)
+    if [ ! -f "${TMUX_SENT}.seen" ]; then
+      touch "${TMUX_SENT}.seen"
+      exit 0
+    fi
+    printf '%%7\tcodex\tcodex\tcodex\n' ;;
   send-keys) printf '%s\n' "$*" >> "${TMUX_SENT}" ;;
   *) exit 1 ;;
 esac
