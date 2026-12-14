@@ -10,7 +10,7 @@ other ja voices fall back to it byte-for-byte, so variety comes from rate and [[
   <variant-dir>/traces/<id>_rep<k>.json
 
 Grading (deterministic, no LLM):
-  wake-*   : pass iff a wake-ish verdict exists and 0 <= (decision - wake_end) <= target ms, where
+  wake-*   : pass iff a wake-ish verdict has 0 <= decision-wake_end <= target ms, where
              decision = audio position the verdict fired at + measured STT ms (both printed by --check) and
              wake_end = end of the wake word in *that file* (last 30 ms frame with RMS > 0.005 before the first
              gap >= 30 ms nearest the lone rendering's end; measured on the clean twin).
@@ -166,7 +166,8 @@ def grade(case, verdicts, target):
     m = hits[0]
     latency = int(m.group(2)) + int(m.group(3)) - case["wake_end_ms"]
     # Why: firing inside the keyword can put its last syllable in the dictation.
-    return {"pass": int(0 <= latency <= target), "detected": 1, "latency_ms": latency}
+    passed = 1 if 0 <= latency <= target else 0
+    return {"pass": passed, "detected": 1, "latency_ms": latency}
 
 
 def regrade(vdir, cases, target):

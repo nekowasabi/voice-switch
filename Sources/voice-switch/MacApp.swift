@@ -1262,10 +1262,11 @@ enum Hotkeys {
         }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         let pressed = Shortcut(keyCode: code, flags: event.flags.intersection(relevantFlags).rawValue)
+        let autorepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
         let (swallow, notify) = state.withLock { st -> (Bool, (@Sendable () -> Void)?) in
             if type == .keyUp { return (st.swallowUp.remove(code) != nil, nil) }
             // Why: a held finish key belongs to the original recording until key-up, even if a new one opens.
-            if st.swallowUp.contains(code), event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return (true, nil) }
+            if st.swallowUp.contains(code), autorepeat { return (true, nil) }
             guard st.keys.active, type == .keyDown,
                   let (_, command) = st.shortcuts.first(where: { $0.0 == pressed }) else { return (false, nil) }
             st.swallowUp.insert(code)
@@ -1694,11 +1695,11 @@ final class Listener {
             return
         }
         voiceActivity.withLock { $0.device = id }
-        let status = voiceActivitySubscriptions.watch(id) { [weak self] in
-            guard let self, self.voiceActivity.withLock({ $0.device == id }) else { return true }
+        let status = voiceActivitySubscriptions.watch(id) { [voiceActivity] in
+            guard voiceActivity.withLock({ $0.device == id }) else { return true }
             let on = audioProperty(id, kAudioDevicePropertyVoiceActivityDetectionState, UInt32(0),
                                    scope: kAudioDevicePropertyScopeInput)
-            return self.voiceActivity.withLock { state in
+            return voiceActivity.withLock { state in
                 guard state.device == id else { return true }
                 guard let on else {
                     state.onSince = nil
@@ -3050,11 +3051,9 @@ enum DirectRunEnd { case done, failed, cancelled, superseded }
 /// Floating label at the top of the screen while a dictation is open; the menu bar may be hidden.
 final class HUD {
     private let glyphView = HUDGlyphView()
-    private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 64, height: 40),
-                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-
-    init() {
-        let p = panel
+    private lazy var panel: NSPanel = {
+        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 64, height: 40),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.animationBehavior = .none
         p.level = .statusBar
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
@@ -3082,7 +3081,11 @@ final class HUD {
         ])
         p.contentView = bg
         bg.layoutSubtreeIfNeeded()
-    }
+        return p
+    }()
+
+    // Why: build the panel now so the first dictation shows it without setup delay.
+    init() { _ = panel }
 
     private var shown = 0
     private var phase = Listener.Phase.idle
@@ -3170,7 +3173,7 @@ final class HUD {
         // Follow the focused window even when the pointer remains on another display.
         let screen = NSScreen.main ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
         guard let area = screen?.visibleFrame else { return }
-        let size = panel.frame.size
+        let size = NSSize(width: 64, height: 40)
         panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 12, width: size.width, height: size.height), display: true)
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
