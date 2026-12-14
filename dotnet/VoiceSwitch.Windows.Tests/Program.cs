@@ -1658,16 +1658,17 @@ static bool SegmenterProbeFiresAtGapsAndGrowth()
     var off = Trace(new Segmenter(Config(null)), (7, false), (17, true), (12, false));
     var actionGaps = Trace(new Segmenter(Config(null) with { Windows = new WindowsActions([new WakeAction("progress", ["プログレス"], "alter://action/1")]) }), (7, false), (40, true), (12, false));
     var growth = new Segmenter(Config(300));
-    var beforeReset = Trace(growth, (7, false), (17, true));
+    var beforeReset = Trace(growth, (7, false), (20, true));
     growth.Reset();
-    var afterReset = Trace(growth, (7, false), (3, true));
+    var afterReset = Trace(growth, (7, false), (10, true));
     var capped = new Segmenter(Config(10000, maxSeconds: 0.5));
     var skippedProbes = Trace(capped, (7, false), (40, true), (2, false));
     return gaps.SequenceEqual(["25:12480:960", "28:13920:2400"])
         && off.Count == 0
         && actionGaps.SequenceEqual(["48:23520:960", "51:24960:2400"])
-        && beforeReset.SequenceEqual(["9:4800:0", "19:9600:0"])
-        && afterReset.SequenceEqual(["9:4800:0"])
+        // Why: the probe retains the seven preroll frames but only the subsequent speech starts its timer.
+        && beforeReset.SequenceEqual(["16:8160:0", "26:12960:0"])
+        && afterReset.SequenceEqual(["16:8160:0"])
         && capped.IsSkipping
         && skippedProbes.Count == 0;
 }
