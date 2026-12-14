@@ -202,6 +202,25 @@ func checkRepeatedStop() {
 }
 checkRepeatedStop()
 
+// A final recognition can omit the correction after the stop word. Its clock still predates the new voice.
+for length in [41760, 128160] {
+    for clipped in [false, true] {
+        let session = UUID()
+        let utterance = Transcript(runs: [("確認しましたと入れて送信", 0, 0.6), ("入力ストップ", 0.6, 1.2)])
+        let match = StopWordMatch(utterance, words: words, sampleCount: 34560, window: false, clipped: clipped)
+        var checkStop = StopWordCheck()
+        checkStop.start(at: length)
+        checkStop.receive((session, 1, match), session: session, generation: 1)
+        check(checkStop.cut(sampleCount: length, energySilentFrames: 10, canSend: true) == 24960,
+              "an uninterrupted closed phrase still ends at the stop")
+        checkStop.resumeSpeech(at: length - 12000)
+        checkStop.start(at: length)
+        checkStop.receive((session, 1, match), session: session, generation: 1)
+        check(checkStop.proposedCut == nil && checkStop.cut(sampleCount: length, energySilentFrames: 10, canSend: true) == nil,
+              "never strip the correction along with a stale stop from a whole or trailing utterance")
+    }
+}
+
 func checkClippedEnd() {
     let t = Transcript(runs: [("散歩に行こうと思っています。", 0.0, 1.98), ("入力ストップ", 1.98, 3.0)])
     let session = UUID(), offset = 5880 * 16
