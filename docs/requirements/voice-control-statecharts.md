@@ -264,7 +264,7 @@ stateDiagram-v2
 
 音声で宛先を選んだときは全文と本文の認識を照合する。宛先、本文、送信の意思に食い違いがあれば履歴だけに残す。対象の一意性、機密欄、書き込み前後の内容、フォーカスを確認する。未登録の話者照合は要求しない。OSの最終観測後に起きる変更や、アプリがキーを受理したかは実機試験の範囲。
 
-[仕様](../../tests/voice-control/TargetDelivery.tla)と[設定](../../tests/voice-control/TargetDelivery.cfg)で474状態、負例9件。図では同じ表示に留まる444遷移を省略した。
+[仕様](../../tests/voice-control/TargetDelivery.tla)と[設定](../../tests/voice-control/TargetDelivery.cfg)で474状態、負例10件。図では同じ表示に留まる444遷移を省略した。
 
 ```mermaid
 ---

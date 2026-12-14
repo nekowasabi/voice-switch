@@ -101,6 +101,7 @@ internal static class VoiceTargetTests
             Send + "。やっぱり送らないで", "修正を確認しましたと入れて", "修正を確認しましたと入れて、送信はしないで" })
             if (VoiceTargetCommand.Parse(text) != new VoiceTargetCommand(Body, false)) return false;
         foreach (var text in new[] { "送って", "と入れて送信", "「」と入れて送信", "「本文と入れて送信", Body, Send + "？",
+            "列室に昨日の修正と入れて送信", "別質に確認と入れて送信",
             Send + "という指示", Send + "。やっぱり取消", Send + "。取り消して", Send + "。送信しないで。送信",
             Body + "と入れて送信と入れて送信", "取り消して。" + Send, "違う会話に「本文」と入れて送信",
             "いや、別室に修正を確認しましたと入れて送信", "別 室 に、本文と入れて", "送信しないで、本文と入れて送信",
@@ -108,7 +109,9 @@ internal static class VoiceTargetTests
             if (VoiceTargetCommand.Parse(text, ["別室に"]) is not null) return false;
         return VoiceTargetCommand.Parse("「A、B! と入れて送信」と入れて") == new VoiceTargetCommand("A、B! と入れて送信", false)
             && VoiceTargetCommand.Parse("「送らないで」と入れて送信") == new VoiceTargetCommand("送らないで", true)
-            && VoiceTargetCommand.Parse("「別室にいます」と入れて", ["別室に"]) == new VoiceTargetCommand("別室にいます", false);
+            && VoiceTargetCommand.Parse("「別室にいます」と入れて", ["別室に"]) == new VoiceTargetCommand("別室にいます", false)
+            && VoiceTargetCommand.Parse("別室で確認しますと入れて", ["別室に"]) == new VoiceTargetCommand("別室で確認します", false)
+            && VoiceTargetCommand.Parse("明日に変更と入れて", ["別室に"]) == new VoiceTargetCommand("明日に変更", false);
     }
 
     private sealed class Fixture

@@ -178,7 +178,11 @@ await check("「送らないで」と入れて送信", ["focus", "write 送ら�
 await check("「A、B! と入れて送信」と入れて", ["write A、B! と入れて送信"], success: true)
 await check("、修正を確認しましたと、入れて送信。", sent, success: true)
 await check("「別室にいます」と入れて", ["write 別室にいます"], success: true)
+await check("「列室に昨日の修正」と入れて", ["write 列室に昨日の修正"], success: true)
+await check("別室で確認しますと入れて", ["write 別室で確認します"], success: true)
+await check("明日に変更と入れて", ["write 明日に変更"], success: true)
 for text in ["送って", "と入れて送信", "「」と入れて送信", "「本文と入れて送信", "修正を確認しました",
+             "列室に昨日の修正と入れて送信", "別質に確認と入れて送信",
              "いや、別室に修正を確認しましたと入れて送信", "別 室 に、本文と入れて",
              "送らないで、修正を確認しましたと入れて送信", "送信しないで、本文と入れて送信",
              send + "？", send + "という指示", send + "。やっぱり取消", send + "。取り消して",

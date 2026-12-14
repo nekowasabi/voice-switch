@@ -28,10 +28,11 @@ Init == /\ phase = "heard" /\ cmd \in Commands /\ request \in Requests
 Admits == /\ request \notin {"automatic", "stale"}
           /\ (request # "speakerRejected" \/ Fault = "speaker")
           /\ (row = "empty" \/ (Fault = "retry" /\ row = "action"))
-\* A partial command or disagreement between the whole request and the cut body stays in history.
+\* "unclear" includes a possible second address or a question. Both stay in history.
 WantsInput == /\ request # "incomplete"
               /\ (request # "revised" \/ Fault = "revision")
-              /\ (cmd[1] \in {"input", "negated"} \/ (cmd[1] = "send" /\ cmd[2] # "none"))
+              /\ (cmd[1] \in {"input", "negated"} \/ (cmd[1] = "send" /\ cmd[2] # "none")
+                  \/ (cmd[1] = "unclear" /\ Fault = "guess"))
 WantsSend == cmd[1] = "send" \/ (Fault = "negated" /\ cmd[1] = "negated")
 Claim ==
     /\ phase = "heard"
