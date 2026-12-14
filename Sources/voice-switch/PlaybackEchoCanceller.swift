@@ -581,9 +581,9 @@ public struct PlaybackEchoCanceller: Sendable {
 
     // Why: Check the actual reference while the adaptive filter catches up with volume or delay changes.
     private mutating func nearEndEvidence(win: Int) -> NearEndEvidence {
-        func correlation(_ lag: Int) -> Float? {
+        func correlation(_ lag: Int, count: Int) -> Float? {
             var dot = 0.0, micPower = 0.0, refPower = 0.0, coveredPower = 0.0
-            for i in 1...win {
+            for i in 1...count {
                 let mic = Double(micHistory[micHistory.count - i])
                 let j = refHistory.count - i - lag
                 let ref = j >= 0 ? Double(refHistory[j]) : 0
@@ -599,7 +599,7 @@ public struct PlaybackEchoCanceller: Sendable {
             return Float(abs(dot) / sqrt(coveredPower * refPower))
         }
         let cached = matchedDelay ?? 0
-        let previous = correlation(cached)
+        let previous = correlation(cached, count: win)
         // Zero padding in a known echo path cannot establish a new voice. Keep ongoing speech.
         if previous == nil && delayLocked && dtdHangover == 0 { return .none }
         var best = previous ?? 0
@@ -608,12 +608,18 @@ public struct PlaybackEchoCanceller: Sendable {
             return .none
         }
         if matchesReflections(win) { return .none }
-        if let lag = gccLag(win: win), let current = correlation(lag) {
+        if let lag = gccLag(win: win), let current = correlation(lag, count: win) {
             if current >= Self.playbackMatch || matchesReflections(win) {
                 matchedDelay = lag
                 return .none
             }
-            best = max(best, current)
+            // Why: a vowel can match a different delayed vowel for one frame. Verify the new path across both frames.
+            if delayLocked, matchedDelay != nil, dtdHangover > 0, abs(lag - cached) > 512,
+               current >= config.dtdCorrThreshold, micHistory.count >= 2 * win {
+                best = max(best, correlation(lag, count: 2 * win) ?? current)
+            } else {
+                best = max(best, current)
+            }
         }
         return best < config.dtdCorrThreshold ? .independent : .mixed
     }
