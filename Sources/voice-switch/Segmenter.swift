@@ -21,6 +21,7 @@ public struct Segmenter {
     public var cfg: Config
     private var floor: Float = 0.001 // typical quiet-room mic level; adapts within a second
     private var ring: [[Float]] = []
+    private var addressLead: [Float]?
     private var utt: [[Float]] = []
     private var silent = 0
     private var recentVoice = RecentVoice()
@@ -176,6 +177,12 @@ public struct Segmenter {
         if let pendingBare { return (samples, pendingBare, true) }
         let tr = try await recognize(samples)
         if rechecking, tr.text != prediction?.word { return nil }
+        if let addressLead, !tr.beginsWithQuote, isPartialTarget(tr.text) {
+            // Why: counting the first speech frame as preroll merged に and 15番 into 25番. Other wakes lose matches if shifted.
+            utt.insert(addressLead, at: 0)
+            self.addressLead = nil
+            lastProbe += 1
+        }
         if energySilent > 0, heldGap || rechecking || silent > 0 || (voiceSilentMs ?? 0) > 0 {
             let text = tr.text
             if wakeSets(cfg).contains(where: { $0.words.map(normalize).contains(text) }) { pendingBare = tr }
@@ -184,11 +191,24 @@ public struct Segmenter {
         return (samples, tr, false)
     }
 
+    private func isPartialTarget(_ text: String) -> Bool {
+        guard !text.isEmpty else { return false }
+        var matched = false
+        for set in wakeSets(cfg) {
+            for word in set.words.map(normalize) where word.hasPrefix(text) {
+                guard set.action?.target != nil, word != text else { return false }
+                matched = true
+            }
+        }
+        return matched
+    }
+
     /// Frames of silence at the tail of the open utterance (0 while speech continues).
     public var tailSilentFrames: Int { silent }
 
     /// Drop the open utterance after an early wake fired, so the hangover does not report it a second time.
     public mutating func reset() {
+        addressLead = nil
         utt = []; ring = []; skipping = false; silent = 0; energySilent = 0; lastProbe = 0
         levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false; prediction = nil
     }
@@ -226,7 +246,12 @@ public struct Segmenter {
         }
         if utt.isEmpty {
             ring.append(f)
-            if ring.count > preroll { ring.removeFirst() }
+            if ring.count > preroll {
+                let preceding = ring.removeFirst()
+                if speech, (cfg.prerollMs ?? 300) >= 30, cfg.macOS?.actions?.contains(where: { $0.target != nil }) == true {
+                    addressLead = preceding
+                }
+            }
             if speech {
                 utt = ring
                 lastProbe = ring.count - 1
@@ -261,6 +286,7 @@ public struct Segmenter {
         guard closing else { return head }
         let done = !skipping && utt.count - hangover >= minFrames ? Event.utterance(Array(utt.joined()))
             : skipping && !tailFrames.isEmpty ? Event.tail(Array(tailFrames.joined())) : nil
+        addressLead = nil
         utt = []; ring = []; tailFrames = []; skipping = false; lastProbe = 0
         levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false; prediction = nil
         return done
