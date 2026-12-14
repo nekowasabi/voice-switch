@@ -56,6 +56,56 @@ struct TargetCommand: Equatable {
         guard address.count >= 3, prefix.count == address.count, prefix.last == address.last else { return false }
         return zip(address, prefix).lazy.filter { $0 != $1 }.prefix(2).count == 1
     }
+
+    // Why: Speech wrote both 送信？ and 送信 as 送信。 A rise can veto an explicit send, never authorize one.
+    static func risingEnding(_ samples: [Float]) -> Bool {
+        let count = min(samples.count, 16000) / 4
+        guard count >= 200 else { return false }
+        let start = samples.count - count * 4
+        let audio = stride(from: start, to: samples.count, by: 4).map { i in
+            Double(samples[i] + samples[i + 1] + samples[i + 2] + samples[i + 3]) / 4
+        }
+        // At 4 kHz, use 50 ms windows every 10 ms. Skip unvoiced endings and trailing silence.
+        var voiced: [(frame: Int, hz: Double)] = []
+        for (frame, end) in stride(from: count, through: 200, by: -40).enumerated() {
+            if voiced.count >= 5 && frame >= voiced[4].frame + 18 { break }
+            if let hz = pitch(audio[(end - 200)..<end]) { voiced.append((frame, hz)) }
+        }
+        guard voiced.count >= 5 else { return false }
+        // Why: the final vowel can trail off. Compare nearby medians to an earlier low pitch and ignore octave jumps.
+        for i in 0...min(4, voiced.count - 5) {
+            let recent = voiced[i..<(i + 5)].map(\.hz).sorted()[2]
+            let earlier = voiced.filter { (8..<18).contains($0.frame - voiced[i].frame) }.map(\.hz).sorted()
+            guard !earlier.isEmpty else { continue }
+            let ratio = recent / earlier[(earlier.count - 1) / 3]
+            if ratio > 1.08 && ratio < 2 { return true }
+        }
+        return false
+    }
+
+    private static func pitch(_ window: ArraySlice<Double>) -> Double? {
+        let mean = window.reduce(0, +) / Double(window.count)
+        let x = window.map { $0 - mean }
+        guard x.reduce(0, { $0 + $1 * $1 }) >= Double(x.count) * 0.003 * 0.003 else { return nil }
+        var correlation = [Double](repeating: 0, count: 97)
+        for lag in 9...96 {
+            var dot = 0.0, a = 0.0, b = 0.0
+            for j in lag..<x.count {
+                dot += x[j] * x[j - lag]
+                a += x[j] * x[j]
+                b += x[j - lag] * x[j - lag]
+            }
+            if a * b > 0 { correlation[lag] = dot / sqrt(a * b) }
+        }
+        let cutoff = 0.85 * (correlation.max() ?? 0)
+        for lag in 10..<96 {
+            let a = correlation[lag - 1], b = correlation[lag], c = correlation[lag + 1]
+            guard b > a, b >= c, b > cutoff else { continue }
+            let hz = 4000 / (Double(lag) + 0.5 * (a - c) / (a - 2 * b + c))
+            return b >= 0.55 && hz >= 45 ? hz : nil
+        }
+        return nil
+    }
 }
 
 @MainActor
@@ -70,7 +120,7 @@ protocol VoiceTargetUI {
 }
 
 @MainActor
-func deliverVoiceTarget(_ target: VoiceTarget, transcript: String, sessionID: UUID, origin: WakeOrigin,
+func deliverVoiceTarget(_ target: VoiceTarget, transcript: String, samples: [Float], sessionID: UUID, origin: WakeOrigin,
                         expectedGeneration: Int, speakerVerified: Bool, complete: Bool = true,
                         targetWords: [String] = [], stillCurrent: () -> Bool,
                         ui: some VoiceTargetUI = MacTargetUI()) async -> Bool {
@@ -81,7 +131,7 @@ func deliverVoiceTarget(_ target: VoiceTarget, transcript: String, sessionID: UU
     // Why: reserve the id before touching the UI. Even an uncertain key delivery must stay out of triage.
     DictationJournal.note(sessionID, delivery: .action)
     guard history.add(id: sessionID, text: command?.body ?? transcript, origin: origin, expectedGeneration: expectedGeneration),
-          complete, let command, !command.send || target.sendKey != nil,
+          complete, let command, !command.send || (target.sendKey != nil && !TargetCommand.risingEnding(samples)),
           let field = ui.resolve(target), ui.read(field) == "", current() else { return false }
     func matches(_ text: String) -> Bool {
         ui.resolve(target) == field && ui.read(field) == text && (!command.send || ui.focused(field)) && current()

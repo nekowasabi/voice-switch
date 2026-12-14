@@ -2622,7 +2622,7 @@ final class Listener {
                     let command = TargetCommand(text, targetWords: targetWords)
                     complete = full.map { command?.matches($0, target: target, sets: wakeSets(config.cfg), targetWords: targetWords) == true } ?? false
                 }
-                let delivered = await deliverVoiceTarget(target, transcript: text,
+                let delivered = await deliverVoiceTarget(target, transcript: text, samples: d.samples,
                     sessionID: d.sessionID, origin: d.origin, expectedGeneration: d.historyGeneration,
                     speakerVerified: speakerAllowed, complete: complete, targetWords: targetWords,
                     stillCurrent: { [localHistoryState] in localHistoryState.withLock { $0.generation == generation } }, ui: ui)

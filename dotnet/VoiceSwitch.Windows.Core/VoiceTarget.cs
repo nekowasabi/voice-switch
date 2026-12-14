@@ -34,6 +34,69 @@ public sealed record VoiceTargetCommand(string Body, bool Send)
             && address.Zip(text).Where(pair => pair.First != pair.Second).Take(2).Count() == 1;
     }
 
+    // Why: a recognizer can drop the question mark. A pitch rise can veto a send, never authorize one.
+    internal static bool RisingEnding(ReadOnlySpan<short> samples)
+    {
+        var count = Math.Min(samples.Length, 16000) / 4;
+        if (count < 200) return false;
+        var tail = samples[^(count * 4)..];
+        var audio = new double[count];
+        for (var i = 0; i < tail.Length; i += 4)
+            audio[i / 4] = (tail[i] + tail[i + 1] + tail[i + 2] + tail[i + 3]) / (4.0 * 32768);
+        // At 4 kHz, use 50 ms windows every 10 ms, as on macOS.
+        var voiced = new List<(int Frame, double Hz)>();
+        for (int end = count, frame = 0; end >= 200; end -= 40, frame++)
+        {
+            if (voiced.Count >= 5 && frame >= voiced[4].Frame + 18) break;
+            if (Pitch(audio.AsSpan(end - 200, 200)) is { } hz) voiced.Add((frame, hz));
+        }
+        for (var i = 0; i <= Math.Min(4, voiced.Count - 5); i++)
+        {
+            var recent = voiced.Skip(i).Take(5).Select(p => p.Hz).Order().ElementAt(2);
+            var earlier = voiced.Where(p => p.Frame - voiced[i].Frame is >= 8 and < 18).Select(p => p.Hz).Order().ToArray();
+            if (earlier.Length == 0) continue;
+            var ratio = recent / earlier[(earlier.Length - 1) / 3];
+            if (ratio is > 1.08 and < 2) return true;
+        }
+        return false;
+    }
+
+    private static double? Pitch(ReadOnlySpan<double> window)
+    {
+        Span<double> x = stackalloc double[200];
+        double mean = 0, power = 0;
+        foreach (var value in window) mean += value;
+        mean /= window.Length;
+        for (var i = 0; i < x.Length; i++)
+        {
+            x[i] = window[i] - mean;
+            power += x[i] * x[i];
+        }
+        if (power < x.Length * 0.003 * 0.003) return null;
+        Span<double> correlation = stackalloc double[97];
+        double peak = 0;
+        for (var lag = 9; lag <= 96; lag++)
+        {
+            double dot = 0, a = 0, b = 0;
+            for (var j = lag; j < x.Length; j++)
+            {
+                dot += x[j] * x[j - lag];
+                a += x[j] * x[j];
+                b += x[j - lag] * x[j - lag];
+            }
+            correlation[lag] = a * b > 0 ? dot / Math.Sqrt(a * b) : 0;
+            peak = Math.Max(peak, correlation[lag]);
+        }
+        for (var lag = 10; lag < 96; lag++)
+        {
+            double a = correlation[lag - 1], b = correlation[lag], c = correlation[lag + 1];
+            if (b <= a || b < c || b <= peak * 0.85) continue;
+            var hz = 4000 / (lag + 0.5 * (a - c) / (a - 2 * b + c));
+            return b >= 0.55 && hz >= 45 ? hz : null;
+        }
+        return null;
+    }
+
     public static VoiceTargetCommand? Parse(string text, string[]? targetWords = null)
     {
         text = text.Trim().TrimStart('、', ',').TrimStart();
@@ -101,7 +164,7 @@ public sealed class VoiceTargetHandoff(
         if (!history.Add(id, command?.Body ?? speech.Text, audio.Wake, generation, audio.TranscriptPolicy)
             || command is null || speech.HadRejectedSpeech || speech.RejectedText is not null || speech.FromStopGrammar
             || audio.Reason is not (FinishReason.Silence or FinishReason.StandaloneStop or FinishReason.FinishCommand)
-            || command.Send && target.SendButtonIdentifier is null) return retained;
+            || command.Send && (target.SendButtonIdentifier is null || VoiceTargetCommand.RisingEnding(audio.Samples.AsSpan()))) return retained;
 
         bool Current() => !cancellation.IsCancellationRequested && history.Generation == generation && history.Select(id) == command.Body;
         if (!command.Send) target = target with { SendButtonIdentifier = null };
