@@ -2178,14 +2178,15 @@ final class Listener {
                 let local = plainInput && !playbackActive && !seg.mixedWithPlayback
                 let possibleClick = local && onset && d.heardSpeech && !detectedVoice && d.silentFrames >= 2
                     && StopWordCheck.isClick(f, threshold: seg.threshold)
+                let frameStart = d.heardSpeech ? d.samples.count : 0
                 d.stop.observeFrame(onset: onset, speaking: speaking || (!playbackActive && detectedVoice),
-                                    possibleEcho: possibleEcho, at: d.heardSpeech ? d.samples.count : 0,
+                                    possibleEcho: possibleEcho, at: frameStart,
                                     possibleClick: possibleClick, backgroundRMS: local ? seg.lastRms : nil)
                 d.samples += audioFrame
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
                 if speaking { d.targetRead = nil }
-                for p in sileroProbs { d.stop.noteSilero(p, threshold: SpeechGate.threshold, energy: energy) }
+                for p in sileroProbs { d.stop.noteSilero(p, threshold: SpeechGate.threshold, energy: energy, at: frameStart) }
                 if d.origin.isAutomatic {
                     let ready = d.checks.sourceReady
                     d.checks.observe(playback: playbackActive, independent: seg.heardIndependent)

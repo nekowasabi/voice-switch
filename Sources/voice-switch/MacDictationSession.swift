@@ -383,11 +383,14 @@ package struct StopWordCheck {
         }
     }
 
-    package mutating func noteSilero(_ p: Float, threshold: Float, energy: Bool) {
+    package mutating func noteSilero(_ p: Float, threshold: Float, energy: Bool, at sample: Int? = nil) {
         if p < 0.1, sileroSawVoice { background?.quietMs += 32 } else { background = nil }
         if p >= threshold {
             // Silero often stays high after the last syllable. Only new speech invalidates a quiet candidate.
-            if !sileroSawVoice || energy || sileroSilentMs > 0 { resumeSpeech() }
+            if !sileroSawVoice || energy || sileroSilentMs > 0 {
+                // Why: steady noise can mask the energy onset of a correction.
+                resumeSpeech(at: sileroQuiet ? sample : nil)
+            }
             sileroSawVoice = true
         } else if p < 0.35, sileroSawVoice {
             // Why: a pause before "という" also scored below 0.35 for 96 ms. Require two firmer windows to confirm.
