@@ -137,6 +137,7 @@ public struct PlaybackEchoCanceller: Sendable {
     private static let reflectionSpan = 1440  // 90 ms at 16 kHz, beyond the direct path
     private var echoLags: [Int] = []
     private var recentEchoLags: [Int] = []
+    private var repeatedOffset: Int?
     private var remainingEchoSamples = 0
     private var unrelatedSamples = 0
     private var matchedDelay: Int?
@@ -204,6 +205,7 @@ public struct PlaybackEchoCanceller: Sendable {
         xHead = 0
         echoLags = []
         recentEchoLags = []
+        repeatedOffset = nil
         remainingEchoSamples = 0
         unrelatedSamples = 0
         matchedDelay = nil
@@ -267,6 +269,7 @@ public struct PlaybackEchoCanceller: Sendable {
     public mutating func process(mic: [Float], ref: [Float], voice: Bool = false) -> EchoFrameResult {
         independent = false
         remainingEchoSamples = max(0, remainingEchoSamples - mic.count)
+        if remainingEchoSamples == 0 { repeatedOffset = nil }
         let frame = cancel(mic: mic, ref: ref)
         let audible = frame.refRms >= config.silenceRefRms
         // Why: a quiet word can begin while the last playback samples are still reaching the mic.
@@ -277,6 +280,8 @@ public struct PlaybackEchoCanceller: Sendable {
         if voice || (independent && !audible && Self.rms(frame.vadAudio) >= Self.speechFloor) {
             remainingEchoSamples = 0
         }
+        // Why: a missing reference cannot prove a new voice. Retain possible speech for a recording already in progress.
+        if !audible && !voice { independent = false }
         guard gap.suppress(frame, matched: delayLocked && matchedDelay != nil, audible: audible || overlap, voice: voice)
                 || (remainingEchoSamples > 0 && ref.count == mic.count && !frame.playbackActive && repeatedEcho(frame)) else {
             return frame
@@ -317,6 +322,7 @@ public struct PlaybackEchoCanceller: Sendable {
 
         if refRms >= config.silenceRefRms, delayLocked, matchedDelay != nil, echoLags.count > 1 {
             recentEchoLags = echoLags
+            if let repeatedOffset { recentEchoLags.append(echoLags[0] + repeatedOffset) }
             remainingEchoSamples = 24000 // 1.5 s at 16 kHz
             unrelatedSamples = 0
         }
@@ -515,7 +521,19 @@ public struct PlaybackEchoCanceller: Sendable {
                 guard let next else { break }
                 lags.append(next)
             }
-            if lags.count > 1 { echoLags = lags }
+            if lags.count > 1 {
+                // Why: the last estimate before a dropout may miss a reflection seen on adjacent observations.
+                if let previous = echoLags.first {
+                    for lag in lags.dropFirst() {
+                        let offset = abs(lag - bestLag)
+                        if offset >= 160 && echoLags.dropFirst().contains(where: { abs($0 - previous) == offset }) {
+                            repeatedOffset = offset
+                            break
+                        }
+                    }
+                }
+                echoLags = lags
+            }
         }
         return bestLag
     }
