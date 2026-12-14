@@ -119,6 +119,20 @@ _ = await attemptSticky(stickyPasted, "明日の会議の資料をまとめて",
 expect(!triaged.contains(stickyPasted) && journalDelivery(stickyPasted) == "sticky", "sticky paste is not listed",
        "triage=\(triaged.contains(stickyPasted)) journal=\(journalDelivery(stickyPasted))")
 
+let (_, repeated) = await attemptSticky(stickyPasted, "明日の会議の資料をまとめて", answer: .sticky)
+expect(!repeated && rowCount(stickyPasted) == 1, "a completed paste is not repeated", "attempted=\(repeated)")
+
+let concurrent = UUID()
+var duplicateRan = false
+let first = await deliverThenJournal(id: concurrent, text: "同じ録音", origin: wake, expectedGeneration: history.generation,
+                                     policy: .disabled, history: history) {
+    let (_, ran) = await attemptSticky(concurrent, "同じ録音", answer: .history)
+    duplicateRan = ran
+    return .sticky
+}
+expect(first == .sticky && !duplicateRan && !triaged.contains(concurrent) && journalDelivery(concurrent) == "sticky",
+       "an overlapping attempt cannot steal a delivery", "duplicate=\(duplicateRan) journal=\(journalDelivery(concurrent))")
+
 let stickyPaned = UUID()
 _ = await attemptSticky(stickyPaned, "ビルドを走らせて", answer: .pane)
 expect(!triaged.contains(stickyPaned) && journalDelivery(stickyPaned) == "pane", "sticky pane paste is not listed",
