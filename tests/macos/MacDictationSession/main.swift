@@ -128,6 +128,14 @@ func checkStopCut() {
     session.advanceStopCheck(sampleCount: frameLen)
     precondition(session.stopCutCount(100, sampleCount: 1000) == 580, "cut includes audio that arrived while recognizing the stop word")
     precondition(session.stopCutCount(100, sampleCount: 400) == 400, "cut cannot exceed the recording")
+    let word = [Float](repeating: 0.08, count: frameLen)
+    let gap = [Float](repeating: 0.0001, count: frameLen)
+    let samples = word + gap + word
+    precondition(session.stopCutCount(frameLen, from: samples, target: true) == frameLen, "keep one observed quiet frame after the last syllable")
+    precondition(session.stopCutCount(frameLen, from: samples, target: false) == 2 * frameLen, "plain dictation keeps its original cut")
+    precondition(session.stopCutCount(frameLen, from: word + word + gap, target: true) == 2 * frameLen, "the next sound belongs to the stop")
+    precondition(session.stopCutCount(frameLen, from: samples + word, target: true) == 2 * frameLen, "do not extend an existing pause")
+    precondition(session.stopCutCount(frameLen, from: gap, target: true) == frameLen, "a standalone stop leaves no body")
 }
 
 func checkTmuxHang() {
