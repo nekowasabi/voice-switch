@@ -143,6 +143,9 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("dictation phase stays recording when the wake word is repeated while waiting", () => Check(DictationPhaseStaysRecordingOnRepeatedWake())),
     ("dictation phase ends on confirmed stop before the handoff runs", () => Check(DictationPhaseEndsOnConfirmedStop())),
     ("dictation phase stays recording when a probe's stop is not confirmed", () => Check(DictationPhaseStaysRecordingOnUnconfirmedStop())),
+    ("dictation phase clears a pending stop after a recognition error", () => Check(DictationPhaseClearsFailedStop())),
+    ("dictation phase drops a pending or late stop on the first resumed frame", () => Check(DictationPhaseResumesAfterStopProbe())),
+    ("dictation phase keeps Escape during a pending stop and clears it before the next session", () => Check(DictationPhaseCancelsPendingStop())),
     ("dictation phases follow lone wake ended by start timeout", () => Check(DictationPhasesFollowLoneWakeStartTimeout())),
     ("dictation runtime end silence counts from when the body is applied", () => Check(DictationRuntimeEndSilenceCountsFromBodyApplied())),
     ("dictation runtime start timeout counts from when the wake is applied", () => Check(DictationRuntimeStartTimeoutCountsFromWakeApplied())),
@@ -2958,18 +2961,26 @@ static bool DictationPhaseStaysRecordingOnRepeatedWake()
 // TwoUtteranceFrames: "wakebody" opens the body, the second utterance (frames 27-38) is answered by closedKind. Probes of the
 // first utterance hear only body text; probes of the second hear the stop word. The pause after frame 40 lets the 60 ms gap probe land,
 // the one after frame 49 the closed utterance, before EOF skips the loop-bottom phase publish.
-static (int Code, string Output, IReadOnlyList<DictationPhase> Phases, IReadOnlyList<DictationAudio> Submissions) RunStopProbe(int? earlyWakeMs, string closedKind)
+static (int Code, string Output, IReadOnlyList<DictationPhase> Phases, IReadOnlyList<DictationAudio> Submissions, int StopSounds) RunStopProbe(int? earlyWakeMs, string closedKind)
 {
     var secondUtterance = 26L * Segmenter.FrameLength;
-    var recognizer = new ScriptedDictationRecognizer(request => Task.FromResult(Utterance(request,
-        request.Range.End <= secondUtterance ? (request.Extent == RecognitionExtent.Probe ? "body" : "wakebody")
-        : request.Extent == RecognitionExtent.Probe ? "stop" : closedKind)));
-    var observer = new PhaseRecorder();
+    var recognizer = new ScriptedDictationRecognizer(request =>
+    {
+        if (request.Range.End <= secondUtterance)
+            return Task.FromResult(Utterance(request, request.Extent == RecognitionExtent.Probe ? "body" : "wakebody"));
+        if ((closedKind == "error" && request.Extent == RecognitionExtent.ClosedUtterance)
+            || (closedKind == "probe-error" && request.TailSilenceSamples == DictationBoundaries.PrefixGapSamples))
+            throw new InvalidOperationException("failed stop check");
+        return Task.FromResult(Utterance(request, request.Extent == RecognitionExtent.Probe || closedKind == "stop" ? "stop" : "body"));
+    });
+    using var phasePublished = new SemaphoreSlim(0);
+    var observer = new PhaseRecorder(_ => phasePublished.Release());
     var handoff = new RecordingDictationHandoff();
+    int[] pauses = earlyWakeMs is null ? [24] : [24, 40, closedKind == "probe-error" ? 43 : 49];
     var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(endSilenceMs: 1200) with { EarlyWakeMs = earlyWakeMs },
-        new FixturePcmCapture(TwoUtteranceFrames(), [24, 40, 49]), recognizer, handoff, dryRun: true, observer);
+        new FixturePcmCapture(TwoUtteranceFrames(), pauses) { WaitAfterFrame = phasePublished.WaitAsync }, recognizer, handoff, dryRun: true, observer);
     var code = RunWithCapturedConsole(runtime, TimeSpan.FromSeconds(5), out var output);
-    return (code, output, observer.Phases.ToArray(), handoff.Submissions.ToArray());
+    return (code, output, observer.Phases.ToArray(), handoff.Submissions.ToArray(), observer.StopSounds);
 }
 
 static bool DictationPhaseEndsOnConfirmedStop()
@@ -2977,13 +2988,16 @@ static bool DictationPhaseEndsOnConfirmedStop()
     var early = RunStopProbe(10000, "stop");
     var today = RunStopProbe(null, "stop");
     var lines = early.Output.Split('\n');
+    var stopping = Array.FindIndex(lines, line => line.Contains("dictation phase: Stopping", StringComparison.Ordinal));
     var ended = Array.FindIndex(lines, line => line.Contains("dictation phase: Ended", StringComparison.Ordinal));
     var probe = Array.FindLastIndex(lines, line => line.Contains("extent=Probe", StringComparison.Ordinal) && line.Contains("complete", StringComparison.Ordinal));
     var closed = Array.FindLastIndex(lines, line => line.Contains("extent=ClosedUtterance", StringComparison.Ordinal) && line.Contains("complete", StringComparison.Ordinal));
     var handoff = Array.FindIndex(lines, line => line.Contains("dictation handoff:", StringComparison.Ordinal));
     return early.Code == 0 && today.Code == 0
-        && probe >= 0 && probe < closed && closed < ended && ended < handoff
-        && early.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Ended])
+        && stopping >= 0 && stopping < closed && probe >= 0 && probe < closed && closed < ended && ended < handoff
+        && early.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Ended])
+        && today.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Ended])
+        && early.StopSounds == 1 && today.StopSounds == 1
         && early.Submissions.Select(audio => (audio.Reason, audio.Range)).SequenceEqual(today.Submissions.Select(audio => (audio.Reason, audio.Range)))
         && early.Submissions.Single().Reason == FinishReason.StandaloneStop;
 }
@@ -2993,9 +3007,79 @@ static bool DictationPhaseStaysRecordingOnUnconfirmedStop()
     var early = RunStopProbe(10000, "body");
     var today = RunStopProbe(null, "body");
     return early.Code == 0 && today.Code == 0
-        && early.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Idle])
+        && early.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Recording, DictationPhase.Idle])
+        && today.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Idle])
+        && early.StopSounds == 0 && today.StopSounds == 0
         && early.Submissions.Select(audio => (audio.Reason, audio.Range)).SequenceEqual(today.Submissions.Select(audio => (audio.Reason, audio.Range)))
         && early.Submissions.Single().Reason == FinishReason.Silence;
+}
+
+static bool DictationPhaseClearsFailedStop() =>
+    new[] { "error", "probe-error" }.All(failure =>
+    {
+        var result = RunStopProbe(10000, failure);
+        return result.Code == 0 && result.StopSounds == 0 && result.Output.Contains("failed stop check")
+            && result.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Recording, DictationPhase.Idle])
+            && result.Submissions is [{ Reason: FinishReason.Silence }];
+    });
+
+static bool DictationPhaseResumesAfterStopProbe()
+{
+    bool Run(bool late)
+    {
+        var frames = TwoUtteranceFrames().Take(41).ToList();
+        AddFramesWithSample(frames, 6, 7000);
+        AddFrames(frames, 12, loud: false);
+        using var phasePublished = new SemaphoreSlim(0);
+        var observer = new PhaseRecorder(_ => phasePublished.Release());
+        var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var recognizer = new ScriptedDictationRecognizer(async request =>
+        {
+            if (request.Range.End == 41L * Segmenter.FrameLength)
+            {
+                if (late) await resumed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                return Utterance(request, "stop");
+            }
+            return Utterance(request, request.Range.End == 25L * Segmenter.FrameLength ? "wakebody" : "body");
+        });
+        var handoff = new RecordingDictationHandoff();
+        int[] pauses = late ? [24] : [24, 40, 41];
+        var capture = new FixturePcmCapture(frames, pauses) { WaitAfterFrame = phasePublished.WaitAsync };
+        var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig() with { EarlyWakeMs = 10000 },
+            capture, recognizer, handoff, dryRun: true, observer);
+        var code = RunWithCapturedConsole(runtime, TimeSpan.FromSeconds(5), out _, line =>
+        {
+            if (line.Contains($"speech-onset at={41 * Segmenter.FrameLength}")) resumed.TrySetResult();
+        });
+        return code == 0 && resumed.Task.IsCompleted && observer.StopSounds == 0
+            && observer.Phases.SequenceEqual(late ? [DictationPhase.Recording, DictationPhase.Idle]
+                : [DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Recording, DictationPhase.Idle])
+            && handoff.Submissions is [{ Reason: FinishReason.Silence } audio] && audio.Samples.Contains((short)7000);
+    }
+    return Run(late: false) && Run(late: true);
+}
+
+static bool DictationPhaseCancelsPendingStop()
+{
+    using var phasePublished = new SemaphoreSlim(0);
+    var hotkeys = new DictationHotkeys();
+    var cancelled = false;
+    var observer = new PhaseRecorder(phase =>
+    {
+        if (phase == DictationPhase.Stopping && phase.IsOpen())
+            cancelled = hotkeys.OnKey(0x1B, KeyMods.None, down: true, nowMs: 0);
+        phasePublished.Release();
+    });
+    var recognizer = new ScriptedDictationRecognizer(request => Task.FromResult(Utterance(request,
+        request.Range.End > 26L * Segmenter.FrameLength && request.Range.End <= 49L * Segmenter.FrameLength
+            ? "stop" : request.Extent == RecognitionExtent.Probe ? "body" : "wakebody")));
+    var handoff = new RecordingDictationHandoff();
+    var capture = new FixturePcmCapture(ThreeUtteranceFrames(), [24, 40, 41, 72]) { WaitAfterFrame = phasePublished.WaitAsync };
+    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig() with { EarlyWakeMs = 10000 },
+        capture, recognizer, handoff, dryRun: true, observer, hotkeys: hotkeys, readShortcuts: () => null);
+    return RunWithTimeout(runtime, TimeSpan.FromSeconds(5)) == 0 && cancelled && observer.StopSounds == 0
+        && observer.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Stopping, DictationPhase.Idle, DictationPhase.Recording, DictationPhase.Idle])
+        && handoff.Submissions is [{ Reason: FinishReason.Silence } audio] && audio.Range.Start >= 49L * Segmenter.FrameLength;
 }
 
 static bool DictationPhasesFollowLoneWakeStartTimeout()
