@@ -73,11 +73,14 @@ public struct Segmenter {
 
     static let stopWindowLimit = 3 * Int(rate)
 
-    public func stopWindow(for sampleCount: Int) -> (count: Int, clipped: Bool) {
-        guard sampleCount > Self.stopWindowLimit else { return (sampleCount, false) }
-        // Why: after a pause the new utterance has a fixed start. A rolling window would discard the ongoing recognition.
-        let length = utt.count * frameLen
-        if !skipping, length > 0, length < Self.stopWindowLimit { return (length, false) }
+    public func stopWindow(for sampleCount: Int, closed: Int? = nil) -> (count: Int, rolling: Bool) {
+        guard sampleCount > Self.stopWindowLimit else { return (closed ?? sampleCount, false) }
+        // Why: keep the previous context at a fixed offset. A quote may open just before the pause.
+        let length = closed ?? (skipping ? 0 : utt.count * frameLen)
+        if length > 0, length < Self.stopWindowLimit {
+            return (min(sampleCount, length + Self.stopWindowLimit), false)
+        }
+        if let closed { return (closed, false) }
         return (Self.stopWindowLimit, true)
     }
 
