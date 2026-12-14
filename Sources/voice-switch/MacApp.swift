@@ -1772,6 +1772,7 @@ final class Listener {
 
     struct Dictation {
         var samples: [Float]
+        let targetPrefix: [Float]?
         var silentFrames: Int
         /// False while waiting for the text after a lone wake word; silence then means "nothing came", not "done".
         var heardSpeech: Bool
@@ -1796,9 +1797,11 @@ final class Listener {
         var checkedSamples = 0
         var stop = StopWordCheck()
         var sticky: StickySession? = nil
-        init(samples: [Float], generation: Int, transcriptPolicy: AutomaticTranscriptPolicy, silentFrames: Int, heardSpeech: Bool, action: WakeAction? = nil,
+        init(samples: [Float], generation: Int, transcriptPolicy: AutomaticTranscriptPolicy, silentFrames: Int, heardSpeech: Bool, action: WakeAction? = nil, wakeAudio: [Float]? = nil,
              origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds()), sticky: StickySession? = nil) {
             self.samples = samples
+            // Why: a cut can turn 別室に into 質に. Keep the spoken address for one final check; a shortcut has no prefix.
+            targetPrefix = action?.target == nil ? nil : wakeAudio.map { Array($0.dropLast(samples.count)) }
             self.captureGeneration = generation
             self.silentFrames = silentFrames
             self.heardSpeech = heardSpeech
@@ -2214,11 +2217,11 @@ final class Listener {
                 let awaitingWakeRelease = seg.voiceSilentMs == 0
                 seg.reset()
                 if let start {
-                    dictation = Dictation(samples: trimmed(buf, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, action: earlyAction, sticky: stickyCapture)
+                    dictation = Dictation(samples: trimmed(buf, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, action: earlyAction, wakeAudio: buf, sticky: stickyCapture)
                     log("dictation started early (cut at \(Int(start.cutAt * 1000)) ms)\(earlyAction.map { " action=\($0.name)" } ?? "")")
                     Hotkeys.begin()
                 } else if config.cfg.dictation != nil || earlyAction != nil {
-                    dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: earlyAction, sticky: stickyCapture)
+                    dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: earlyAction, wakeAudio: buf, sticky: stickyCapture)
                     dictation?.awaitingWakeRelease = awaitingWakeRelease
                     if earlyAction != nil, UserDefaults.standard.bool(forKey: soundKey) {
                         actionWakeChime?.play()
@@ -2297,10 +2300,10 @@ final class Listener {
                 }
                 if let start = verdict?.start {
                     dictation = Dictation(samples: trimmed(u, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true,
-                                          action: action)
+                                          action: action, wakeAudio: u)
                     log("dictation started (cut at \(Int(start.cutAt * 1000)) ms) -> action \(action.name)")
                 } else {
-                    dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: action)
+                    dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: action, wakeAudio: u)
                     if UserDefaults.standard.bool(forKey: soundKey) {
                         actionWakeChime?.play()
                         dictation?.deafFrames = frames(ms: 600)
@@ -2538,9 +2541,16 @@ final class Listener {
                     reportDelivery(.failed)
                     return
                 }
-                let delivered = await deliverVoiceTarget(target, transcript: transcript.runs.map(\.text).joined(),
+                let text = transcript.runs.map(\.text).joined()
+                var complete = running && token != "MaximumDuration"
+                if let prefix = d.targetPrefix, complete && speakerAllowed {
+                    let full = try? await transcribe(prefix + d.samples, locale: locale)
+                    let command = TargetCommand(text, targetWords: targetWords)
+                    complete = full.map { command?.matches($0, target: target, sets: wakeSets(config.cfg), targetWords: targetWords) == true } ?? false
+                }
+                let delivered = await deliverVoiceTarget(target, transcript: text,
                     sessionID: d.sessionID, origin: d.origin, expectedGeneration: d.historyGeneration,
-                    speakerVerified: speakerAllowed, complete: running && token != "MaximumDuration", targetWords: targetWords,
+                    speakerVerified: speakerAllowed, complete: complete, targetWords: targetWords,
                     stillCurrent: { [localHistoryState] in localHistoryState.withLock { $0.generation == generation } })
                 reportDelivery(delivered ? .done : .failed)
                 return

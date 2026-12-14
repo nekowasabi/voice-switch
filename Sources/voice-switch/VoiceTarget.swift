@@ -3,9 +3,17 @@ import AppKit
 import Carbon
 import VoiceSwitchCore
 
-struct TargetCommand {
+struct TargetCommand: Equatable {
     let body: String
     let send: Bool
+
+    func matches(_ full: Transcript, target: VoiceTarget, sets: [WakeSet], targetWords: [String]) -> Bool {
+        guard let verdict = wakeVerdict(full, sets: sets, tailSilentFrames: 0, closed: true),
+              verdict.action?.target == target, let cut = verdict.start?.cutAt,
+              let first = full.runs.firstIndex(where: { $0.start == cut }) else { return false }
+        // Why: normalize drops decimal points and question marks. Compare the parsed commands with punctuation intact.
+        return self == TargetCommand(full.runs[first...].map(\.text).joined(), targetWords: targetWords)
+    }
 
     init?(_ transcript: String, targetWords: [String]) {
         let text = transcript.drop(while: { $0.isWhitespace || "、,".contains($0) })
