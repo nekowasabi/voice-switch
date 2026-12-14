@@ -2,6 +2,7 @@ export const title = "起動語と停止語による録音と HUD の変化"
 const candidate = v => v.check === "heard" || v.check === "ready"
 
 function fault(v) {
+    if (v.cause === "onset" && v.mode !== "preview") return "発声の候補だけで自動録音を確定"
     if (v.cause === "generation") return "古いマイクの判定を使用"
     if (v.cause === "prefix" || v.cause === "midword") return "語末の確認前に起動"
     if (v.hud === "processing" && v.mode !== "ended") return "停止確定前に処理中を表示"
@@ -22,6 +23,8 @@ export function state(v) {
         return "起動語を待ち受け"
     }
     if (v.mode === "wait") return "本文待ちのマイク"
+    if (v.mode === "preview") return "声を検出して灰色のマイクを表示"
+    if (v.mode === "pending") return "自動録音中で単語と話者の確認待ち"
     if (v.mode === "ended") return "停止確定で処理中の表示"
     if (v.hud === "stopping") return "停止候補を橙の四角で示して録音継続"
     return v.mode === "record" ? "音声入力の赤い点" : "自動録音は確認後に青い点"
@@ -30,6 +33,7 @@ export function state(v) {
 export function step(action, from, to) {
     if (fault(to)) return "判定を反映"
     if (action === "Probe") return "起動語の早期判定を開始"
+    if (action === "Preview") return "発声の候補を検出"
     if (action === "ConfirmAuto") return "自動録音を確認"
     if (action === "Escape") return "取り消しを受け付ける"
     if (action === "Silence") return "判定待ちの無音が続く"
@@ -55,5 +59,5 @@ export function step(action, from, to) {
     if (candidate(to)) return "停止語を検出"
     if (candidate(from)) return "発話が続くか判定を更新"
     if (action === "Wake") return "起動語に本文が続く"
-    return from.mode === "idle" ? "自動録音の開始条件を満たす" : "本文が始まる"
+    return to.mode === "pending" ? "自動録音の開始条件を満たす" : "本文が始まる"
 }

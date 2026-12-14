@@ -21,7 +21,7 @@ Drop == 1 + (IF Omit = "tail" THEN 0 ELSE samples - AtCheck)
 Show(next, why) ==
     /\ mode' = next /\ cause' = why
     /\ hud' = CASE next = "idle" -> "hidden"
-                [] next \in {"wait", "pending"} -> "mic"
+                [] next \in {"wait", "pending", "preview"} -> "mic"
                 [] next = "ended" -> "processing"
                 [] OTHER -> next
 
@@ -36,7 +36,7 @@ Init ==
 
 \* Wake probes run while idle or during an automatic recording.
 Probe ==
-    /\ mode \in Automatic \cup {"idle"} /\ probe = "none"
+    /\ mode \in Automatic \cup {"idle", "preview"} /\ probe = "none"
     /\ probe' = "running" /\ UNCHANGED <<mode, hud, check, late, cancel, cause, samples>>
 
 \* A shared prefix or a predicted word while Silero still hears voice needs a gap.
@@ -52,9 +52,15 @@ Wake ==
         ELSE /\ Reset(IF w = "body" THEN "record" ELSE "wait", IF probe = "obsolete" THEN "generation" ELSE w)
              /\ late' = Detached
 
+\* The first score can light the mic but never opens or confirms an automatic capture.
+Preview ==
+    /\ mode = "idle" /\ probe = "none"
+    /\ Show(IF Omit = "onset" THEN "auto" ELSE "preview", "onset")
+    /\ UNCHANGED <<probe, check, late, cancel, samples>>
+
 Speech ==
-    /\ mode \in {"idle", "wait"} /\ probe = "none" /\ ~cancel
-    /\ Show(IF mode = "idle" THEN "pending" ELSE "record", "voice")
+    /\ mode \in {"idle", "preview", "wait"} /\ probe = "none" /\ ~cancel
+    /\ Show(IF mode = "wait" THEN "record" ELSE "pending", "voice")
     /\ UNCHANGED <<probe, check, late, cancel, samples>>
 
 ConfirmAuto ==
@@ -111,7 +117,7 @@ Cut ==
 
 \* Waiting times out without text. Normal silence cannot finish a pending check.
 Timeout ==
-    /\ mode \in Capturing \cup {"wait", "ended"} /\ check = "none" /\ ~cancel /\ probe = "none"
+    /\ mode \in Capturing \cup {"wait", "ended", "preview"} /\ check = "none" /\ ~cancel /\ probe = "none"
     /\ Reset("idle", "timeout") /\ late' = Detached
 
 Restart ==
@@ -120,7 +126,7 @@ Restart ==
     /\ probe' = IF probe = "running" THEN "obsolete" ELSE "none"
     /\ late' = IF Detached = "none" THEN "none" ELSE "generation"
 
-Next == Probe \/ Wake \/ Speech \/ ConfirmAuto \/ Submit \/ Result \/ Silence \/ Resume
+Next == Probe \/ Wake \/ Preview \/ Speech \/ ConfirmAuto \/ Submit \/ Result \/ Silence \/ Resume
         \/ Escape \/ Abort \/ Cut \/ Timeout \/ Restart
 
 OnlyCurrent == cause \notin Old
@@ -131,7 +137,8 @@ StopBoundary == mode = "ended" => cause # "quoted"
 CancelWins == mode = "ended" => cause # "cancel"
 BodyIntact == mode = "ended" /\ cause = "ready" => samples = 1
 RecordingHUD ==
-    /\ (mode \in {"wait", "pending"} <=> hud = "mic")
+    /\ (cause = "onset" => mode = "preview")
+    /\ (mode \in {"wait", "pending", "preview"} <=> hud = "mic")
     /\ (mode = "idle" <=> hud = "hidden")
     /\ (mode = "ended" <=> hud = "processing")
     /\ (mode \in {"auto", "record"} /\ check \in {"heard", "ready"} <=> hud = "stopping")
