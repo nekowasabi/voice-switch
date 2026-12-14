@@ -118,7 +118,7 @@ check(drain(count: 1) == nil, "stopped tap stays unavailable after output change
 
 var input = VoiceActivitySubscriptions()
 let reads = OSAllocatedUnfairLock(initialState: 0)
-let refresh: @Sendable () -> Void = { reads.withLock { $0 += 1 } }
+let refresh: @Sendable () -> Bool = { reads.withLock { $0 += 1 }; return true }
 let previousListenerCount = listeners.count
 listenerStatus = -1
 check(input.watch(7, refresh: refresh) == -1 && reads.withLock { $0 } == 0, "a failed observer cannot keep a stale snapshot")
@@ -130,5 +130,17 @@ var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVoiceAct
                                         mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
 listeners.last?(1, &address)
 check(reads.withLock { $0 } == 3, "subsequent transitions still refresh the detector")
+let attempts = OSAllocatedUnfairLock(initialState: 0)
+let transient: @Sendable () -> Bool = { attempts.withLock { $0 += 1; return $0 > 1 } }
+check(input.watch(8, refresh: transient) == noErr, "a failed read keeps its valid observer")
+let deadline = Date().addingTimeInterval(1)
+while attempts.withLock({ $0 }) < 2, Date() < deadline {
+    RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+}
+check(attempts.withLock { $0 } == 2, "recover an unreadable initial value without another device event")
+let failuresToRead = OSAllocatedUnfairLock(initialState: 0)
+_ = input.watch(9) { failuresToRead.withLock { $0 += 1 }; return false }
+RunLoop.main.run(until: Date().addingTimeInterval(0.12))
+check(failuresToRead.withLock { $0 } == 2, "do not poll an unavailable device forever")
 if failures > 0 { exit(1) }
 print("SystemAudioTap tests: ok")
