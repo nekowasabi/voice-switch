@@ -125,6 +125,29 @@ func checkUnverifiedPlayback() {
 }
 checkUnverifiedPlayback()
 
+// A muted gap in the first syllable can precede the two independent frames. Keep only a short lead for recognition.
+for (onset, gap, minimum, keep) in [(7, 1, 300, true), (2, 5, 300, true), (6, 1, 180, false), (10, 1, 900, false)] {
+    var cfg = config
+    cfg.minSpeechMs = minimum
+    var session = MacDictationSession(), segment = Segmenter(cfg: cfg)
+    let lead = [Float](repeating: 0.07, count: frameLen), fresh = [Float](repeating: 0.17, count: frameLen)
+    for _ in 0..<onset {
+        _ = segment.push(lead, playback: true, detectedVoice: true)
+        session.appendRecent(lead, prerollMs: nil, sourceReady: false)
+    }
+    for _ in 0..<gap {
+        session.discardUnverifiedPlayback(&segment)
+        _ = segment.push([Float](repeating: 0, count: frameLen), playback: true)
+    }
+    check(session.recent.isEmpty, "no unverified onset in the automatic recording")
+    for i in 0..<6 {
+        _ = segment.push(fresh, playback: true, detectedVoice: true, independent: true)
+        if i == 0 { check(!segment.wakeAllowed, "the lead cannot approve the first independent frame") }
+    }
+    let probe = segment.audioForNextProbe(continuing: false) ?? []
+    check(segment.wakeAllowed && probe.contains(0.07) == keep, "bounded onset of \(onset) frames before \(gap) muted frames")
+}
+
 // One muted frame separates a rejected video phrase from the next word, even before the usual hangover.
 for gap in [1, 3, 7, 9] {
     var session = MacDictationSession(), segment = Segmenter(cfg: config)
