@@ -1,7 +1,7 @@
 /// Every HUD glyph, drawn as a vector path so the HUD no longer depends on emoji artwork. Windows DictationHud.cs
 /// mirrors these names and shapes; only the drawing code differs per platform.
 public enum HUDLabel: String, CaseIterable, Sendable {
-    case followup, waiting, recording, autoRecording, processing, done, failed, saved, paused, resumed
+    case followup, waiting, recording, autoRecording, stopping, processing, done, failed, saved, paused, resumed
 }
 
 /// The listener's dictation phase. `stopping`: a stop word was heard and the dictation is waiting the moment that confirms it.
@@ -25,8 +25,7 @@ public func hudView(phase: DictationPhase, delivery: DeliveryState?, notice: HUD
     if let notice { return (notice, 1) }
     return switch (phase, delivery) {
     case (.waiting, _): (.waiting, nil)
-    // The same glyph a confirmed stop shows, so the user sees the stop word land the moment it is recognized.
-    case (.stopping, _): (.processing, nil)
+    case (.stopping, _): (.stopping, nil)
     case (.autoRecording, _): (.autoRecording, nil)
     case (.recording, _), (_, .recording?): (.recording, nil)
     case (_, .processing?): (.processing, nil)

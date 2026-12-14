@@ -1908,6 +1908,7 @@ final class Listener {
                     && session.heardVoice(halRequired: !playbackActive && voiceActivity.withLock { $0.device != 0 })
                 let phase: Phase = endedByUser ? .ended
                     : dictation.map { !$0.heardSpeech || !$0.confirmed ? .waiting
+                        : $0.stop.heard ? .stopping
                         : $0.origin.isAutomatic ? .autoRecording : .recording }
                     ?? (listening ? .waiting : session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
                 // .ended hides itself after a moment; the idle that follows it is not a change.
@@ -2696,6 +2697,7 @@ final class HUDGlyphView: NSView {
         case .waiting: return Ink.white.withAlphaComponent(0.65)
         case .recording, .failed: return Ink.red
         case .autoRecording: return Ink.blue
+        case .stopping: return NSColor(srgbRed: 1, green: 179 / 255, blue: 64 / 255, alpha: 1)
         case .done, .saved: return Ink.green
         case .processing: return Ink.white.withAlphaComponent(0.9)
         case .paused: return Ink.gray
@@ -2733,6 +2735,10 @@ final class HUDGlyphView: NSView {
                                         width: 11 + 10 * pulse, height: 11 + 10 * pulse)).fill()
             color.setFill()
             NSBezierPath(ovalIn: NSRect(x: 6.5, y: 6.5, width: 11, height: 11)).fill()
+        case .stopping:
+            stroke(NSBezierPath(ovalIn: NSRect(x: 3, y: 3, width: 18, height: 18)), color)
+            color.setFill()
+            NSBezierPath(rect: NSRect(x: 8, y: 8, width: 8, height: 8)).fill()
         case .processing:
             let track = NSBezierPath()
             track.appendArc(withCenter: NSPoint(x: 12, y: 12), radius: 8.5, startAngle: 0, endAngle: 360, clockwise: false)
@@ -2865,7 +2871,7 @@ final class HUD {
     }
 
     func historyAvailable() {
-        guard phase != .recording && phase != .waiting && phase != .followup,
+        guard phase != .recording && phase != .autoRecording && phase != .stopping && phase != .waiting && phase != .followup,
               DictationHistory.shared.snapshot().first?.showsSavedIndicator == true else { return }
         deliver(.saved)
     }
@@ -2921,13 +2927,6 @@ final class HUD {
             }
             return
         }
-        // A glyph change on the visible pill fades, so it reads as the same HUD changing its icon.
-        if panel.isVisible, glyphView.glyph != view.label, let layer = glyphView.layer {
-            let fade = CATransition()
-            fade.type = .fade
-            fade.duration = 0.15
-            layer.add(fade, forKey: "glyph")
-        }
         glyphView.show(view.label)
         if let expiry = view.expiry {
             let mine = shown
@@ -2945,6 +2944,7 @@ final class HUD {
         let size = NSSize(width: 64, height: 40)
         panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 12, width: size.width, height: size.height), display: true)
         panel.orderFrontRegardless()
+        panel.displayIfNeeded()
     }
 }
 

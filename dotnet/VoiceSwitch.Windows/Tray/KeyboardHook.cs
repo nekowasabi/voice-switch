@@ -37,7 +37,7 @@ public sealed class KeyboardHook : IDisposable
 
     public void PhaseChanged(DictationPhase phase)
     {
-        wanted = phase is DictationPhase.Waiting or DictationPhase.Recording;
+        wanted = phase.IsOpen();
         if (wanted)
         {
             Install();

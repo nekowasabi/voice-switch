@@ -6,7 +6,7 @@ using VoiceSwitch.Windows.Core;
 
 namespace VoiceSwitch.Windows.Tray;
 
-// The nine HUD states, mirrored by `HUDLabel` in MacApp.swift. They are vector glyphs now, not emoji, so the two
+// The HUD states, mirrored by `HUDLabel` in HudView.swift. They are vector glyphs now, not emoji, so the two
 // platforms show the same artwork instead of whatever emoji font each OS ships.
 // AutoRecording: Mac shows it for an automatic recording; Windows draws it but still publishes Recording until the port.
 public enum HudGlyph
@@ -20,7 +20,8 @@ public enum HudGlyph
     Failed,
     Saved,
     Paused,
-    Resumed
+    Resumed,
+    Stopping
 }
 
 // Floating label at the top of the screen while a dictation is open, the Windows twin of MacApp.swift HUD.
@@ -45,7 +46,7 @@ public sealed class DictationHud : Form
 
     public void HistoryAvailable()
     {
-        if (phase is DictationPhase.Waiting or DictationPhase.Recording or DictationPhase.Followup
+        if (phase.IsOpen() || phase == DictationPhase.Followup
             || DictationHistory.Shared.Snapshot() is not [{ ShowsSavedIndicator: true }, ..]) return;
         Show(DictationPhase.Ended);
         glyph.Glyph = HudGlyph.Saved;
@@ -163,6 +164,9 @@ public sealed class DictationHud : Form
             case DictationPhase.Recording:
                 glyph.Glyph = HudGlyph.Recording;
                 break;
+            case DictationPhase.Stopping:
+                glyph.Glyph = HudGlyph.Stopping;
+                break;
             case DictationPhase.Ended:
                 // Mac `(.ended, nil)`: a recording dropped before its handoff never reports a delivery, so Processing hides after
                 // 1.5 s unless the handoff's own Processing holds it.
@@ -179,7 +183,7 @@ public sealed class DictationHud : Form
     // A late result never covers a new dictation, and Saved survives a Done or Dropped (Mac sequence saved-survives-done).
     public void Deliver(DeliveryState state)
     {
-        if (phase is DictationPhase.Waiting or DictationPhase.Recording or DictationPhase.Followup) return;
+        if (phase.IsOpen() || phase == DictationPhase.Followup) return;
         if (glyph.Glyph == HudGlyph.Saved && state is DeliveryState.Done or DeliveryState.Dropped) return;
         hide.Stop();
         switch (state)
@@ -350,6 +354,7 @@ public sealed class DictationHud : Form
             HudGlyph.Waiting => Color.FromArgb(166, 242, 242, 244),
             HudGlyph.Recording or HudGlyph.Failed => Color.FromArgb(255, 69, 58),
             HudGlyph.AutoRecording => Color.FromArgb(10, 132, 255),
+            HudGlyph.Stopping => Color.FromArgb(255, 179, 64),
             HudGlyph.Done or HudGlyph.Saved => Color.FromArgb(48, 209, 88),
             HudGlyph.Processing => Color.FromArgb(230, 242, 242, 244),
             HudGlyph.Paused => Color.FromArgb(142, 142, 147),
@@ -391,6 +396,10 @@ public sealed class DictationHud : Form
                     break;
                 }
 
+                case HudGlyph.Stopping:
+                    g.DrawEllipse(pen, 3, 3, 18, 18);
+                    g.FillRectangle(fill, 8, 8, 8, 8);
+                    break;
                 case HudGlyph.Processing:
                 {
                     using var track = new Pen(Color.FromArgb(46, 242, 242, 244), 2f);

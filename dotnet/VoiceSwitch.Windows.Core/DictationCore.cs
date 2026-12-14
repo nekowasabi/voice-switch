@@ -64,7 +64,14 @@ public enum DictationPhase
     Waiting,
     Recording,
     Ended,
-    Followup
+    Followup,
+    Stopping
+}
+
+public static class DictationPhases
+{
+    public static bool IsOpen(this DictationPhase phase) =>
+        phase is DictationPhase.Waiting or DictationPhase.Recording or DictationPhase.Stopping;
 }
 
 public sealed record LexicalRun(string Text, SampleRange Range, string? Reading = null);

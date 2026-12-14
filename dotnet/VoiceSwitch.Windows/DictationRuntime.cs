@@ -107,6 +107,7 @@ public sealed class WindowsDictationRuntime
     private string? lastSilenceDiagnosticKey;
     private DictationPhase shownPhase;
     private bool endedByUser;
+    private long? stopProbeEnd;
     private nint target;
     private string? lastAutomaticSkip;
     private long nextAutomaticMicCheck;
@@ -364,6 +365,7 @@ public sealed class WindowsDictationRuntime
                             continue;
                         }
 
+                        stopProbeEnd = null;
                         // Mac drops a failed probe and keeps listening; resetting here would also discard the closed utterance of the same audio.
                         if (outcome.Error is not null && outcome.Work.Request.Extent == RecognitionExtent.Probe)
                         {
@@ -409,6 +411,8 @@ public sealed class WindowsDictationRuntime
                         var wasAwaiting = session.IsAwaitingBody;
                         var wasIdle = !wasActive && !wasAwaiting;
                         var audio = session.Apply(outcome.Recognition!, originalStore.Copy, analysisStore.Next, wakeOrigin, speechOnsets.LastOrDefault());
+                        if (session.LastStop is { Kind: StopKind.Heard } heardStop && speechOnsets.LastOrDefault() < heardStop.Range.End)
+                            stopProbeEnd = outcome.Work.Request.Range.End;
                         var effectiveStop = session.LastStop is { Ends: true } verdict ? verdict : null;
 
                         if (wasIdle && !session.IsActive && !session.IsAwaitingBody && outcome.Work.Request.Extent == RecognitionExtent.PrefixHead)
@@ -818,6 +822,7 @@ public sealed class WindowsDictationRuntime
         lastSilenceDiagnosticKey = null;
         target = 0;
         heardAfterWake = false;
+        stopProbeEnd = null;
         checkedSamples = 0;
         hotkeys?.End();
         return new DictationSession(config);
@@ -1021,8 +1026,10 @@ public sealed class WindowsDictationRuntime
 
     private void PublishPhase(DictationSession session, long lastLiveSpeechEnd)
     {
+        // Why: A continuation cancels the preview even when the earlier probe finishes after speech resumes.
+        var recording = lastLiveSpeechEnd <= stopProbeEnd ? DictationPhase.Stopping : DictationPhase.Recording;
         PublishPhase(endedByUser ? DictationPhase.Ended
-            : session.IsActive ? (Confirmed(session) ? DictationPhase.Recording : DictationPhase.Idle)
+            : session.IsActive ? (Confirmed(session) ? recording : DictationPhase.Idle)
             : session.IsAwaitingBody ? (HeardAfterWake(session, lastLiveSpeechEnd) ? DictationPhase.Recording : DictationPhase.Waiting)
             : config.Dictation?.NoWakeWord?.Followup == true && analysisStore.Next < followupUntil ? DictationPhase.Followup
             : DictationPhase.Idle, session.Action);

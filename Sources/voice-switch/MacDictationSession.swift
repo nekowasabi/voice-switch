@@ -197,6 +197,7 @@ package struct StopWordCheck {
     private var sileroSawVoice = false
     private var sileroSilentMs = 0
     package private(set) var pending = false
+    package var heard: Bool { match != nil }
     package var sileroQuiet: Bool { sileroSilentMs >= 96 }
 
     package init() {}
