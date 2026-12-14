@@ -263,6 +263,7 @@ package struct MacDictationSession {
 package struct StopWordMatch: Sendable {
     package let cut: Int
     fileprivate let tail: Int?
+    fileprivate let window: Bool
     fileprivate let standalone: Bool
     fileprivate let clipped: Bool
 
@@ -279,15 +280,17 @@ package struct StopWordMatch: Sendable {
                 start = max(0, second - (end - second))
             }
         }
-        if window {
-            guard let last = t.runs.last(where: { !normalize($0.text).isEmpty }), let end = last.end,
-                  end > start, end <= Double(sampleCount) / rate else { return nil }
+        // Why: even a closed utterance can repeat the old stop after missing a spoken correction.
+        if let last = t.runs.last(where: { !normalize($0.text).isEmpty }), let end = last.end,
+           end > start, end <= Double(sampleCount) / rate {
             // Why: in a sentence, Speech predicted プ with zero duration in the gap after ッ.
-            if start > 0, let onset = last.start, onset >= end { return nil }
+            if window, start > 0, let onset = last.start, onset >= end { return nil }
             tail = sampleCount - Int((end * rate).rounded())
         } else {
+            guard !window else { return nil }
             tail = nil
         }
+        self.window = window
         guard start >= 0, start < Double(sampleCount) / rate else { return nil }
         cut = sampleCount - Int((start * rate).rounded())
         guard cut > 0 else { return nil }
@@ -386,7 +389,7 @@ package struct StopWordCheck {
         guard let match else { return nil }
         // Why: a settled word timestamp and Silero silence preceded a correction by 210 ms, including after a long body.
         if canSend || sampleCount > Segmenter.stopWindowLimit, energySilentFrames * frameLen < Int(rate) / 4 { return nil }
-        guard let tail = match.tail else { return match.cut }
+        guard match.window, let tail = match.tail else { return match.cut }
         // Why: continue counting observed silence during recognition rather than recognizing the same word again.
         // Why: a release probe may precede the first full quiet frame. A clipped window never probes early.
         let complete = max(0, energySilentFrames - (match.clipped ? 0 : 1))

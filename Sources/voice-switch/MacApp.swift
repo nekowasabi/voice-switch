@@ -2009,7 +2009,7 @@ final class Listener {
             }
             func finishStop(_ d: inout Dictation) -> Bool {
                 guard let cut = d.stop.cut(sampleCount: d.samples.count, energySilentFrames: max(seg.energySilent, d.silentFrames),
-                                           canSend: d.action?.target?.sendKey != nil) else {
+                                           canSend: d.action != nil || d.sticky?.enter == true) else {
                     if let proposed = d.stop.proposedCut { prepareTarget(&d, proposedCut: proposed) }
                     return false
                 }
