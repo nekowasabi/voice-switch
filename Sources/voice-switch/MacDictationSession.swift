@@ -155,3 +155,101 @@ package struct MacDictationSession {
         return samples
     }
 }
+
+/// The trim is relative to the buffer submitted to recognition. A closed utterance already waited for its hangover.
+package struct StopWordMatch: Sendable {
+    package let cut: Int
+    fileprivate let tail: Int?
+    fileprivate let standalone: Bool
+
+    package init?(_ t: Transcript, words: [String], sampleCount: Int, window: Bool, clipped: Bool) {
+        guard var start = stopWordStart(t, stopWords: words) else { return nil }
+        if start == 0 && (window || clipped) {
+            // Why: estimate a stretched first run only when the window starts mid-sentence.
+            // Applying this to a whole "ストップ" left 180 ms of the command.
+            if let first = t.runs.first?.start, first > 0 {
+                start = first
+            } else if clipped {
+                guard t.runs.count > 1, !normalize(t.runs[1].text).isEmpty,
+                      let second = t.runs[1].start, let end = t.runs[1].end, end > second else { return nil }
+                start = max(0, second - (end - second))
+            }
+        }
+        if window {
+            guard let end = t.runs.last(where: { !normalize($0.text).isEmpty })?.end,
+                  end > start, end <= Double(sampleCount) / rate else { return nil }
+            tail = sampleCount - Int((end * rate).rounded())
+        } else {
+            tail = nil
+        }
+        guard start >= 0, start < Double(sampleCount) / rate else { return nil }
+        cut = sampleCount - Int((start * rate).rounded())
+        guard cut > 0 else { return nil }
+        standalone = start == 0 && !clipped
+    }
+}
+
+/// Owned by one recording. A resumed voice invalidates both an in-flight recognition and a provisional match.
+package struct StopWordCheck {
+    package typealias Result = (session: UUID, generation: Int, match: StopWordMatch?)
+    private var checkedSamples = 0
+    private var match: StopWordMatch?
+    private var sileroSawVoice = false
+    private var sileroSilentMs = 0
+    package private(set) var pending = false
+    package var sileroQuiet: Bool { sileroSilentMs >= 96 }
+
+    package init() {}
+
+    package mutating func start(at sampleCount: Int) {
+        checkedSamples = sampleCount
+        pending = true
+        match = nil
+    }
+
+    package mutating func receive(_ result: Result, session: UUID, generation: Int) {
+        guard pending, result.session == session, result.generation == generation else { return }
+        pending = false
+        match = result.match
+    }
+
+    package mutating func resumeSpeech() {
+        pending = false
+        match = nil
+        sileroSilentMs = 0
+    }
+
+    package mutating func noteSilero(_ p: Float, threshold: Float, energy: Bool) {
+        if p >= threshold {
+            // Silero often stays high after the last syllable. Only new speech invalidates a quiet candidate.
+            if !sileroSawVoice || energy || sileroSilentMs > 0 { resumeSpeech() }
+            sileroSawVoice = true
+        } else if p < 0.35, sileroSawVoice {
+            // Why: a pause before "という" also scored below 0.35 for 96 ms. Require two firmer windows to confirm.
+            sileroSilentMs = p < 0.1 ? sileroSilentMs + 32 : 32
+        }
+    }
+
+    package func shouldEnd(silent: Bool, atLimit: Bool) -> Bool {
+        !pending && (atLimit || (silent && match == nil))
+    }
+
+    package func shouldProbe(sampleCount: Int, energySilentFrames: Int, sileroWasQuiet: Bool, skipping: Bool) -> Bool {
+        let quiet = energySilentFrames > 0 || sileroQuiet
+        guard !pending, match == nil || !quiet else { return false }
+        // HAL can stay high for hundreds of milliseconds. Begin recognition on the first quiet energy frame.
+        return energySilentFrames == 1 || (sileroQuiet && !sileroWasQuiet)
+            || ((skipping || quiet) && sampleCount - checkedSamples >= Int(rate) / 10)
+    }
+
+    package func cut(sampleCount: Int, energySilentFrames: Int) -> Int? {
+        guard let match else { return nil }
+        guard let tail = match.tail else { return match.cut }
+        // Why: continue counting observed silence during recognition rather than recognizing the same word again.
+        let quiet = max(energySilentFrames * frameLen, sileroSilentMs * Int(rate) / 1000)
+        let elapsed = min(max(0, sampleCount - checkedSamples), quiet)
+        if match.standalone, energySilentFrames >= 3, sileroQuiet { return match.cut }
+        let requiredMs = sileroQuiet ? 120 : 250
+        return tail + elapsed >= requiredMs * Int(rate) / 1000 ? match.cut : nil
+    }
+}

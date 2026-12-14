@@ -1,0 +1,137 @@
+import Foundation
+
+let words = ["ed", "ストップ", "入力ストップ"]
+var checks = 0
+var failures = 0
+func check(_ condition: Bool, _ name: String) {
+    checks += 1
+    if !condition {
+        failures += 1
+        print("FAIL \(name)")
+    }
+}
+
+func runs(_ parts: [String]) -> Transcript {
+    Transcript(runs: parts.enumerated().map { (i, part) in
+        (part, Double(i) / 4, Double(i + 1) / 4)
+    })
+}
+
+for (parts, expected) in [
+    (["入力", "ストップ"], 0.0),
+    (["本文", "入力", "すとっぷ。"], 0.25),
+    (["本文", "ストップ", "。"], 0.25),
+    (["本文", "入力。", "ストップ"], 0.5),
+    (["本文", "入力", "。", "ストップ"], 0.75),
+    (["本文", "ED"], 0.25),
+    (["test", " ed"], 0.25),
+    (["E", "D"], 0.0),
+    (["「本文」", "入力", "ストップ"], 0.25)
+] {
+    check(stopWordStart(runs(parts), stopWords: words) == expected, "cut \(parts)")
+}
+for parts in [
+    ["入力", "ストップ", "という言葉を消して"], ["ストップ", "しないで"],
+    ["「", "入力", "ストップ", "」"], ["例は「", "ストップ"], ["「入力ストップ」。"],
+    ["例は『", "入力", "ストップ"], ["「例は『停止』", "入力", "ストップ"], ["say \"", "ed"], ["“", "ストップ"],
+    ["入力", "ストップ」"], ["work", "ed"], ["R", "E", "D"], ["ノン", "ストップ"],
+    ["自動送信を", "ストップ。"]
+] {
+    check(stopWordStart(runs(parts), stopWords: words) == nil, "keep \(parts)")
+}
+let separate = Transcript(runs: [("ここに", 0, 0.3), ("入力", 0.3, 0.6), ("ストップ", 1.0, 1.5)])
+check(stopWordStart(separate, stopWords: words) == 1, "a paused command must not erase the preceding verb")
+let overlap = Transcript(runs: [("本文", 0, 0.54), ("入力", 0.5, 0.6), ("ストップ", 0.6, 1)])
+check(stopWordStart(overlap, stopWords: words) == 0.54, "keep previous run through its end")
+let missing = Transcript(runs: [("本文", 0, 0.4), ("入力", nil, 0.6), ("ストップ", 0.6, 1)])
+check(stopWordStart(missing, stopWords: words) == nil, "missing start cannot select the shorter suffix")
+
+check(stopWordStart(runs(["入力", "ストップ"]), stopWords: []) == nil, "disabled stop words")
+check(stopWordStart(runs(["input", " stop", " dictation"]), stopWords: ["stop dictation"]) == 0.25, "multiword command after a space")
+check(stopWordStart(runs(["入力", "ストップ"]), stopWords: ["入力ストップ", "ストップ"]) == 0, "order cannot change the longest match")
+
+let body = Transcript(runs: [("本文", 0, 0.5), ("入力", 0.5, 0.7), ("ストップ", 0.7, 1)])
+func match(_ transcript: Transcript, tailMs: Int = 30, window: Bool = true, clipped: Bool = false) -> StopWordMatch? {
+    StopWordMatch(transcript, words: words, sampleCount: 16000 + tailMs * 16, window: window, clipped: clipped)
+}
+
+let standalone = Transcript(runs: [("ス", 0, 0.30), ("ト", 0.3, 0.42), ("ッ", 0.42, 0.54), ("プ", 0.54, 0.565)])
+check(StopWordMatch(standalone, words: words, sampleCount: 9040, window: true, clipped: false)?.cut == 9040, "no trim estimate for an unclipped command")
+let unknown = Transcript(runs: [("ED", 0, 1)])
+check(match(unknown, clipped: true) == nil, "do not trim a clipped window with no known command onset")
+let actualStart = Transcript(runs: [("ED", 0.75, 1)])
+check(match(actualStart, clipped: true)?.cut == 4480, "keep the body before a reliably timed command")
+let invalid = Transcript(runs: [("本文", 0, 0.5), ("ストップ", .nan, 1)])
+check(match(invalid) == nil, "an invalid onset must not trap when converted to samples")
+let noEnd = Transcript(runs: [("本文", 0, 0.5), ("ストップ", 0.5, nil)])
+check(match(noEnd) == nil, "a missing end is not silence in a window")
+check(match(noEnd, window: false)?.cut == 8480, "a closed utterance still works")
+let punctuated = Transcript(runs: [("ストップ", 0, 1), ("。", 1, 1)])
+check(match(punctuated)?.cut == 16480, "punctuation cannot move the cut")
+let stretched = Transcript(runs: [("入", 0, 0.7), ("力", 0.7, 0.8), ("ストップ", 0.8, 1)])
+check(match(stretched, clipped: true)?.cut == 16480 - 9600, "keep the body hidden by the first stretched run")
+
+func checkSilence() {
+    var stop = StopWordCheck()
+    stop.noteSilero(0.9, threshold: 0.5, energy: true)
+    // The short gap in "入力ストップ ... という" had four low scores before speech resumed.
+    for p: Float in [0.331, 0.218, 0.164, 0.086] { stop.noteSilero(p, threshold: 0.5, energy: false) }
+    check(!stop.sileroQuiet, "weak voice in the gap cannot confirm a stop")
+    stop.noteSilero(0.03, threshold: 0.5, energy: false)
+    check(stop.sileroQuiet, "sustained silence")
+    stop.start(at: 16000)
+    stop.noteSilero(0.7, threshold: 0.5, energy: false)
+    check(!stop.sileroQuiet && !stop.pending, "a fresh voice overrides the old result even at low energy")
+}
+checkSilence()
+
+func checkTiming() {
+    var stop = StopWordCheck()
+    stop.noteSilero(0.9, threshold: 0.5, energy: true)
+    let n = 16480
+    let current = UUID()
+    func receive(_ match: StopWordMatch?, session: UUID? = nil, generation: Int = 17) {
+        stop.receive((session ?? current, generation, match), session: current, generation: 17)
+    }
+    stop.start(at: n)
+    receive(match(body, window: false), session: UUID())
+    receive(match(body, window: false), generation: 16)
+    check(stop.pending && stop.cut(sampleCount: n, energySilentFrames: 10) == nil, "another recording or generation cannot finish this one")
+    check(!stop.shouldProbe(sampleCount: n + 3000, energySilentFrames: 1, sileroWasQuiet: false, skipping: true), "no overlapping probes")
+    check(stop.pending && !stop.shouldEnd(silent: true, atLimit: true), "pending recognition holds the end")
+    receive(match(body))
+    check(!stop.pending && !stop.shouldEnd(silent: true, atLimit: false), "the candidate holds an early silence timeout after recognition")
+    check(!stop.shouldProbe(sampleCount: n + 3000, energySilentFrames: 4, sileroWasQuiet: false, skipping: false), "do not recognize the same quiet candidate again")
+    func cut(_ frames: Int, _ voiceSilentMs: Int) -> Int? {
+        var measured = stop
+        for _ in 0..<(voiceSilentMs / 32) { measured.noteSilero(0.03, threshold: 0.5, energy: false) }
+        return measured.cut(sampleCount: n + frames * frameLen, energySilentFrames: frames + 1)
+    }
+    check(cut(0, 32) == nil, "provisional")
+    check(stop.shouldEnd(silent: false, atLimit: true), "a provisional match cannot hold an over-cap recording forever")
+    check(cut(2, 96) == nil, "a 90 ms pause in the body is too short")
+    check(cut(3, 96) == 8480, "silence during recognition completes the 120 ms guard")
+    check(cut(7, 0) == nil && cut(8, 0) == 8480, "250 ms without Silero")
+    stop.resumeSpeech()
+    check(stop.shouldEnd(silent: true, atLimit: false) && cut(8, 96) == nil, "resuming speech cancels the candidate")
+    stop.start(at: n)
+    stop.resumeSpeech()
+    receive(match(body, window: false))
+    check(cut(8, 96) == nil, "discard a late result after resumption")
+    stop.start(at: n)
+    receive(match(punctuated))
+    check(cut(2, 64) == nil && cut(2, 96) == n, "only a standalone command with both end signals can finish at 90 ms")
+    stop.start(at: n)
+    receive(nil)
+    check(cut(8, 96) == nil, "a new miss supersedes the candidate")
+    check(stop.shouldProbe(sampleCount: n + 480, energySilentFrames: 1, sileroWasQuiet: false, skipping: true), "start on the first quiet frame after a miss")
+    check(!stop.shouldProbe(sampleCount: n + 1440, energySilentFrames: 0, sileroWasQuiet: false, skipping: true), "throttle steady noise")
+    check(stop.shouldProbe(sampleCount: n + 1920, energySilentFrames: 0, sileroWasQuiet: false, skipping: true), "allow the next 30 ms tick after 100 ms")
+    stop.start(at: n)
+    receive(match(Transcript(runs: [("入力ストップ", 0.0, 1.03)])))
+    check(cut(2, 96) == n, "dual silence can locate an end stretched to the window edge")
+}
+checkTiming()
+
+if failures > 0 { exit(1) }
+print("PASS stop words (\(checks) checks)")

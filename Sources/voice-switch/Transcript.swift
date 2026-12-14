@@ -38,12 +38,41 @@ public struct Transcript: Sendable {
 public func stopWordStart(_ t: Transcript, stopWords: [String]) -> Double? {
     let words = Set(stopWords.map(normalizeStop).filter { !$0.isEmpty })
     var suffix = ""
+    var match: Int?
     for (i, run) in t.runs.enumerated().reversed() {
-        suffix = normalizeStop(run.text) + suffix
-        if words.contains(suffix) { return i == 0 ? 0 : run.start }
-        if !words.contains(where: { $0.hasSuffix(suffix) }) { return nil }
+        if match != nil {
+            // "ここに入力。ストップ" has a separate command. Keep the preceding verb.
+            if let last = run.text.last(where: { !$0.isWhitespace }), "。.!?！？".contains(last) { break }
+            if let end = run.end, let next = t.runs[i + 1].start, next - end >= 0.25 { break }
+        }
+        let part = normalizeStop(run.text)
+        guard !part.isEmpty else { continue }
+        suffix = part + suffix
+        // Why: "ストップ" can also end "入力ストップ". Cutting the shorter match leaves "入力" in the body.
+        if words.contains(suffix) { match = i }
+        if !words.contains(where: { $0.count > suffix.count && $0.hasSuffix(suffix) }) { break }
     }
-    return nil
+    guard let i = match else { return nil }
+    let command = t.runs[i...].map(\.text).joined()
+    let body = t.runs[..<i].map(\.text).joined()
+    // Normalization erases quote marks and the boundary between "work" and "ed".
+    guard !command.contains(where: "「」『』“”\"".contains) else { return nil }
+    var depth = 0
+    var quoted = false
+    for c in body {
+        if "「『“".contains(c) { depth += 1 }
+        if "」』”".contains(c) { depth = max(0, depth - 1) }
+        if c == "\"" { quoted.toggle() }
+    }
+    guard depth == 0, !quoted else { return nil }
+    if let previous = body.last, let first = command.first {
+        if first.isASCII && first.isLetter && previous.isASCII && (previous.isLetter || previous.isNumber) { return nil }
+        if (first == "ス" || first == "す"), normalizeStop(command) == "すとっぷ",
+           previous == "を" || ("ァ"..."ヶ").contains(previous) { return nil }
+    }
+    guard i > 0 else { return 0 }
+    guard let start = t.runs[i].start, start.isFinite, start >= 0 else { return nil }
+    return max(start, t.runs[i - 1].end ?? 0)
 }
 
 /// Where to cut the audio so it starts after any leading wake words, plus the normalized text heard after them.
