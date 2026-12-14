@@ -688,7 +688,7 @@ extension JournalDelivery {
 public func deliverThenJournal(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy,
                                originalRetained: Bool = false, history: DictationHistory = .shared,
                                attempt: () async -> JournalDelivery) async -> JournalDelivery? {
-    guard history.admits(text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
+    guard history.beginDelivery(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy) else { return nil }
     let delivery = await attempt()
     DictationJournal.note(id, delivery: delivery)
     history.add(id: id, text: text, origin: origin, expectedGeneration: expectedGeneration, policy: policy, attempted: true,

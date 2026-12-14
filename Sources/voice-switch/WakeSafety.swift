@@ -141,6 +141,7 @@ public final class DictationHistory {
     public static let shared = DictationHistory()
     private let lock = NSLock()
     private var entries: [DictationHistoryEntry] = []
+    private var deliveriesInFlight: Set<UUID> = []
     private var currentGeneration = 0
     public var generation: Int { lock.lock(); defer { lock.unlock() }; return currentGeneration }
     private let now: () -> Date
@@ -164,6 +165,12 @@ public final class DictationHistory {
         guard Self.acceptsText(text, origin: origin, policy: policy) else { return false }
         lock.lock()
         prune()
+        if attempted {
+            deliveriesInFlight.remove(id)
+        } else if deliveriesInFlight.contains(id) {
+            lock.unlock()
+            return false
+        }
         let cleared = expectedGeneration != nil && expectedGeneration != currentGeneration
         guard !cleared || attempted else { lock.unlock(); return false }
         guard !entries.contains(where: { $0.id == id }) else { lock.unlock(); return false }
@@ -208,9 +215,15 @@ public final class DictationHistory {
         triage?(entry, context, task, priorEntries)
     }
 
-    /// What add would accept right now, without adding: deliverWakeDictation asks before a pane send it cannot take back.
-    func admits(_ text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy) -> Bool {
-        Self.acceptsText(text, origin: origin, policy: policy) && (expectedGeneration == nil || expectedGeneration == generation)
+    // Why: reserve before awaiting the paste, since rejecting a duplicate journal entry comes too late.
+    func beginDelivery(id: UUID, text: String, origin: WakeOrigin, expectedGeneration: Int?, policy: AutomaticTranscriptPolicy) -> Bool {
+        guard Self.acceptsText(text, origin: origin, policy: policy) else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        prune()
+        guard expectedGeneration == nil || expectedGeneration == currentGeneration,
+              !entries.contains(where: { $0.id == id }) else { return false }
+        return deliveriesInFlight.insert(id).inserted
     }
 
     private static func acceptsText(_ text: String, origin: WakeOrigin, policy: AutomaticTranscriptPolicy) -> Bool {
