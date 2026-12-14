@@ -152,6 +152,10 @@ func checkTiming() {
     }
     check(target.cut(sampleCount: n + 9 * frameLen, energySilentFrames: 9, canSend: true) == 8480,
           "a true stop uses the same sample after a complete pause")
+    check(target.cut(sampleCount: 64000, energySilentFrames: 7) == nil,
+          "a short last phrase in a long recording can continue after 210 ms")
+    check(target.cut(sampleCount: 64000, energySilentFrames: 9) == 8480,
+          "the extra guard never changes which samples are removed")
     target.resumeSpeech(at: n + 7 * frameLen)
     check(target.proposedCut == nil && target.cut(sampleCount: n + 9 * frameLen, energySilentFrames: 9, canSend: true) == nil,
           "a correction revokes both the proposed and the final cut")
@@ -215,6 +219,27 @@ func checkClippedEnd() {
     check(stop.cut(sampleCount: offset + 9 * frameLen, energySilentFrames: 9) == 16320, "a true stop still cuts at the same sample")
 }
 checkClippedEnd()
+
+func checkStopWindow() throws {
+    let cfg = try JSONDecoder().decode(Config.self, from: Data(#"{"wakeWords":["音声入力"],"command":"true"}"#.utf8))
+    var seg = Segmenter(cfg: cfg)
+    let voice = [Float](repeating: 0.08, count: frameLen)
+    let quiet = [Float](repeating: 0, count: frameLen)
+    let full = 6 * Int(rate)
+    for _ in 0..<120 { _ = seg.push(voice) }
+    let rolling = seg.stopWindow(for: full)
+    check(rolling.clipped && rolling.count == 48000, "a long continuous utterance retains the rolling window")
+    for _ in 0..<10 { _ = seg.push(quiet) }
+    check(seg.stopWindow(for: full).clipped, "a completed utterance leaves no new prefix to feed")
+    for _ in 0..<4 { _ = seg.push(quiet) }
+    for _ in 0..<20 { _ = seg.push(voice) }
+    let last = seg.stopWindow(for: full)
+    check(!last.clipped && last.count == 24 * frameLen, "only the new phrase and its preroll are needed after a pause")
+    let short = seg.stopWindow(for: 30 * frameLen)
+    check(!short.clipped && short.count == 30 * frameLen, "short recordings preserve the whole context")
+    check(seg.stopWindow(for: 8 * frameLen).count == 8 * frameLen, "never include samples cut with the wake word")
+}
+try checkStopWindow()
 
 func checkLateOnset() {
     let quiet = [Float](repeating: 0, count: frameLen)
