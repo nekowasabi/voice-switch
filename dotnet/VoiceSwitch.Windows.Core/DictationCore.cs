@@ -298,6 +298,14 @@ public static class DictationBoundaries
         bool StartsLongerWake(string wake) =>
             guardWords.Any(value => value.Length > wake.Length && value.StartsWith(wake, StringComparison.Ordinal));
 
+        bool MentionsWake(int next, string body = "")
+        {
+            for (var i = next; i < lexemes.Length && body.Length < 4; i++)
+                body += TextMatching.Normalize(lexemes[i].Text);
+            return body.StartsWith("という", StringComparison.Ordinal) || body.StartsWith("について", StringComparison.Ordinal)
+                || body.StartsWith('の') && (body.Length == 1 || body[1] is >= '\u3400' and <= '\u9fff');
+        }
+
         // A probe that has ended in the prefix gap is read like a closed utterance, so an exact おんせい can fire early.
         var closed = recognition.Extent == RecognitionExtent.ClosedUtterance
             || (recognition.Extent == RecognitionExtent.Probe && recognition.TailSilenceSamples >= PrefixGapSamples);
@@ -335,6 +343,7 @@ public static class DictationBoundaries
                 // pause a short wake (音声 beside 音声入力) needs, so 音声認識 never splits.
                 if (fusedSplit is null && built.Length > wake.Length && built.StartsWith(wake, StringComparison.Ordinal) && !StartsLongerWake(wake))
                 {
+                    if (MentionsWake(end, built[wake.Length..])) return null;
                     var last = lexemes[end - 1];
                     var lastLength = TextMatching.Normalize(last.Text).Length;
                     var wakeCharsInLast = wake.Length - (built.Length - lastLength);
@@ -383,7 +392,7 @@ public static class DictationBoundaries
         var bodyStart = index < lexemes.Length ? lexemes[index].Range.Start : (long?)null;
         // Mac Transcript v3: 音声 is also an ordinary noun (音声認識の…), so as the start of a longer wake it is a wake only
         // when a pause follows it.
-        if (bodyStart is long body && lastExact is { } word && StartsLongerWake(word))
+        if (bodyStart is long body && (lastExact is { } word && StartsLongerWake(word) || MentionsWake(index)))
         {
             var comma = recognition.Lexemes.FirstOrDefault(run => run.Range.Start >= consumedEnd
                 && run.Range.End <= body && run.Text.Trim() is "、" or ",");

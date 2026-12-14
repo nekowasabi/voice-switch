@@ -123,7 +123,10 @@ func dictationStart(_ t: Transcript, wakeWords: [String], longerWords: [String])
     guard !rest.isEmpty else { return nil }
     // A wake word that also starts a longer one ("音声" / "音声入力") is an ordinary noun too: "音声認識" is not a wake.
     // Read it as a wake only when a pause follows it: a "、" run, or a gap of 150 ms or more before the next run.
-    if longer.contains(where: { $0.count > lastWord.count && $0.hasPrefix(lastWord) }) {
+    // Why: Apple Speech heard 音声入出力の設定 as 音声入力の設定. A topic needs the same boundary as a short prefix.
+    let topic = rest.hasPrefix("という") || rest.hasPrefix("について")
+        || (rest.hasPrefix("の") && (rest == "の" || rest.dropFirst().unicodeScalars.first?.properties.isIdeographic == true))
+    if topic || longer.contains(where: { $0.count > lastWord.count && $0.hasPrefix(lastWord) }) {
         let after = t.runs[next]
         let comma = t.runs[next - 1].text.last(where: { !$0.isWhitespace }).map(punctuation.contains) == true
             || after.text.first(where: { !$0.isWhitespace }).map(punctuation.contains) == true
