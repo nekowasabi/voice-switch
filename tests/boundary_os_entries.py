@@ -74,6 +74,7 @@ OS_SITES = {
     "workspace Sources/voice-switch/MacApp.swift:AppDelegate.openConfig": "opens config.json from the menu",
     "workspace Sources/voice-switch/MacApp.swift:AppDelegate.openLog": "opens the log from the menu",
     "cgevent Sources/voice-switch/MacWakeUI.swift:MacInputActivity.idleSeconds": "CGEventSource seconds since the last input event",
+    "cgevent Sources/voice-switch/VoiceTarget.swift:MacTargetUI.inputCounts": "reads only input event counts to cancel a target operation after user interaction",
     "ax Sources/voice-switch/VoiceTarget.swift:MacTargetUI.attribute": "reads attributes from the configured window and its descendants",
     "ax Sources/voice-switch/VoiceTarget.swift:MacTargetUI.resolve": "locates the unique writable control owned by the configured app",
     "ax Sources/voice-switch/VoiceTarget.swift:MacTargetUI.focus": "raises the configured window and focuses the field for a send",
