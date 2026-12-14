@@ -61,6 +61,13 @@ package struct MacDictationSession {
         min(cut + samplesSinceStopCheck, sampleCount)
     }
 
+    package static func trimSilence(_ samples: inout [Float], frames count: Int, minSpeechMs: Int?) {
+        let quiet = count * frameLen
+        // Why: cutting exactly at the energy threshold lost the final す in です. Only pad an eligible utterance.
+        let keep = samples.count - quiet >= frames(ms: minSpeechMs ?? 300) * frameLen ? frames(ms: 60) * frameLen : 0
+        samples.removeLast(max(0, quiet - keep))
+    }
+
     package var hasSpeech: Bool { speechFrames > 0 }
 
     package mutating func noteSpeech(energy: Bool, hal: Bool, voice: Bool, rms: Float) {
