@@ -1882,7 +1882,7 @@ final class Listener {
             guard d.action?.target != nil, d.heardSpeech, d.targetRead == nil, SpeakerGate.evaluator(config.cfg) == nil else { return }
             var audio = d.samples
             if let proposedCut {
-                audio.removeLast(session.stopCutCount(proposedCut, sampleCount: audio.count))
+                audio.removeLast(session.stopCutCount(proposedCut, from: audio, target: true))
             } else {
                 MacDictationSession.trimSilence(&audio, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
             }
@@ -2023,7 +2023,7 @@ final class Listener {
                 }
                 guard !StopWordCheck.mayBeResuming(d.samples, threshold: seg.threshold) else { return false }
                 guard closeForDelivery(d) else { return true }
-                d.samples.removeLast(session.stopCutCount(cut, sampleCount: d.samples.count))
+                d.samples.removeLast(session.stopCutCount(cut, from: d.samples, target: d.action?.target != nil))
                 endedByUser = true
                 log("dictation finished by stop word \(sidField(d.sessionID))")
                 if d.heardSpeech, !d.samples.isEmpty { submitAndArm(d, cfg: config.cfg.dictation ?? DictationConfig(), reason: finishReasonToken("stop word")) }

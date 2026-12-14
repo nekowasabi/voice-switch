@@ -146,6 +146,16 @@ package struct MacDictationSession {
         min(cut + samplesSinceStopCheck, sampleCount)
     }
 
+    package func stopCutCount(_ cut: Int, from samples: [Float], target: Bool) -> Int {
+        let count = stopCutCount(cut, sampleCount: samples.count)
+        let end = samples.count - count
+        // Why: a cut at the last syllable changed 送信して to 送信した. Keep one recorded quiet frame, never the next sound.
+        guard target, end >= frameLen, count >= frameLen,
+              samples[(end - frameLen)..<end].contains(where: { abs($0) > 0.005 }),
+              samples[end..<(end + frameLen)].allSatisfy({ abs($0) < 0.005 }) else { return count }
+        return count - frameLen
+    }
+
     package static func trimSilence(_ samples: inout [Float], frames count: Int, minSpeechMs: Int?) {
         let quiet = count * frameLen
         // Why: cutting exactly at the energy threshold lost the final す in です. Only pad an eligible utterance.
