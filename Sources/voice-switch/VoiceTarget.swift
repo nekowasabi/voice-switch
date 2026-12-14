@@ -59,10 +59,17 @@ struct TargetCommand: Equatable {
 
     // Why: Speech wrote both 送信？ and 送信 as 送信。 A rise can veto an explicit send, never authorize one.
     static func risingEnding(_ samples: [Float]) -> Bool {
-        let count = min(samples.count, 16000) / 4
+        // Why: cutting the stop word can leave more than a second of silence after the instruction.
+        var end = samples.count
+        while end >= 160 {
+            let power = samples[(end - 160)..<end].reduce(0.0) { $0 + Double($1) * Double($1) }
+            if power >= 160 * 0.003 * 0.003 { break }
+            end -= 160
+        }
+        end = min(samples.count, end + 960)
+        let count = min(end, 16000) / 4
         guard count >= 200 else { return false }
-        let start = samples.count - count * 4
-        let audio = stride(from: start, to: samples.count, by: 4).map { i in
+        let audio = stride(from: end - count * 4, to: end, by: 4).map { i in
             Double(samples[i] + samples[i + 1] + samples[i + 2] + samples[i + 3]) / 4
         }
         // At 4 kHz, use 50 ms windows every 10 ms. Skip unvoiced endings and trailing silence.

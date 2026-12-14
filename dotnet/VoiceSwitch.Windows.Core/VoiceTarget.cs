@@ -37,9 +37,19 @@ public sealed record VoiceTargetCommand(string Body, bool Send)
     // Why: a recognizer can drop the question mark. A pitch rise can veto a send, never authorize one.
     internal static bool RisingEnding(ReadOnlySpan<short> samples)
     {
-        var count = Math.Min(samples.Length, 16000) / 4;
+        // Why: the pause before a stop word may occupy the entire analysis window.
+        var last = samples.Length;
+        while (last >= 160)
+        {
+            double power = 0;
+            foreach (var x in samples[(last - 160)..last]) power += (double)x * x;
+            if (power >= 160 * 0.003 * 0.003 * 32768 * 32768) break;
+            last -= 160;
+        }
+        last = Math.Min(samples.Length, last + 960);
+        var count = Math.Min(last, 16000) / 4;
         if (count < 200) return false;
-        var tail = samples[^(count * 4)..];
+        var tail = samples[(last - count * 4)..last];
         var audio = new double[count];
         for (var i = 0; i < tail.Length; i += 4)
             audio[i / 4] = (tail[i] + tail[i + 1] + tail[i + 2] + tail[i + 3]) / (4.0 * 32768);
