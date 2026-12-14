@@ -357,14 +357,23 @@ package struct StopWordCheck {
         background = nil
     }
 
-    package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int, backgroundRMS: Float? = nil) {
-        // Why: a lone echo after a recognized stop was mistaken for a new word. Always cancel the old result.
+    package static func isClick(_ frame: [Float], threshold: Float) -> Bool {
+        guard frame.count == frameLen,
+              let first = frame.firstIndex(where: { abs($0) > threshold }), first > 0,
+              let last = frame.lastIndex(where: { abs($0) > threshold }), last < frameLen - 1 else { return false }
+        return last - first < Int(rate) / 200 // 5 ms
+    }
+
+    package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int,
+                                       possibleClick: Bool = false, backgroundRMS: Float? = nil) {
+        // Why: a click can arrive before recognition finishes. Cancel that result but let a fresh check confirm the word.
         if let start = unverifiedOnset {
             unverifiedOnset = nil
             if speaking { resumeSpeech(at: start) }
         }
         if onset {
-            unverifiedOnset = possibleEcho && heard ? sample : nil
+            let transient = (possibleEcho && heard) || (possibleClick && (pending || heard))
+            unverifiedOnset = transient ? sample : nil
             resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
         }
         if let rms = backgroundRMS, rms > 0, rms <= 0.01 {

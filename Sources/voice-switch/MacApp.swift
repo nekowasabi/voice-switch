@@ -2173,11 +2173,14 @@ final class Listener {
                 if d.action?.target != nil {
                     d.targetPlayback.observe(playing: playbackActive, audible: referenceAudible, speaking: speaking, onset: onset)
                 }
-                let possibleEcho = playbackActive && !capturedVoice && !echoCanceller.independent && d.heardSpeech
-                    && !d.origin.isAutomatic && d.action == nil && d.sticky == nil
-                let background = !capturedVoice && !playbackActive && !seg.mixedWithPlayback && d.action == nil && d.sticky == nil
-                d.stop.observeFrame(onset: onset, speaking: speaking, possibleEcho: possibleEcho,
-                                    at: d.heardSpeech ? d.samples.count : 0, backgroundRMS: background ? seg.lastRms : nil)
+                let plainInput = !capturedVoice && d.action == nil && d.sticky == nil
+                let possibleEcho = plainInput && playbackActive && !echoCanceller.independent && d.heardSpeech && !d.origin.isAutomatic
+                let local = plainInput && !playbackActive && !seg.mixedWithPlayback
+                let possibleClick = local && onset && d.heardSpeech && !detectedVoice && d.silentFrames >= 2
+                    && StopWordCheck.isClick(f, threshold: seg.threshold)
+                d.stop.observeFrame(onset: onset, speaking: speaking || (!playbackActive && detectedVoice),
+                                    possibleEcho: possibleEcho, at: d.heardSpeech ? d.samples.count : 0,
+                                    possibleClick: possibleClick, backgroundRMS: local ? seg.lastRms : nil)
                 d.samples += audioFrame
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
