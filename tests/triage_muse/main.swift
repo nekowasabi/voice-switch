@@ -59,15 +59,29 @@ func checkRoutes() throws {
                 stage: .pending, kind: row.kind, routeID: row.routeID, routeIndex: row.routeIndex, routeName: row.routeName,
                 deadline: .distantPast, destinations: row.destinations, answers: row.answers, context: true)
             try files.append(old)
+            let oldDefault = TriageProposal(id: "default", text: text, createdAt: Date(), updatedAt: Date(),
+                stage: .pending, kind: row.kind, routeID: TriageFiles.hash(try JSONEncoder().encode(["command", "search"])),
+                routeIndex: 0, routeName: "Search Bot（調査）", deadline: .distantPast,
+                destinations: row.destinations, answers: row.answers, context: true)
+            try files.append(oldDefault)
             let restored = start()
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
             guard restored.pending.first?.id == id, restored.pending.first?.routeIndex == 1,
-                  restored.review.first?.id == old.id, restored.review.first?.deadline == nil, commands.isEmpty else {
+                  Set(restored.review.map(\.id)) == [old.id, oldDefault.id],
+                  restored.review.allSatisfy({ $0.deadline == nil }), commands.isEmpty else {
                 failures += 1
-                print("FAIL restore: preserve pending Muse, hold withdrawn")
+                print("FAIL restore: preserve pending Muse, hold withdrawn and old defaults, sent \(commands)")
                 return
             }
-            restored.dismiss(id)
+            restored.switchDestination(id, to: 0)
+            restored.togglePause()
+            let switched = start()
+            guard switched.pending.first?.id == id, switched.pending.first?.routeIndex == 0, commands.isEmpty else {
+                failures += 1
+                print("FAIL restore: honor a manual destination change")
+                return
+            }
+            switched.dismiss(id)
             let again = start()
             if again.stage(of: id) != .dismissed || again.stage(of: old.id) != .review || !commands.isEmpty {
                 failures += 1
@@ -117,6 +131,13 @@ func checkRoutes() throws {
     try check("会議中の相づち", ["kind_look_up": 0.95, "is_filler": 0.5], .review, [])
     try check("確認して。キャンセル", lookup, .review, [])
     try check("明日の予定を確認。送信しない", lookup, .review, [])
+    for denial in ["送信はやめる", "送信を中止", "転送は禁止", "送るのをやめる", "送信はキャンセル", "送信を取り消して",
+                   "送信しなくていい。本文だけ残す", "送信を中止してください", "送信を取り消す", "送信は保留で"] {
+        try check("明日の予定を確認して。" + denial, lookup, .review, [])
+    }
+    for query in ["送信を中止する方法を調べて", "登録しなくていい店を調べて", "送信しない方法を教えて"] {
+        try check(query, lookup, .done, ["assistant"], candidate: "Muse（依頼）")
+    }
     let heavy = routes.replacingOccurrences(of: muse, with: muse.replacingOccurrences(of: "false", with: "true"))
     for probability in [0.69, 0.95] {
         try check("予定を確認して", lookup, .review, [], candidate: "Muse（依頼）", using: heavy, verification: probability)
@@ -127,8 +148,8 @@ func checkRoutes() throws {
     try check("Search Botに明日の天気を調べてもらって", lookup, .done, ["search"], candidate: "Search Bot（調査）")
     try check("Search Botの料金を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
     try check("後で決める", ["keep_note": 0.9], .listed, ["memo"], using: searchOnly, automatic: true)
-    let delayed = muse.replacingOccurrences(of: "false", with: #"false,"graceSeconds":60"#)
-    try check("天気を調べて", lookup, .pending, [], candidate: "Muse（依頼）", using: routes.replacingOccurrences(of: muse, with: delayed))
+    try check("天気を調べて", lookup, .pending, [], candidate: "Muse（依頼）",
+              using: routes.replacingOccurrences(of: "false", with: #"false,"graceSeconds":60"#))
     try check("今日は改善できた、メモ", ["wants_action": 0.05, "keep_note": 0.9], .listed, [], memo: false)
     try check("今週の予報は", lookup, .done, ["assistant"], candidate: "Muse（依頼）", memo: false)
     try check("田中さん、予定を調べて", lookup, .review, [], automatic: true, verification: 0.95)
