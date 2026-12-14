@@ -94,6 +94,16 @@ class ReplayTests(unittest.TestCase):
         missing, = trial((570, "auto-open"), (570, "phase\twaiting\t570"), case="auto")
         self.assertFalse(missing["correct"])
 
+    def test_stop_with_an_impulse_needs_one_automatic_capture_and_stop_cut(self):
+        events = [(600, "auto-open"), (1300, "phase\tautoRecording\t1290"),
+                  (3300, "cut\tStandaloneStop"), (3300, "phase\tended\t3300")]
+        for data, expected in [(events, True), (events[1:], False),
+                               (events + [(3340, "cut\tSilence")], False),
+                               (events[:2] + [(5500, "cut\tSilence")], False)]:
+            stop, = trial(*data, case="auto-click-stop")
+            self.assertEqual(stop["kind"], "stop")
+            self.assertEqual(stop["correct"], expected)
+
     def test_auto_preview_is_stable_and_does_not_count_as_capture(self):
         onset = [(560, "phase\twaiting\t540"), (562, "show\twaiting"), (565, "draw\twaiting")]
         capture = [(630, "auto-open"), (1230, "phase\tautoRecording\t1230")]
