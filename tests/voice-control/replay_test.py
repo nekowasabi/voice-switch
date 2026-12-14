@@ -1,0 +1,98 @@
+"""Run with python3 tests/voice-control/replay_test.py."""
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from replay import CONFIG, ROOT, grade
+
+
+def trial(*events, complete=True, case="separate"):
+    lines = [(0, "begin\t1"), *events]
+    if complete:
+        lines.append((9000, "end"))
+    log = "\n".join(f"replay\t{1_000_000_000 + ms * 1_000_000}\t{event}" for ms, event in lines)
+    return grade(case, {"wake": 500, "stop": 3000}, 3100, log)
+
+
+class ReplayTests(unittest.TestCase):
+    def test_separate_clocks_and_draws(self):
+        wake, stop = trial((530, "recognition\t音声入力"), (560, "phase\twaiting\t510"),
+                           (590, "show\twaiting"), (620, "draw\twaiting"),
+                           (800, "phase\trecording\t780"), (810, "show\trecording"),
+                           (3020, "recognition\t入力ストップ"), (3040, "phase\tstopping\t3030"),
+                           (3060, "show\tstopping"), (3080, "draw\tprocessing"),
+                           (3240, "phase\tended\t3210"), (3270, "show\tended"),
+                           (3290, "draw\tprocessing"), (3300, "draw\tprocessing"))
+        self.assertEqual((wake["audio_ms"], wake["confirmed_ms"], wake["draw_ms"]), (510, 560, 620))
+        self.assertEqual((stop["preview_draw_ms"], stop["confirmed_ms"], stop["draw_ms"]), (3080, 3240, 3290))
+        self.assertIsNone(stop["painted_ms"])
+
+    def test_no_draw_or_provisional_stop_is_not_completion(self):
+        wake, stop = trial((560, "phase\twaiting\t510"), (580, "show\twaiting"),
+                           (3020, "phase\tstopping\t3000"), (3030, "show\tstopping"),
+                           (3040, "draw\tprocessing"), (3500, "phase\tidle\t3480"))
+        self.assertIsNone(wake["draw_ms"])
+        self.assertFalse(stop["correct"])
+        self.assertIsNone(stop["confirmed_ms"])
+        self.assertIsNone(stop["draw_ms"])
+
+    def test_failed_early_missing_and_incomplete_trials(self):
+        wake, stop = trial((440, "phase\twaiting\t420"), (500, "recognition-error"))
+        self.assertTrue(wake["premature"])
+        self.assertIsNone(wake["confirmed_ms"])
+        self.assertEqual(wake["recognition_errors"], 1)
+        self.assertFalse(stop["correct"])
+        self.assertEqual(stop["body"], "")
+        self.assertIsNone(trial(complete=False)[0]["correct"])
+
+    def test_false_wake(self):
+        row, = trial((650, "phase\twaiting\t630"), (910, "phase\trecording\t900"), case="near")
+        self.assertEqual(row["false_wakes"], 1)
+        self.assertFalse(row["correct"])
+
+    def test_an_early_full_match_is_neither_a_miss_nor_a_latency_sample(self):
+        wake, _ = trial((420, "recognition\t音声入力"), (430, "phase\twaiting\t390"))
+        self.assertTrue(wake["correct"])
+        self.assertTrue(wake["premature"])
+        self.assertIsNone(wake["confirmed_ms"])
+        partial, _ = trial((420, "recognition\t音声"), (430, "phase\twaiting\t390"))
+        self.assertFalse(partial["correct"])
+
+    def test_audio_consumption_is_not_the_decision_clock(self):
+        wake, _ = trial((540, "recognition\t音声入力"), (550, "phase\twaiting\t450"))
+        self.assertEqual(wake["confirmed_ms"], 550)
+        self.assertFalse(wake["premature"])
+
+    def test_quote_and_inline(self):
+        _, quote = trial((540, "phase\twaiting\t510"), (1000, "phase\trecording\t990"),
+                         (1600, "phase\tended\t1590"), case="quoted")
+        self.assertEqual(quote["false_stops"], 1)
+        wake, _ = trial((540, "phase\twaiting\t510"), case="inline")
+        self.assertFalse(wake["correct"])
+
+    @unittest.skipUnless((ROOT / ".build/release/voice-switch").is_file(), "requires the macOS release build")
+    def test_replay_rejects_unsafe_settings_before_opening_audio(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / ".build") as home:
+            config = Path(home) / "config.json"
+            env = {"HOME": home, "CFFIXED_USER_HOME": home, "VOICE_SWITCH_CONFIG": str(config)}
+            command = [ROOT / ".build/release/voice-switch", "--simulate", str(Path(home) / "missing.wav"), "replay"]
+            for settings, override, message in [
+                ({}, {"CFFIXED_USER_HOME": home + "/other"}, "CFFIXED_USER_HOME"),
+                ({}, {"VOICE_SWITCH_CONFIG": str(config.parent.parent / "missing.json")}, "CFFIXED_USER_HOME"),
+                ({"dictation": None}, {}, "expected plain"),
+                ({"dictation": {"missCaptureDir": home}}, {}, "expected plain"),
+                ({"dictation": {"superwhisperMode": "fixture"}}, {}, "expected plain"),
+                ({"skipWhileMicInUseBy": ["com.example.synthetic"]}, {}, "expected plain"),
+                ({"macOS": {}}, {}, "expected plain"),
+            ]:
+                with self.subTest(settings=settings, override=override):
+                    config.write_text(json.dumps({**CONFIG, **settings}), encoding="utf-8")
+                    run = subprocess.run(command, env={**env, **override}, text=True, capture_output=True, timeout=5)
+                    self.assertEqual(run.returncode, 1)
+                    self.assertIn(message, run.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

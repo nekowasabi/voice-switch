@@ -193,26 +193,41 @@ if mode == "--enroll-speaker" {
     RunLoop.main.run(until: Date() + 8)
     exit(0)
 } else if mode == "--simulate" {
-    guard args.count == 1 || (args.count == 3 && args[1] == "--triage-fixture") else {
-        log("usage: --simulate <audio> [--triage-fixture <fixture.json>]")
+    guard args.count == 1 || Replay.enabled || (args.count == 3 && args[1] == "--triage-fixture") else {
+        log("usage: --simulate <audio> [replay|--triage-fixture <fixture.json>]")
         exit(1)
     }
     let fixture = try args.count == 3 ? JSONDecoder().decode(TriageService.Simulation.self,
         from: Data(contentsOf: URL(fileURLWithPath: args[2]))) : nil
     let fixtureHome = ProcessInfo.processInfo.environment["HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0, isDirectory: true) }
-    if fixture != nil {
+    if fixture != nil || Replay.enabled {
         let nativeHome = getpwuid(getuid()).map { String(cString: $0.pointee.pw_dir) }
         guard let fixtureHome, fixtureHome.resolvingSymlinksInPath().path != nativeHome,
               ProcessInfo.processInfo.environment["VOICE_SWITCH_CONFIG"]?.isEmpty == false else {
-            log("triage simulation: set an isolated HOME and VOICE_SWITCH_CONFIG")
+            log("\(Replay.enabled ? "replay" : "triage simulation"): set an isolated HOME and VOICE_SWITCH_CONFIG")
             exit(1)
         }
     }
+    if Replay.enabled {
+        guard let fixtureHome, ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] == fixtureHome.path,
+              URL(fileURLWithPath: configPath).resolvingSymlinksInPath().deletingLastPathComponent() == fixtureHome.resolvingSymlinksInPath()
+        else { log("replay: config and CFFIXED_USER_HOME must be in the isolated HOME"); exit(1) }
+    }
+    let config = try ConfigFile(path: configPath, strict: Replay.enabled)
+    if Replay.enabled {
+        // The simulation only accepts plain dictation. Actions, auto-recording and miss capture have external effects.
+        guard let dc = config.cfg.dictation, dc.noWakeWord == nil, dc.missCaptureDir == nil, dc.superwhisperMode == nil,
+              dc.triage == nil, config.cfg.macOS == nil, config.cfg.macrowhisper == nil,
+              config.cfg.skipWhileMicInUseBy?.isEmpty != false else {
+            log("replay: expected plain wake-word dictation"); exit(1)
+        }
+    }
     let fallback = fixture == nil ? nil : fixtureHome?.appendingPathComponent("Library/Application Support/voice-switch/journal").path
-    let listener = Listener(config: try ConfigFile(path: configPath), journalFallback: fallback)
-    _ = NSApplication.shared
+    let listener = Listener(config: config, journalFallback: fallback)
+    let app = NSApplication.shared
+    if Replay.enabled { app.setActivationPolicy(.accessory); app.finishLaunching() }
     let hud = HUD()
-    listener.onPhase = { log("phase: \($0)"); hud.show($0, icon: $1) }
+    listener.onPhase = { log("phase: \($0)"); Replay.mark("show\t\($0)"); hud.show($0, icon: $1) }
     listener.onDelivery = { hud.deliver($0) }
     let dictation = listener.config.cfg.dictation
     let triage: TriageService? = MainActor.assumeIsolated {
@@ -233,13 +248,14 @@ if mode == "--enroll-speaker" {
     } else {
         Task {
             do {
-                try await ensureModel(Locale(identifier: listener.config.cfg.locale ?? "ja_JP"))
+                if !Replay.enabled { try await ensureModel(Locale(identifier: listener.config.cfg.locale ?? "ja_JP")) }
                 await listener.feed(try loadSamples(args[0]) + [Float](repeating: 0, count: Int(rate) * 5),
-                                    realtime: ProcessInfo.processInfo.environment["SIMULATE_REALTIME"] != nil)
+                                    realtime: Replay.enabled || ProcessInfo.processInfo.environment["SIMULATE_REALTIME"] != nil)
             } catch { log("fatal: \(error)"); exit(1) }
         }
     }
     withExtendedLifetime(triage) { RunLoop.main.run(until: Date() + min(40, max(1, fixture?.seconds ?? 40))) }
+    if Replay.enabled { log("replay: timed out before input drained"); exit(1) }
     exit(0)
 } else {
     if isatty(STDOUT_FILENO) == 0 {

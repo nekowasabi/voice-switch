@@ -11,6 +11,15 @@ import Speech
 
 let work = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!
 
+enum Replay {
+    // Why: older binaries reject this argument, so a verification run cannot silently start a real handoff.
+    static let enabled = CommandLine.arguments.count == 4
+        && CommandLine.arguments[1] == "--simulate" && CommandLine.arguments[3] == "replay"
+
+    static func mark(_ event: @autoclosure () -> String, at time: UInt64 = DispatchTime.now().uptimeNanoseconds) {
+        if enabled { print("replay\t\(time)\t\(event())") }
+    }
+}
 
 func pcmBuffer(_ samples: [Float]) -> AVAudioPCMBuffer {
     let b = AVAudioPCMBuffer(pcmFormat: work, frameCapacity: AVAudioFrameCount(samples.count))!
@@ -59,9 +68,11 @@ func transcribe(_ samples: [Float], locale: Locale) async throws -> Transcript {
                 throw TranscribeTimeoutError(seconds: limit)
             }
             group.cancelAll()
+            if Replay.enabled { Replay.mark("recognition\t\(result.text)") }
             return result
         } catch {
             group.cancelAll()
+            if Replay.enabled, !Task.isCancelled { Replay.mark("recognition-error") }
             throw error
         }
     }
@@ -1172,6 +1183,7 @@ enum Hotkeys {
 
     /// Called when a dictation starts: re-read the shortcuts (the user may have changed them) and arm the tap.
     static func begin(finishOnly: Bool = false) {
+        guard !Replay.enabled else { return }
         let defaults = UserDefaults(suiteName: "com.superduper.superwhisper")
         let keys = [("KeyboardShortcuts_toggleRecording", Command.finish), ("KeyboardShortcuts_cancelRecording", .cancel)]
         // superwhisper stores a shortcut only once the user changes it; its default cancel, Escape, is never written.
@@ -1450,6 +1462,7 @@ final class Listener {
         self.phaseCont = phaseCont
         Task { await self.consume(stream) }
         Task { @MainActor [weak self] in for await next in phases { self?.onPhase?(next.phase, next.icon) } }
+        if Replay.enabled { return }
         // Input device switches stop the tap silently; restart on the engine's own signal.
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] note in
             guard let self, self.wanted, note.object as? AVAudioEngine === self.engine else { return }
@@ -1735,17 +1748,19 @@ final class Listener {
         // SIMULATE_CHUNK_MS delivers frames in bursts as a real tap does (4096 samples at 16 kHz = 256 ms), paced to a
         // deadline so sleep drift does not stretch the audio clock the latency check measures against.
         let chunk = max(1, (Int(ProcessInfo.processInfo.environment["SIMULATE_CHUNK_MS"] ?? "") ?? 30) / 30)
-        let began = Date()
+        let began = DispatchTime.now().uptimeNanoseconds
+        Replay.mark("begin\t\(chunk)", at: began)
         log("simulate: feed start chunkFrames=\(chunk)")
         for (n, i) in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen).enumerated() {
             // A tap hands over a burst only once its last sample has been captured, so wait for the chunk's end first.
             if realtime, n % chunk == 0 {
-                let due = began.addingTimeInterval(Double(n + chunk) * Double(frameLen) / rate)
-                let wait = due.timeIntervalSinceNow
-                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)) }
+                let due = began + UInt64(Double(n + chunk) * Double(frameLen) / rate * 1e9)
+                let now = DispatchTime.now().uptimeNanoseconds
+                if due > now { try? await Task.sleep(nanoseconds: due - now) }
             }
             cont.yield((Array(samples[i ..< i + frameLen]), captureGeneration))
         }
+        if Replay.enabled { cont.finish() }
     }
 
     func stop() { wanted = false; halt(); watchVoiceActivity(on: nil); watchSilent() }
@@ -1769,7 +1784,7 @@ final class Listener {
         /// False while waiting for the text after a lone wake word; silence then means "nothing came", not "done".
         var heardSpeech: Bool
         /// Frontmost app when the wake word was heard; superwhisper pastes into whatever is frontmost.
-        var target = NSWorkspace.shared.frontmostApplication
+        var target = Replay.enabled ? nil : NSWorkspace.shared.frontmostApplication
         /// Frames during which the mic hears our own confirmation sound, so it cannot count as the text starting.
         var deafFrames = 0
         var action: WakeAction? = nil
@@ -1794,7 +1809,7 @@ final class Listener {
         var stopHeard = false
         var sticky: StickySession? = nil
         init(samples: [Float], generation: Int, transcriptPolicy: AutomaticTranscriptPolicy, silentFrames: Int, heardSpeech: Bool, action: WakeAction? = nil,
-             origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: MacInputActivity.idleSeconds()), sticky: StickySession? = nil) {
+             origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds()), sticky: StickySession? = nil) {
             self.samples = samples
             self.captureGeneration = generation
             self.silentFrames = silentFrames
@@ -1842,9 +1857,16 @@ final class Listener {
         let wordCheck = LatestRecognition<(session: UUID, agreed: Bool)>()
         let speakerCheck = LatestRecognition<(session: UUID, verdict: SpeakerGate.Verdict)>()
         var stopJob: (session: UUID, generation: Int)?
+        var replaySamples = 0
+        var replayBody: [Float]?
         func submitAndArm(_ d: Dictation, cfg: DictationConfig, reason: String) {
             session.armFollowup(isAutomatic: d.origin.isAutomatic, hasAction: d.action != nil, options: cfg.noWakeWord)
             session.clearRecentSpeech()
+            if Replay.enabled {
+                replayBody = d.samples
+                Replay.mark("cut\t\(reason)")
+                return
+            }
             submit(d, cfg: cfg, reason: reason, whisperRMS: seg.whisperRMS)
         }
         var activeGeneration = localHistoryState.withLock { $0.generation }
@@ -1859,6 +1881,7 @@ final class Listener {
             let wake = frame.generation == Self.stopWake
             guard frame.generation == currentGeneration || wake else { continue }
             let rawFrame = frame.samples
+            if Replay.enabled { replaySamples += rawFrame.count }
             let generation = currentGeneration
             let reference = (!wake && !rawFrame.isEmpty && config.cfg.dictation?.echoCancellation != false)
                 ? systemAudioTap.drain(count: rawFrame.count)
@@ -1893,9 +1916,10 @@ final class Listener {
                     // The stop sound goes with the stop glyph, which .stopping shows as soon as the word is heard. Playing it on the
                     // later cut lagged the HUD by the 0.5 s wait, and a stop that ended another way after .stopping played none.
                     shown = phase
+                    if Replay.enabled { Replay.mark("phase\t\(phase)\t\(replaySamples * 1000 / Int(rate))") }
                     phaseCont.yield((phase, dictation?.action?.icon ?? dictation?.sticky?.appPath))
                     if phase == .stopping || phase == .ended {
-                        if !stopRung { playStopSound() }
+                        if !stopRung, !Replay.enabled { playStopSound() }
                         stopRung = true
                     }
                 }
@@ -2131,7 +2155,7 @@ final class Listener {
                 let voiceSilentMs = seg.voiceSilentMs
                 guard let tr = try? await transcribe(buf, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) else { continue }
                 guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
-                let earlyOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: MacInputActivity.idleSeconds())
+                let earlyOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds())
                 log("dictation recognition: complete id=\(takeRecognitionId()) \(earlyOrigin.fields) \(sidField(nil))")
                 let stt = Int(Date().timeIntervalSince(began) * 1000)
                 let early = wakeVerdict(tr, sets: wakeSets(config.cfg), tailSilentFrames: seg.probeSilentFrames, closed: false)
@@ -2170,9 +2194,11 @@ final class Listener {
             // Only a dictation listens for a stop word at the end of a long utterance.
             if case .tail = event { continue }
             let (u, isHead) = switch event { case let .utterance(u): (u, false); case let .head(u): (u, true); case .tail: ([], false) }
-            config.reloadIfChanged()
-            DictationJournal.bind(config.cfg.dictation?.journalDir, journalTaskFile: config.cfg.dictation?.journalTaskFile,
-                                  fallback: journalFallback)
+            if !Replay.enabled {
+                config.reloadIfChanged()
+                DictationJournal.bind(config.cfg.dictation?.journalDir, journalTaskFile: config.cfg.dictation?.journalTaskFile,
+                                      fallback: journalFallback)
+            }
             seg.cfg = config.cfg
             let transcript: Transcript
             let began = Date()
@@ -2188,7 +2214,7 @@ final class Listener {
             let relaxed = !strictMatch && !isHead && config.cfg.dictation?.noWakeWord?.relaxedReadingDistance2 == true
                 && !(config.cfg.dictation?.superwhisperMode?.isEmpty ?? true)
                 && macRelaxedWake(t, wakeWords: config.cfg.wakeWords)
-            let recognitionOrigin = WakeOrigin(rule: relaxed ? .relaxedD2 : .strict, inputIdleSeconds: MacInputActivity.idleSeconds())
+            let recognitionOrigin = WakeOrigin(rule: relaxed ? .relaxedD2 : .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds())
             let recognitionId = takeRecognitionId()
             if !isHead { WakeMissLabel.shared.observe(id: recognitionId, origin: recognitionOrigin, at: Date()) }
             log("dictation recognition: complete id=\(recognitionId) \(recognitionOrigin.fields) \(sidField(nil))")
@@ -2263,7 +2289,7 @@ final class Listener {
                 Platform.runMacAction(config.cfg)
                 continue
             }
-            if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+            if !Replay.enabled, let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
                config.cfg.dictation?.excludeBundleIDs?.contains(id) == true {
                 log("dictation skipped: \(id) is excluded"); continue
             }
@@ -2275,13 +2301,23 @@ final class Listener {
                 let stickyCapture: StickySession? = verdict?.sticky == true ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
                 dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, sticky: stickyCapture)
                 // Only here: in a one-breath dictation the user is already talking and the sound would be recorded.
-                if UserDefaults.standard.bool(forKey: soundKey) {
+                if !Replay.enabled, UserDefaults.standard.bool(forKey: soundKey) {
                     NSSound(named: "Tink")?.play()
                     dictation?.deafFrames = frames(ms: 600) // frames queued during STT predate the sound, so leave margin
                 }
                 log("dictation started (waiting for text)")
             }
             Hotkeys.begin()
+        }
+        if Replay.enabled {
+            guard !stopCheck.pending, dictation == nil else { log("replay: unfinished dictation or stop check"); exit(1) }
+            Replay.mark("drained")
+            // Transcribe the cut body after the timed run, without invoking any delivery or history code.
+            if let replayBody, !replayBody.isEmpty {
+                let body = try? await transcribe(replayBody, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
+                Replay.mark("body\t\(body?.text ?? "")")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { Replay.mark("end"); exit(0) }
         }
     }
 
@@ -2540,6 +2576,7 @@ func playStopSound() {
 /// every other glyph is static, so a hidden HUD costs nothing.
 final class HUDGlyphView: NSView {
     private(set) var glyph: HUDLabel = .waiting
+    private var pendingReplayDraw = false
     /// The waking action's icon: drawn instead of the mic while .waiting, and under a red dot while .recording, so an
     /// action dictation stays distinct from a plain one; nil draws the usual glyph.
     var actionImage: NSImage? { didSet { needsDisplay = true } }
@@ -2552,6 +2589,7 @@ final class HUDGlyphView: NSView {
         // A glyph that reappears after the HUD hid starts its animation from zero, so a second dictation pulses again.
         if self.glyph != glyph || ticker == nil { began = Date() }
         self.glyph = glyph
+        pendingReplayDraw = Replay.enabled
         let animated = glyph == .recording || glyph == .autoRecording || glyph == .processing
         if animated, ticker == nil {
             ticker = Timer.scheduledTimer(withTimeInterval: 1 / 30, repeats: true) { [weak self] _ in self?.needsDisplay = true }
@@ -2573,6 +2611,13 @@ final class HUDGlyphView: NSView {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let side = min(bounds.width, bounds.height)
         guard side > 0 else { return }
+        // AppKit drawing completion only. The compositor and physical panel are unobserved.
+        defer {
+            if pendingReplayDraw, window?.isVisible == true {
+                Replay.mark("draw\t\(glyph.rawValue)")
+                pendingReplayDraw = false
+            }
+        }
         if glyph == .waiting || glyph == .recording, let actionImage {
             actionImage.draw(in: bounds)
             if glyph == .recording {

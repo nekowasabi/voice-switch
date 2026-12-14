@@ -1,0 +1,186 @@
+"""Replay synthetic Japanese cues through the macOS listener. JSONL on stdout.
+
+python3 tests/voice-control/replay.py --case separate --rep 1 > trials.jsonl
+Use the same --audio-dir across runs. Baseline needs the same replay instrumentation.
+The anchor is the scheduled end of the last 30 ms frame with RMS > 0.005 in
+the isolated cue. audio_ms is consumed audio, all other times use feed start.
+draw_ms is AppKit drawing completion. Physical presentation is unobserved.
+Early full wake matches retain their state result but no latency sample.
+Exit status reports collection failures. Evaluate the rows for recognition quality.
+"""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from wake_latency_eval import RATE, read_wav, say, segments, write_wav
+
+WAKE, BODY, STOP = "音声入力", "今日は晴れです", "入力ストップ"
+# Wake, pause, body, pause, stop. Zero pauses join separately rendered clips.
+CASES = {
+    "separate": (WAKE, 600, BODY, 450, STOP),
+    "inline": (WAKE, 0, BODY, 0, STOP),
+    "prefix": ("音声", 0, "", 0, ""),
+    "alone": (WAKE, 0, "", 0, ""),
+    "stop-alone": (WAKE, 0, "", 600, STOP),
+    "quoted": (WAKE, 600, STOP + "という言葉を消して", 0, ""),
+    "pause": (WAKE, 600, STOP + "[[slnc 120]]という言葉を消して", 0, ""),
+    "near": ("", 0, "音声認識の精度を上げたい", 0, ""),
+}
+CONFIG = {"wakeWords": [WAKE, "音声"], "stopWords": [STOP], "earlyWakeMs": 300,
+          "command": "", "dictation": {"echoCancellation": False}}
+
+
+def fixture(case, folder):
+    wake, before, body, after, stop = CASES[case]
+    samples, anchors = [0] * (RATE // 2), {}
+    for role, pause, text in (("wake", 0, wake), ("body", before, body), ("stop", after, stop)):
+        if not text:
+            continue
+        path = folder / (hashlib.sha256(text.encode()).hexdigest() + ".wav")
+        if not path.exists():
+            clip = say(text, None, "", str(Path.home() / "render"))
+            write_wav(str(path), clip)
+        clip = read_wav(str(path))
+        voiced = segments(clip)
+        if not voiced:
+            raise ValueError(f"{path}: no synthetic speech")
+        start, end = voiced[0][0], voiced[-1][1]
+        samples += [0] * (pause * RATE // 1000) + clip[start * RATE // 1000:end * RATE // 1000]
+        anchors[role] = len(samples) * 1000 / RATE
+    wav = folder / (case + ".wav")
+    if not wav.exists():
+        write_wav(str(wav), samples)
+    if read_wav(str(wav)) != samples:
+        raise ValueError(f"{wav}: cached audio differs; use a fresh --audio-dir")
+    return wav, anchors, len(samples) * 1000 / RATE
+
+
+def grade(case, anchors, duration, output):
+    wake, _, body, _, stop = CASES[case]
+    phases, heard, errors, cuts = [], [], 0, []
+    showing = start = transcript = None
+    complete = drained = False
+    for line in output.splitlines():
+        if not line.startswith("replay\t"):
+            continue
+        _, clock, event, *args = line.split("\t")
+        if event == "begin":
+            start = int(clock)
+            continue
+        if start is None:
+            continue
+        ms = round((int(clock) - start) / 1e6, 3)
+        if event == "phase":
+            phases.append(dict(phase=args[0], decision_ms=ms, audio_ms=int(args[1]), draw_ms=None))
+        elif event == "show":
+            showing = next((p for p in phases if p["phase"] == args[0] and "show_ms" not in p), None)
+            if showing:
+                showing["show_ms"] = ms
+        elif event == "draw" and showing and showing["draw_ms"] is None:
+            glyph = "processing" if showing["phase"] in ("stopping", "ended") else showing["phase"]
+            if args[0] == glyph:
+                showing["draw_ms"] = ms
+        elif event == "drained":
+            drained = True
+        elif event == "recognition" and not drained:
+            heard.append([ms, args[0]])
+        elif event == "recognition-error":
+            errors += 1
+        elif event == "cut":
+            cuts.append(args[0])
+        elif event == "body":
+            transcript = args[0]
+        elif event == "end":
+            complete = True
+
+    openings = [p for i, p in enumerate(phases) if p["phase"] in ("waiting", "recording")
+                and (not i or phases[i - 1]["phase"] in ("idle", "ended"))]
+    ends = [p for p in phases if p["phase"] == "ended"]
+    preview = next((p for p in phases if p["phase"] == "stopping"), {})
+    rows = []
+    for kind, cue, matches in (("wake", wake, openings), ("stop", stop, ends)):
+        if not cue:
+            continue
+        state = matches[0] if matches else {}
+        if kind == "wake" and case == "inline":
+            state = next((p for p in phases if p["phase"] == "recording"), {})
+        anchor = anchors.get(kind)
+        early = bool(state and anchor is not None and state["decision_ms"] < anchor)
+        recognized, text = next((r for r in reversed(heard) if matches and r[0] <= matches[0]["decision_ms"]), (None, ""))
+        correct = len(matches) == 1 and bool(state)
+        if kind == "stop":
+            correct = correct and not early and len(openings) == 1 and openings[0]["decision_ms"] < state["decision_ms"]
+        elif case == "inline":
+            correct = correct and text.startswith(cue)
+        else:
+            correct = correct and state["phase"] == "waiting" and text == cue
+        rows.append(dict(kind=kind, correct=correct if complete else None, anchor_ms=anchor,
+                         last_recognition_ms=recognized, last_recognition=text,
+                         confirmed_ms=state.get("decision_ms") if complete and correct and not early else None,
+                         decision_ms=state.get("decision_ms"), audio_ms=state.get("audio_ms"),
+                         phase=state.get("phase"), draw_ms=state.get("draw_ms"), premature=early))
+    if not wake or (body and not stop):
+        unexpected = max(0, len(openings) - int(bool(wake)))
+        correct = len(openings) == int(bool(wake)) and not ends and not errors
+        rows.append(dict(kind="none", correct=correct if complete else None, exposure_ms=duration if complete else None,
+                         false_wakes=unexpected if complete else None, false_stops=len(ends) if complete else None))
+    if wake:
+        rows[-1].update(expected_body=body.replace("[[slnc 120]]", ""), body=(transcript or "") if complete else None)
+    for row in rows:
+        row.update(source="replay", context=case, painted_ms=None, recognition_errors=errors, complete=complete)
+        if row["kind"] != "wake":
+            row.update(preview_ms=preview.get("decision_ms"), preview_draw_ms=preview.get("draw_ms"))
+    rows[0].update(phases=phases, recognitions=heard, cuts=cuts)
+    return rows
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", type=Path, default=ROOT / ".build/release/voice-switch")
+    parser.add_argument("--audio-dir", type=Path, default=ROOT / ".build/voice-control/audio")
+    parser.add_argument("--variant", choices=("baseline", "candidate"), default="candidate")
+    parser.add_argument("--case", action="append", choices=CASES)
+    parser.add_argument("--rep", type=int, default=1)
+    args = parser.parse_args()
+    folder = args.audio_dir.resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    failed = False
+    for case in dict.fromkeys(args.case or CASES):
+        with tempfile.TemporaryDirectory(dir=folder) as home:
+            config = Path(home) / "config.json"
+            config.write_text(json.dumps(CONFIG), encoding="utf-8")
+            os.environ.clear()
+            os.environ.update(PATH="/usr/bin:/bin", HOME=home, CFFIXED_USER_HOME=home, VOICE_SWITCH_CONFIG=str(config))
+            anchors, duration, key = {}, None, None
+            try:
+                wav, anchors, duration = fixture(case, folder)
+                key = hashlib.sha256(wav.read_bytes()).hexdigest()
+                command = [str(args.binary.resolve()), "--simulate", str(wav), "replay"]
+                run = subprocess.run(command, text=True, capture_output=True, timeout=45)
+                output = run.stdout
+                error = f"exit {run.returncode}" if run.returncode else None
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                output, error = "", str(exc)
+            rows = grade(case, anchors, duration, output)
+            if error or not rows[0]["complete"]:
+                failed = True
+                error = error or "incomplete replay"
+                print(f"{case}: {error}", file=sys.stderr)
+            for row in rows:
+                if error:
+                    row.update(complete=False, correct=None, error=error, confirmed_ms=None)
+                row.update(id=f"{case}-{row['kind']}-{args.rep}", input_id=key, variant=args.variant,
+                           start_state="recording" if row["kind"] == "stop" else "idle")
+                print(json.dumps(row, ensure_ascii=False), flush=True)
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
