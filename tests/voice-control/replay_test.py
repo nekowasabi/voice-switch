@@ -13,7 +13,7 @@ def trial(*events, complete=True, case="separate"):
     if complete:
         lines.append((9000, "end"))
     log = "\n".join(f"replay\t{1_000_000_000 + ms * 1_000_000}\t{event}" for ms, event in lines)
-    return grade(case, {"wake": 500, "stop": 3000}, 3100, log)
+    return grade(case, {"wake": 500, "stop": 3000, "auto": 500}, 3100, log)
 
 
 class ReplayTests(unittest.TestCase):
@@ -60,6 +60,15 @@ class ReplayTests(unittest.TestCase):
         row, = trial((650, "phase\twaiting\t630"), (1300, "playback\t18\t12"), case="video")
         self.assertFalse(row["correct"])
 
+    def test_auto_capture_precedes_independent_confirmation(self):
+        row, = trial((570, "auto-open"), (570, "phase\twaiting\t570"),
+                     (586, "show\twaiting"), (596, "draw\twaiting"),
+                     (1050, "phase\tautoRecording\t1050"), (2020, "body\t今日は晴れです"), case="auto")
+        self.assertEqual((row["capture_ms"], row["draw_ms"], row["confirmed_ms"]), (570, 596, 1050))
+        self.assertTrue(row["correct"])
+        missing, = trial((570, "auto-open"), (570, "phase\twaiting\t570"), case="auto")
+        self.assertFalse(missing["correct"])
+
     def test_an_early_full_match_is_neither_a_miss_nor_a_latency_sample(self):
         wake, _ = trial((420, "recognition\t音声入力"), (430, "phase\twaiting\t390"))
         self.assertTrue(wake["correct"])
@@ -95,6 +104,7 @@ class ReplayTests(unittest.TestCase):
                 ({"skipWhileMicInUseBy": ["com.example.synthetic"]}, {}, "expected plain"),
                 ({"macOS": {}}, {}, "expected plain"),
                 ({"speakerEnrollment": "untrusted.json"}, {}, "expected plain"),
+                ({"dictation": {"noWakeWord": {"autoIdle": True}, "superwhisperMode": "other"}}, {}, "expected plain"),
             ]:
                 with self.subTest(settings=settings, override=override):
                     config.write_text(json.dumps({**CONFIG, **settings}), encoding="utf-8")

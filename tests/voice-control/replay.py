@@ -2,6 +2,7 @@
 
 python3 tests/voice-control/replay.py --case separate --rep 1 > trials.jsonl
 Use the same --audio-dir across runs. Baseline needs the same replay instrumentation.
+The automatic cases use the installed local Whisper model. No microphone or delivery runs.
 The anchor is the scheduled end of the last 30 ms frame with RMS > 0.005 in
 the isolated cue. audio_ms is consumed audio, all other times use feed start.
 draw_ms is AppKit drawing completion. Physical presentation is unobserved.
@@ -34,7 +35,11 @@ CASES = {
     "near": ("", 0, "音声認識の精度を上げたい", 0, ""),
     "video": ("", 0, "", 0, ""),
     "overlap": (WAKE, 600, BODY, 450, STOP),
+    "auto": ("", 0, BODY, 0, ""),
+    "auto-video": ("", 0, "", 0, ""),
 }
+WITH_PLAYBACK = {"video", "auto-video", "overlap"}
+WHISPER = Path("Library/Application Support/voice-switch/models/ggml-large-v3-turbo-q5_0.bin")
 CONFIG = {"wakeWords": [WAKE, "音声"], "stopWords": [STOP], "earlyWakeMs": 300,
           "command": "", "dictation": {"echoCancellation": False}}
 
@@ -42,6 +47,8 @@ CONFIG = {"wakeWords": [WAKE, "音声"], "stopWords": [STOP], "earlyWakeMs": 300
 def fixture(case, folder):
     wake, before, body, after, stop = CASES[case]
     samples, anchors = [0] * (RATE // 2), {}
+    if case == "auto":
+        anchors["auto"] = len(samples) * 1000 / RATE
     for role, pause, text in (("wake", 0, wake), ("body", before, body), ("stop", after, stop)):
         if not text:
             continue
@@ -57,7 +64,7 @@ def fixture(case, folder):
         samples += [0] * (pause * RATE // 1000) + clip[start * RATE // 1000:end * RATE // 1000]
         anchors[role] = len(samples) * 1000 / RATE
     reference = None
-    if case in ("video", "overlap"):
+    if case in WITH_PLAYBACK:
         reference = folder / "playback.wav"
         if not reference.exists():
             text = "音声入力。ニュースを読みます。入力ストップ。音声入力。明日の予定です。"
@@ -80,6 +87,7 @@ def fixture(case, folder):
 
 def grade(case, anchors, duration, output):
     wake, _, body, _, stop = CASES[case]
+    captures = []
     phases, heard, errors, cuts = [], [], 0, []
     showing = start = transcript = None
     active = suppressed = 0
@@ -116,10 +124,12 @@ def grade(case, anchors, duration, output):
             transcript = args[0]
         elif event == "playback":
             active, suppressed = map(int, args)
+        elif event == "auto-open":
+            captures.append(ms)
         elif event == "end":
             complete = True
 
-    if case in ("video", "overlap") and active == 0:
+    if case in WITH_PLAYBACK and active == 0:
         complete = False
     openings = [p for i, p in enumerate(phases) if p["phase"] in ("waiting", "recording")
                 and (not i or phases[i - 1]["phase"] in ("idle", "ended"))]
@@ -147,12 +157,19 @@ def grade(case, anchors, duration, output):
                          confirmed_ms=state.get("decision_ms") if complete and correct and not early else None,
                          decision_ms=state.get("decision_ms"), audio_ms=state.get("audio_ms"),
                          phase=state.get("phase"), draw_ms=state.get("draw_ms"), premature=early))
-    if not wake or (body and not stop):
-        unexpected = max(0, len(openings) - int(bool(wake)))
-        correct = len(openings) == int(bool(wake)) and not ends and not errors
+    if case == "auto":
+        verified = [p for p in phases if p["phase"] == "autoRecording"]
+        correct = len(captures) == len(verified) == 1 and not errors and not ends
+        rows.append(dict(kind="auto", correct=correct if complete else None, anchor_ms=anchors["auto"],
+                         capture_ms=captures[0] if captures else None,
+                         draw_ms=openings[0]["draw_ms"] if openings else None,
+                         confirmed_ms=verified[0]["decision_ms"] if complete and correct else None))
+    elif not wake or (body and not stop):
+        unexpected = max(len(captures), len(openings) - int(bool(wake)))
+        correct = len(openings) == int(bool(wake)) and not captures and not ends and not errors
         rows.append(dict(kind="none", correct=correct if complete else None, exposure_ms=duration if complete else None,
                          false_wakes=unexpected if complete else None, false_stops=len(ends) if complete else None))
-    if wake:
+    if wake or case == "auto":
         rows[-1].update(expected_body=body.replace("[[slnc 120]]", ""), body=(transcript or "") if complete else None)
     for row in rows:
         row.update(source="replay", context=case, painted_ms=None, recognition_errors=errors, complete=complete)
@@ -173,14 +190,21 @@ def main():
     args = parser.parse_args()
     folder = args.audio_dir.resolve()
     folder.mkdir(parents=True, exist_ok=True)
+    model = Path.home() / WHISPER
     failed = False
     for case in dict.fromkeys(args.case or CASES):
         with tempfile.TemporaryDirectory(dir=folder) as home:
             config = Path(home) / "config.json"
-            settings = dict(CONFIG, dictation={"echoCancellation": case in ("video", "overlap")})
+            settings = dict(CONFIG, dictation={"echoCancellation": case in WITH_PLAYBACK})
+            if case in ("auto", "auto-video"):
+                settings["dictation"].update(noWakeWord={"autoIdle": True}, superwhisperMode="replay")
+                link = Path(home) / WHISPER
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(model)
             config.write_text(json.dumps(settings), encoding="utf-8")
             os.environ.clear()
-            os.environ.update(PATH="/usr/bin:/bin", HOME=home, CFFIXED_USER_HOME=home, VOICE_SWITCH_CONFIG=str(config))
+            os.environ.update(PATH="/usr/bin:/bin", HOME=home, CFFIXED_USER_HOME=home, VOICE_SWITCH_CONFIG=str(config),
+                              VOICE_SWITCH_DISABLE_SPEECH_CPP="1")
             anchors, duration, key = {}, None, None
             try:
                 wav, reference, anchors, duration = fixture(case, folder)
