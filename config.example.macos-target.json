@@ -1,0 +1,18 @@
+{
+  "wakeWords": ["音声入力"],
+  "command": "open -g superwhisper://record/start",
+  "locale": "ja_JP",
+  "dictation": {},
+  "macOS": {
+    "actions": [{
+      "name": "development",
+      "wakeWords": ["開発用のチャットに"],
+      "target": {
+        "bundleID": "org.example.Chat",
+        "windowTitle": "開発",
+        "fieldIdentifier": "message",
+        "sendKey": "Meta+Enter"
+      }
+    }]
+  }
+}

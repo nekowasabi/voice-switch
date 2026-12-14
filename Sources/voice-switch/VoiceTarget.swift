@@ -1,0 +1,198 @@
+#if os(macOS)
+import AppKit
+import Carbon
+import VoiceSwitchCore
+
+struct TargetCommand {
+    let body: String
+    let send: Bool
+
+    init?(_ transcript: String, targetWords: [String]) {
+        let text = transcript.drop(while: { $0.isWhitespace || "、,".contains($0) })
+        let quotes: [Character: Character] = ["「": "」", "『": "』"]
+        let negatives = ["送らないで", "送信しないで", "送信はしないで"]
+        let rest: Substring
+        if let first = text.first, let close = quotes[first] {
+            guard let end = text.firstIndex(of: close) else { return nil }
+            body = String(text.dropFirst()[..<end])
+            rest = text[text.index(after: end)...]
+        } else {
+            guard let split = text.range(of: #"[とを][\s、,]*(?:入れて|入力して)"#, options: .regularExpression),
+                  !text[..<split.lowerBound].contains(where: { "「」『』\"".contains($0) }) else { return nil }
+            body = text[..<split.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            // Why: an unquoted second destination or denial may be a correction.
+            let plain = normalize(body)
+            guard !(negatives + ["取消", "取り消", "キャンセル", "やっぱり", "じゃなく", "ではなく"]).contains(where: plain.contains),
+                  !targetWords.contains(where: { plain.contains(normalize($0)) }) else { return nil }
+            rest = text[split.lowerBound...]
+        }
+        guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        var command = String(rest.filter { !$0.isWhitespace && !"、。,.！!".contains($0) })
+        if command.hasSuffix("てください") || command.hasSuffix("でください") { command.removeLast("ください".count) }
+        guard let verb = ["と入れて", "を入れて", "と入力して", "を入力して"].first(where: command.hasPrefix) else { return nil }
+        let suffix = String(command.dropFirst(verb.count))
+        let positive = ["送信", "送信して", "送って"]
+        // Why: a question, a retraction or another instruction after the verb must never grant permission.
+        send = positive.contains(suffix)
+        guard !send, !suffix.isEmpty else { return }
+        guard let denial = negatives.first(where: suffix.hasSuffix) else { return nil }
+        var previous = String(suffix.dropLast(denial.count))
+        if previous.hasSuffix("やっぱり") { previous.removeLast("やっぱり".count) }
+        guard previous.isEmpty || positive.contains(previous) else { return nil }
+    }
+}
+
+@MainActor
+protocol VoiceTargetUI {
+    associatedtype Field: Equatable
+    func resolve(_ target: VoiceTarget) -> Field?
+    func focus(_ field: Field) async -> Bool
+    func focused(_ field: Field) -> Bool
+    func read(_ field: Field) -> String?
+    func write(_ text: String, to field: Field) -> Bool
+    func press(_ key: VoiceTarget.SendKey, in field: Field) -> Bool
+}
+
+@MainActor
+func deliverVoiceTarget(_ target: VoiceTarget, transcript: String, sessionID: UUID, origin: WakeOrigin,
+                        expectedGeneration: Int, speakerVerified: Bool, complete: Bool = true,
+                        targetWords: [String] = [], stillCurrent: () -> Bool,
+                        ui: some VoiceTargetUI = MacTargetUI()) async -> Bool {
+    let history = DictationHistory.shared
+    func current() -> Bool { !Task.isCancelled && stillCurrent() && history.generation == expectedGeneration }
+    guard !origin.isAutomatic, speakerVerified, current(), history.select(sessionID) == nil else { return false }
+    let command = TargetCommand(transcript, targetWords: targetWords)
+    // Why: reserve the id before touching the UI. Even an uncertain key delivery must stay out of triage.
+    DictationJournal.note(sessionID, delivery: .action)
+    guard history.add(id: sessionID, text: command?.body ?? transcript, origin: origin, expectedGeneration: expectedGeneration),
+          complete, let command, !command.send || target.sendKey != nil,
+          let field = ui.resolve(target), ui.read(field) == "", current() else { return false }
+    func matches(_ text: String) -> Bool {
+        ui.resolve(target) == field && ui.read(field) == text && (!command.send || ui.focused(field)) && current()
+    }
+    if command.send {
+        guard await ui.focus(field), matches("") else { return false }
+    }
+    guard ui.write(command.body, to: field), matches(command.body) else { return false }
+    guard command.send, let key = target.sendKey else { return true }
+    return ui.press(key, in: field)
+}
+
+func selectVoiceField<Node: Equatable>(_ target: VoiceTarget, windows: [Node],
+                                       attribute: (Node, String) throws -> Any?) rethrows -> (window: Node, control: Node)? {
+    let matches = try windows.filter { try attribute($0, kAXTitleAttribute) as? String == target.windowTitle }
+    guard matches.count == 1, let window = matches.first,
+          try attribute(window, kAXRoleAttribute) as? String == kAXWindowRole else { return nil }
+    var pending = [window]
+    var found: Node?
+    var nodes = 1
+    while let node = pending.popLast() {
+        if try attribute(node, kAXIdentifierAttribute) as? String == target.fieldIdentifier {
+            guard found == nil else { return nil }
+            found = node
+        }
+        if let children = try attribute(node, kAXChildrenAttribute) {
+            // Why: a partial traversal cannot prove that the identifier is unique.
+            guard let list = children as? [Node], nodes + list.count <= 1024 else { return nil }
+            nodes += list.count
+            pending += list
+        }
+    }
+    guard let field = found else { return nil }
+    if let subrole = try attribute(field, kAXSubroleAttribute) {
+        guard let name = subrole as? String, name != kAXSecureTextFieldSubrole else { return nil }
+    }
+    guard try attribute(field, kAXWindowAttribute) as? Node == window,
+          let role = try attribute(field, kAXRoleAttribute) as? String, [kAXTextFieldRole, kAXTextAreaRole].contains(role),
+          try attribute(field, kAXEnabledAttribute) as? Bool == true,
+          try attribute(window, kAXTitleAttribute) as? String == target.windowTitle,
+          try attribute(field, kAXIdentifierAttribute) as? String == target.fieldIdentifier else { return nil }
+    return (window, field)
+}
+
+@MainActor
+struct MacTargetUI: VoiceTargetUI {
+    nonisolated init() {}
+
+    struct Field: Equatable {
+        let app: NSRunningApplication
+        let window: AXUIElement
+        let control: AXUIElement
+    }
+
+    enum Unavailable: Error { case attribute }
+
+    private func attribute(_ element: AXUIElement, _ key: String) throws -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementSetMessagingTimeout(element, 0.3) == .success else { throw Unavailable.attribute }
+        switch AXUIElementCopyAttributeValue(element, key as CFString, &value) {
+        case .success: return value
+        case .noValue, .attributeUnsupported: return nil
+        default: throw Unavailable.attribute
+        }
+    }
+
+    func resolve(_ target: VoiceTarget) -> Field? {
+        guard AXIsProcessTrusted(), !IsSecureEventInputEnabled() else { return nil }
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: target.bundleID)
+        guard apps.count == 1, let app = apps.first, app.bundleIdentifier == target.bundleID, !app.isTerminated else { return nil }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        do {
+            var writable = DarwinBoolean(false)
+            var pid: pid_t = 0
+            guard let windows = try attribute(root, kAXWindowsAttribute) as? [AXUIElement],
+                  let (window, field) = try selectVoiceField(target, windows: windows, attribute: attribute),
+                  AXUIElementGetPid(field, &pid) == .success, pid == app.processIdentifier,
+                  AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &writable) == .success, writable.boolValue
+            else { return nil }
+            return Field(app: app, window: window, control: field)
+        } catch { return nil }
+    }
+
+    func focus(_ field: Field) async -> Bool {
+        if focused(field) { return true }
+        guard field.app.isActive || field.app.activate() else { return false }
+        for _ in 0..<10 where !field.app.isActive {
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
+        }
+        guard field.app.isActive, !IsSecureEventInputEnabled(),
+              AXUIElementPerformAction(field.window, kAXRaiseAction as CFString) == .success,
+              AXUIElementSetAttributeValue(field.control, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+        else { return false }
+        return focused(field)
+    }
+
+    func focused(_ field: Field) -> Bool {
+        let root = AXUIElementCreateApplication(field.app.processIdentifier)
+        guard let window = try? attribute(root, kAXFocusedWindowAttribute), CFEqual(window, field.window),
+              let control = try? attribute(root, kAXFocusedUIElementAttribute), CFEqual(control, field.control)
+        else { return false }
+        return NSWorkspace.shared.frontmostApplication == field.app && !IsSecureEventInputEnabled()
+    }
+
+    func read(_ field: Field) -> String? {
+        try? attribute(field.control, kAXValueAttribute) as? String
+    }
+
+    func write(_ text: String, to field: Field) -> Bool {
+        !IsSecureEventInputEnabled() && AXUIElementSetAttributeValue(field.control, kAXValueAttribute as CFString, text as CFString) == .success
+    }
+
+    func press(_ key: VoiceTarget.SendKey, in field: Field) -> Bool {
+        guard CGPreflightPostEventAccess(),
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Return), keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Return), keyDown: false),
+              focused(field) else { return false }
+        let flags: CGEventFlags = switch key {
+        case .enter: []
+        case .commandEnter: .maskCommand
+        case .controlEnter: .maskControl
+        }
+        down.flags = flags
+        up.flags = flags
+        down.postToPid(field.app.processIdentifier)
+        up.postToPid(field.app.processIdentifier)
+        return true
+    }
+}
+#endif

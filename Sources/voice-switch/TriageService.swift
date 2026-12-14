@@ -308,6 +308,7 @@ public final class TriageService {
     private func routeName(_ route: TriageSettings.Route) -> String? {
         if let name = route.name { return name }
         switch route.action.delivery {
+        case .target: return nil
         case .command(let command):
             let executable = command.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
             let name = (executable as NSString).lastPathComponent
@@ -568,6 +569,7 @@ public final class TriageService {
         let action = route.action
         let values: [String]
         switch action.delivery {
+        case .target: return ""
         case .open(let url): values = ["open", url.rawValue, action.inputParam ?? "input"]
         case .post(let url):
             let fields = (action.fields ?? WakeAction.defaultPostFields).sorted { $0.key < $1.key }

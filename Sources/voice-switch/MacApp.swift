@@ -1018,6 +1018,8 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
 func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: Bool = false, quiet: Bool = false,
                        onFailure: ((String) -> Void)? = nil, onNotSent: (() -> Void)? = nil) async -> Bool {
     switch action.delivery {
+    case .target:
+        return false // Only the local transcript and its live session can authorize a field operation.
     case .post(let url):
         do {
             try await postAction(action, to: url, text: text)
@@ -2033,7 +2035,7 @@ final class Listener {
                 }
                 if let stopAudio, let words = config.cfg.stopWords, !words.isEmpty {
                     let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
-                    let quiet = config.cfg.dictation?.noWakeWord?.enabled == true
+                    let quiet = d.action?.target != nil || config.cfg.dictation?.noWakeWord?.enabled == true
                     let sessionID = d.sessionID
                     let sileroSilentMs = d.sileroSilentMs
                     stopCheck.submit { await stopWordCut(stopAudio.u, heard: stopAudio.heard, stopWords: words, locale: locale, quiet: quiet, kind: stopAudio.kind, sessionID: sessionID, sileroSilentMs: sileroSilentMs) }
@@ -2168,7 +2170,7 @@ final class Listener {
                 guard start != nil || hit == nil else { continue } // a continuing transcript without dictation is not a wake
                 if earlyAction != nil, handoffBusy.withLock({ $0 }) { log("action skipped: previous dictation still in flight"); continue }
                 if let busy = micInUse(by: config.cfg.skipWhileMicInUseBy ?? []) { log("skipped: \(busy) is using the microphone"); continue }
-                if config.cfg.dictation?.noWakeWord?.enabled != true { log("early: \(tr.text)\(earlyAction.map { " action=\($0.name)" } ?? "")  [buf \(buf.count * 1000 / Int(rate)) ms, stt \(stt) ms]") }
+                if earlyAction?.target == nil, config.cfg.dictation?.noWakeWord?.enabled != true { log("early: \(tr.text)\(earlyAction.map { " action=\($0.name)" } ?? "")  [buf \(buf.count * 1000 / Int(rate)) ms, stt \(stt) ms]") }
                 seg.reset()
                 if let start {
                     let stickyCapture: StickySession? = early.sticky ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
@@ -2240,7 +2242,7 @@ final class Listener {
             let hit = verdict != nil && verdict?.action == nil && verdict?.start == nil
             if verdict == nil, !isHead { keepMiss(u, text: t, dir: config.cfg.dictation?.missCaptureDir) }
             // Utterance length shows whether the VAD holds on past the word; stt is recognizer time.
-            if config.cfg.dictation?.noWakeWord?.enabled != true { log("heard: \(t)\(hit ? "  -> wake" : "")  [utt \(u.count * 1000 / Int(rate)) ms, stt \(Int(Date().timeIntervalSince(began) * 1000)) ms]") }
+            if verdict?.action?.target == nil, config.cfg.dictation?.noWakeWord?.enabled != true { log("heard: \(t)\(hit ? "  -> wake" : "")  [utt \(u.count * 1000 / Int(rate)) ms, stt \(Int(Date().timeIntervalSince(began) * 1000)) ms]") }
             let start = verdict?.action != nil || config.cfg.dictation == nil ? nil : verdict?.start
             if let action = verdict?.action {
                 guard !handoffBusy.withLock({ $0 }) else {
@@ -2480,6 +2482,24 @@ final class Listener {
         }
         Task {
             defer { handoffBusy.withLock { $0 = false } }
+            if let target = d.action?.target {
+                // Why: Superwhisper can rewrite the send instruction or auto-paste it into the frontmost app.
+                reportDelivery(.processing)
+                let generation = d.captureGeneration
+                let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
+                let speakerAllowed = SpeakerGate.accepts(d.samples, cfg: config.cfg)
+                let targetWords = config.cfg.macOS?.actions?.filter { $0.target != nil }.flatMap(\.wakeWords) ?? []
+                guard let transcript = try? await transcribe(d.samples, locale: locale) else {
+                    reportDelivery(.failed)
+                    return
+                }
+                let delivered = await deliverVoiceTarget(target, transcript: transcript.runs.map(\.text).joined(),
+                    sessionID: d.sessionID, origin: d.origin, expectedGeneration: d.historyGeneration,
+                    speakerVerified: speakerAllowed, complete: running && token != "MaximumDuration", targetWords: targetWords,
+                    stillCurrent: { [localHistoryState] in localHistoryState.withLock { $0.generation == generation } })
+                reportDelivery(delivered ? .done : .failed)
+                return
+            }
             var d = d
             d.samples = SpeakerGate.withoutOtherSpeakers(d.samples, cfg: config.cfg)
             reportDelivery(.processing)

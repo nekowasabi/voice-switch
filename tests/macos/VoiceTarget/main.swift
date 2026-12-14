@@ -1,0 +1,166 @@
+import Foundation
+@testable import VoiceSwitchCore
+
+let url = URL(fileURLWithPath: CommandLine.arguments[1])
+let sample = try Data(contentsOf: url)
+let parsed = try ConfigFile(path: url.path, strict: true).cfg
+let verdict = wakeVerdict(Transcript(runs: [("開発用のチャットに", 0, 1), ("修正を確認しましたと入れて送信", 1, 3)]),
+                          sets: wakeSets(parsed), tailSilentFrames: 0, closed: true)
+guard verdict?.action?.name == "development", verdict?.start?.cutAt == 1 else {
+    fatalError("Expected a target wake and an intact body")
+}
+print("PASS target wake and configuration")
+
+guard case .target(let target) = verdict?.action?.delivery else { fatalError("Missing target") }
+let candidate = String(decoding: sample, as: UTF8.self)
+func rejects(_ from: String, _ to: String) throws {
+    let path = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent("invalid.json")
+    try Data(candidate.replacingOccurrences(of: from, with: to).utf8).write(to: path)
+    precondition((try? ConfigFile(path: path.path)) == nil, "Accepted \(to)")
+}
+try rejects("Meta+Enter", "Meta+KeyQ")
+try rejects("message", " ")
+try rejects(#""dictation": {}"#, #""dictation": {"triage":{"routes":{"delegate":{"target":{"bundleID":"A","windowTitle":"B","fieldIdentifier":"C"}}}}}"#)
+try rejects("開発用のチャットに", "音声、入力")
+try rejects("開発用のチャットに", "入力ストップ")
+try rejects(#""target":"#, #""command": "cat", "target":"#)
+try rejects(#""target":"#, #""url": "https://example.invalid", "target":"#)
+try rejects(#""target":"#, #""superwhisperMode": "automatic", "target":"#)
+try rejects(#""actions": ["#, #""actions": [{"name":"other","command":"cat","wakeWords":["開発用のチャットに。"]},"#)
+try rejects(#""actions": ["#, #""actions": [{"name":"development","command":"cat","wakeWords":["他"]},"#)
+print("PASS exclusive target, selectors, send key and wake collisions")
+
+let tree: [String: [String: Any]] = [
+    "other": ["AXTitle": "別室", "AXRole": "AXWindow", "AXChildren": ["otherBody"]],
+    "otherBody": ["AXIdentifier": "message", "AXRole": "AXTextArea", "AXWindow": "other", "AXEnabled": true],
+    "dev": ["AXTitle": "開発", "AXRole": "AXWindow", "AXChildren": ["group"]],
+    "group": ["AXChildren": ["body", "search"]],
+    "body": ["AXIdentifier": "message", "AXRole": "AXTextArea", "AXWindow": "dev", "AXEnabled": true],
+    "search": ["AXIdentifier": "search", "AXRole": "AXTextField", "AXWindow": "dev", "AXEnabled": true],
+]
+func selected(_ node: String, _ key: String, _ replacement: Any) -> String? {
+    selectVoiceField(target, windows: ["other", "dev"]) { id, attribute in
+        id == node && attribute == key ? replacement : tree[id]?[attribute]
+    }?.control
+}
+precondition(selected("body", "AXRole", "AXTextField") == "body")
+precondition(selected("other", "AXTitle", "開発") == nil)
+precondition(selected("dev", "AXRole", "AXApplication") == nil)
+precondition(selected("search", "AXIdentifier", "message") == nil)
+precondition(selected("body", "AXWindow", "other") == nil)
+precondition(selected("body", "AXSubrole", "AXSecureTextField") == nil)
+precondition(selected("body", "AXSubrole", 1) == nil)
+precondition(selected("body", "AXRole", "AXButton") == nil)
+precondition(selected("body", "AXEnabled", false) == nil)
+precondition(selected("group", "AXChildren", ["body", "group"]) == nil)
+precondition(selected("group", "AXChildren", ["body"] + Array(repeating: "unknown", count: 1024)) == nil)
+let interrupted = try? selectVoiceField(target, windows: ["dev"]) { id, attribute -> Any? in
+    guard id != "search" else { throw CocoaError(.fileReadUnknown) }
+    return tree[id]?[attribute]
+}
+precondition(interrupted == nil)
+print("PASS unique window, nested field, wrong owner, secure or disabled control and incomplete traversal")
+
+@MainActor
+final class FakeUI: VoiceTargetUI {
+    var ids: [Int?] = [1, 1, 1]
+    var focusOK = true
+    var writeOK = true
+    var pressOK = true
+    var current = true
+    var value = ""
+    var onWrite: () -> Void = {}
+    var attempts: [String] = []
+    func resolve(_ target: VoiceTarget) -> Int? {
+        ids.isEmpty ? nil : ids.removeFirst()
+    }
+    func focus(_ field: Int) async -> Bool { attempts.append("focus"); return focusOK }
+    func focused(_ field: Int) -> Bool { focusOK }
+    func read(_ field: Int) -> String? { value }
+    func write(_ text: String, to field: Int) -> Bool {
+        precondition(field == 1)
+        attempts.append("write " + text)
+        value = text
+        onWrite()
+        return writeOK
+    }
+    func press(_ key: VoiceTarget.SendKey, in field: Int) -> Bool {
+        precondition(field == 1)
+        attempts.append(key.rawValue)
+        return pressOK
+    }
+}
+
+let history = DictationHistory.shared
+var triageCalls = 0
+history.onTriageEntry = { _, _, _, _ in triageCalls += 1 }
+let wake = WakeOrigin(rule: .strict, inputIdleSeconds: nil)
+let send = "「修正を確認しました」と入れて送信"
+let body = "修正を確認しました"
+let written = "write " + body
+let sent = ["focus", written, "Meta+Enter"]
+@MainActor
+func check(_ transcript: String, _ expected: [String], success: Bool, saved: String? = nil, id: UUID = UUID(),
+           destination: VoiceTarget = target, verified: Bool = true, complete: Bool = true, origin: WakeOrigin = wake,
+           prepare: (FakeUI) -> Void = { _ in }) async {
+    let ui = FakeUI()
+    prepare(ui)
+    let result = await deliverVoiceTarget(destination, transcript: transcript, sessionID: id, origin: origin,
+        expectedGeneration: history.generation, speakerVerified: verified, complete: complete, targetWords: ["別室に"],
+        stillCurrent: { ui.current }, ui: ui)
+    precondition(result == success && ui.attempts == expected, "\(transcript): \(result) \(ui.attempts)")
+    if let saved { precondition(history.select(id) == saved) }
+    precondition(triageCalls == 0)
+}
+
+let once = UUID()
+let draftOnly = VoiceTarget(bundleID: target.bundleID, windowTitle: target.windowTitle, fieldIdentifier: target.fieldIdentifier, sendKey: nil)
+await check(send, [], success: false, saved: body, destination: draftOnly)
+await check("修正を確認しましたと入れて", [written], success: true, destination: draftOnly) { $0.focusOK = false }
+for key in [VoiceTarget.SendKey.enter, .controlEnter] {
+    let recipient = VoiceTarget(bundleID: target.bundleID, windowTitle: target.windowTitle, fieldIdentifier: target.fieldIdentifier, sendKey: key)
+    await check(send, ["focus", written, key.rawValue], success: true, destination: recipient)
+}
+await check(send, sent, success: true, saved: body, id: once)
+await check(send, [], success: false, saved: body, id: once)
+let uncertain = UUID()
+await check(send, sent, success: false, saved: body, id: uncertain) { $0.pressOK = false }
+await check(send, [], success: false, saved: body, id: uncertain)
+await check("『修正を確認しました』と入れて。送らないで", [written], success: true, saved: body)
+await check("修正を確認しましたと入力して、送信しないで。", [written], success: true)
+await check("修正を確認しましたと入れて送信。やっぱり送らないで", [written], success: true)
+await check("修正を確認しましたと入れて", [written], success: true)
+await check("修正を確認しました と 入れて 送信して。", sent, success: true)
+await check("「送信」と入れて", ["write 送信"], success: true)
+await check("「修正を確認しました」を入力して、送信してください。", sent, success: true)
+await check("修正を確認しましたと入れて、送らないでください", [written], success: true)
+await check("取消、修正を確認しましたと入れて送信", [], success: false)
+await check("「取消」と入れて", ["write 取消"], success: true)
+await check("キャンセル、違う人にメモと入れて送って", [], success: false)
+await check("「送らないで」と入れて送信", ["focus", "write 送らないで", "Meta+Enter"], success: true)
+await check("「A、B! と入れて送信」と入れて", ["write A、B! と入れて送信"], success: true)
+await check("、修正を確認しましたと、入れて送信。", sent, success: true)
+await check("「別室にいます」と入れて", ["write 別室にいます"], success: true)
+for text in ["送って", "と入れて送信", "「」と入れて送信", "「本文と入れて送信", "修正を確認しました",
+             "いや、別室に修正を確認しましたと入れて送信", "別 室 に、本文と入れて",
+             "送らないで、修正を確認しましたと入れて送信", "送信しないで、本文と入れて送信",
+             send + "？", send + "という指示", send + "。やっぱり取消", send + "。取り消して",
+             send + "。送信しないで。送信", "修正を確認しましたと入れて送信と入れて送信"] {
+    await check(text, [], success: false)
+}
+await check(send, [], success: false, verified: false)
+await check(send, [], success: false, saved: body, complete: false)
+await check(send, [], success: false, origin: WakeOrigin(rule: .autoB, inputIdleSeconds: nil))
+print("PASS strict intent, quoted body, denial, cancellation, replay and speaker")
+await check(send, [], success: false, saved: body) { $0.ids = [nil] }
+await check(send, [], success: false, saved: body) { $0.value = "既存の下書き" }
+await check(send, ["focus"], success: false) { $0.focusOK = false }
+await check(send, ["focus"], success: false) { $0.ids = [1, 2] }
+await check(send, ["focus", written], success: false, saved: body) { $0.writeOK = false }
+await check(send, ["focus", written], success: false) { $0.ids = [1, 1, nil] }
+await check(send, ["focus", written], success: false) { $0.ids = [1, 1, 2] }
+await check(send, ["focus", written], success: false) { ui in ui.onWrite = { [weak ui] in ui?.focusOK = false } }
+await check(send, ["focus", written], success: false) { ui in ui.onWrite = { [weak ui] in ui?.value += "追記" } }
+await check(send, ["focus", written], success: false) { ui in ui.onWrite = { [weak ui] in ui?.current = false } }
+await check(send, ["focus", written], success: false) { $0.onWrite = { history.clear() } }
+print("PASS lost focus, changed target or text, stale session and history-only recovery")

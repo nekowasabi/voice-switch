@@ -277,6 +277,16 @@ public final class ConfigFile {
             throw NSError(domain: "voice-switch.config", code: 1, userInfo: [NSLocalizedDescriptionKey: "noWakeWord requires followupMs 1000...30000"])
         }
         config.applyDefaultStopWords()
+        let actions = config.macOS?.actions ?? []
+        for action in actions {
+            guard action.target != nil else { continue }
+            let others = actions.filter { $0.name != action.name }
+            let reserved = config.wakeWords + (config.stopWords ?? []) + (config.macOS?.stickyWakeWords ?? [])
+            guard others.count == actions.count - 1,
+                  Set(action.wakeWords.map(normalize)).isDisjoint(with: (reserved + others.flatMap(\.wakeWords)).map(normalize)) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Target action needs a unique name and wake words."))
+            }
+        }
         return (config, Result { try UnknownConfigKeys.paths(in: data) })
     }
 
@@ -549,19 +559,32 @@ public struct MacOSActions: Decodable {
     public var stickyEnterApps: [String]?
 }
 
-/// A wake phrase that hands the dictated text to its own target: a URL opened with the text as `input=`,
-/// an https URL POSTed with `tokenEnv`, or a shell `command` that reads the text on stdin.
+public struct VoiceTarget: Decodable, Equatable, Sendable {
+    public enum SendKey: String, Decodable, Sendable {
+        case enter = "Enter", controlEnter = "Control+Enter", commandEnter = "Meta+Enter"
+    }
+    public let bundleID: String
+    public let windowTitle: String
+    public let fieldIdentifier: String
+    public let sendKey: SendKey?
+}
+
+/// A wake phrase that sends the dictated text to a URL, a command or a specific macOS field.
 public struct WakeAction: Decodable {
-    public enum Delivery: Equatable { case open(ActionURL), post(ActionURL), command(String) }
+    public enum Delivery: Equatable { case open(ActionURL), post(ActionURL), command(String), target(VoiceTarget) }
 
     public let name: String
     public let wakeWords: [String]
     public let delivery: Delivery
-    /// nil for a command action.
+    public var target: VoiceTarget? {
+        guard case .target(let target) = delivery else { return nil }
+        return target
+    }
+    /// nil for a command or field action.
     var url: ActionURL? {
         switch delivery {
         case .open(let u), .post(let u): return u
-        case .command: return nil
+        case .command, .target: return nil
         }
     }
     /// Superwhisper mode (key or name) used for this action's dictation, typically one with auto-paste off
@@ -581,7 +604,7 @@ public struct WakeAction: Decodable {
     /// Global key that starts this action, same names as `pauseShortcut`. Absent registers none.
     public let shortcut: String?
 
-    private enum CodingKeys: String, CodingKey { case name, wakeWords, url, command, superwhisperMode, inputParam, tokenEnv, icon, fields, shortcut }
+    private enum CodingKeys: String, CodingKey { case name, wakeWords, url, command, target, superwhisperMode, inputParam, tokenEnv, icon, fields, shortcut }
 
     /// The Pebble Index webhook in transcription-only mode, so a receiver built for it accepts a config without fields.
     static let defaultPostFields = ["transcription": "{text}", "recordedAt": "{recordedAtMs}", "client": "ring"]
@@ -608,6 +631,18 @@ public struct WakeAction: Decodable {
         guard routeName != nil || !wakeWords.isEmpty else {
             throw DecodingError.dataCorruptedError(forKey: .wakeWords, in: c,
                 debugDescription: "Wake action needs at least one wake word.")
+        }
+        if let target = try c.decodeIfPresent(VoiceTarget.self, forKey: .target) {
+            guard routeName == nil, url == nil, command == nil, tokenEnv == nil, fields == nil, inputParam == nil,
+                  superwhisperMode == nil, !wakeWords.contains(where: { normalize($0).isEmpty }),
+                  [name, target.bundleID, target.windowTitle, target.fieldIdentifier].allSatisfy({
+                      !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  }) else {
+                throw DecodingError.dataCorruptedError(forKey: .target, in: c,
+                    debugDescription: "Target needs a named wake action and nonempty selectors. Other deliveries and Superwhisper modes are not allowed.")
+            }
+            delivery = .target(target)
+            return
         }
         if let command {
             if url != nil {
