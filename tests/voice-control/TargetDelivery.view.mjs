@@ -19,7 +19,7 @@ export function step(action, from, to) {
   switch (action) {
     case "Claim":
       if (to.phase === "refused") return "話者不一致や重複などを除外"
-      if (to.phase === "saved") return "撤回、不明、録音打ち切り、キー未設定"
+      if (to.phase === "saved") return "撤回、認識の不一致、録音打ち切り、キー未設定"
       return "履歴に登録"
     case "Lookup":
       if (to.phase === "saved") return "安全な空欄を一つに絞れない"

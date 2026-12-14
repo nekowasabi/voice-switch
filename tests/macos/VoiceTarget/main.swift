@@ -103,6 +103,23 @@ let send = "「修正を確認しました」と入れて送信"
 let body = "修正を確認しました"
 let written = "write " + body
 let sent = ["focus", written, "Meta+Enter"]
+func confirmed(_ part: String, _ whole: String, address: String = "開発用のチャットに", at time: Double? = 1) -> Bool {
+    let full = Transcript(runs: [(address, 0, time), (whole, time, 4)])
+    let words = [address, "別室に"]
+    return TargetCommand(part, targetWords: words)?.matches(full, target: target, sets: wakeSets(parsed), targetWords: words) == true
+}
+precondition(confirmed(send, "、修正を確認しましたと入れて送信。"))
+precondition(confirmed("確認しましたと入れて", "確認しましたと入れて。"))
+precondition(!confirmed("質に昨日の修正と入れて送信。", "別室に昨日の修正と入れて送信。"))
+precondition(!confirmed(send, send, address: "音声入力"))
+precondition(!confirmed(send, send, address: "別のチャットに"))
+precondition(!confirmed(send, send, at: nil))
+precondition(!confirmed(send, send + "しないで"))
+precondition(!confirmed(send, send + "？"))
+precondition(!confirmed("15と入れて送信", "1.5と入れて送信"))
+precondition(!confirmed("確認しましたと入れて", "確認しましたと入れて送信"))
+print("PASS destination, command, punctuation and body agreement across the wake cut")
+
 @MainActor
 func check(_ transcript: String, _ expected: [String], success: Bool, saved: String? = nil, id: UUID = UUID(),
            destination: VoiceTarget = target, verified: Bool = true, complete: Bool = true, origin: WakeOrigin = wake,
