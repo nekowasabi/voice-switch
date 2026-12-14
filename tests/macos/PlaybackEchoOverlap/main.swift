@@ -57,14 +57,17 @@ for _ in 0..<24 {
 }
 precondition(!padded.process(mic: continuing, ref: [], voice: true).playbackSuppressed)
 
-var restarting = primed
-restarting.resetForOutputChange()
-for frame in 0..<20 {
-    let start = (warmup + frame) * size
-    let ref = Array(reference[start..<(start + size)])
-    let source = frame < 2 ? continuing : ref.map { $0 * 0.08 }
-    let result = restarting.process(mic: source, ref: ref)
-    if frame >= 8 { precondition(result.playbackSuppressed, "a new device prolonged the old echo") }
+for burst in 1...2 {
+    var restarting = primed
+    restarting.resetForOutputChange()
+    for frame in 0..<20 {
+        let start = (warmup + frame) * size
+        let ref = Array(reference[start..<(start + size)])
+        let source = frame < burst ? continuing : ref.map { $0 * 0.08 }
+        let result = restarting.process(mic: source, ref: ref)
+        let release = burst == 1 ? 3 : 8
+        if frame >= release { precondition(result.playbackSuppressed, "a new device prolonged the old echo") }
+    }
 }
 var missing = primed
 missing.resetForMissingReference()
