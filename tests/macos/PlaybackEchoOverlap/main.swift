@@ -29,6 +29,25 @@ for frame in 0..<warmup {
 // A device switch may leave the old output in flight. A full reset must forget it.
 let silent = [Float](repeating: 0, count: size)
 let tail = (0..<size).map { 0.2 * echo(warmup * size + $0 - 3011) }
+
+// A missing tap must not turn an uninterrupted echo into a fresh voice after the filter's 300 ms tail.
+var gap = primed
+var leaked = 0
+for k in 0..<25 {
+    let start = (warmup + k) * size
+    let far = (start..<start+size).map { 0.08 * echo($0 - 1379) }
+    let frame = gap.process(mic: far, ref: silent)
+    if frame.speechInput.recording != silent || frame.speechInput.detection != silent { leaked += 1 }
+}
+print("reference gap: \(leaked) frames escaped")
+precondition(leaked == 0, "same echo after losing the reference")
+var louder = gap
+let foreground = Array(voice.prefix(size))
+precondition(louder.process(mic: foreground, ref: silent).speechInput.recording == foreground)
+for _ in 0..<10 { _ = gap.process(mic: silent, ref: silent) }
+let soft = foreground.map { $0 * 0.12 }
+precondition(gap.process(mic: soft, ref: silent).speechInput.recording == soft)
+
 var switched = primed
 switched.resetForOutputChange()
 var independent = switched
