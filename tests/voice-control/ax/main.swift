@@ -41,7 +41,7 @@ func check(_ title: String, _ field: String, sending: Bool = false, expected: Bo
     let session = UUID()
     let text = "「\(body)」と入れて" + (sending ? "送信" : "。送らないで")
     for attempt in 1...2 {
-        let delivered = await deliverVoiceTarget(target, transcript: text, sessionID: session, origin: origin,
+        let delivered = await deliverVoiceTarget(target, transcript: text, samples: [], sessionID: session, origin: origin,
             expectedGeneration: history.generation, speakerVerified: true, stillCurrent: { true })
         guard delivered == (expected && attempt == 1), history.select(session) == body else {
             fail("\(title)/\(field) 試行=\(attempt) 成功=\(delivered) 本文回収=\(history.select(session) == body)")

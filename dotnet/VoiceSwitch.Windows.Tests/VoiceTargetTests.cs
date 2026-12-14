@@ -146,6 +146,21 @@ internal static class VoiceTargetTests
 
     public static bool Delivery()
     {
+        foreach (var slope in new[] { 440, 0, -180 })
+        {
+            var f = new Fixture();
+            var tone = Enumerable.Range(0, 8000).Select(i =>
+            {
+                var t = i / 16000.0;
+                var tail = Math.Max(0, t - 0.28);
+                return (short)(3277 * Math.Sin(2 * Math.PI * (165 * t + slope * tail * tail / 2)));
+            });
+            f.Audio = f.Audio with { Samples = [.. tone, .. new short[4800]] };
+            var status = f.Run();
+            if (f.History.Select(f.Audio.SessionId) != Body) return false;
+            if (slope > 0 ? status != HandoffStatus.RecordedLocally || f.Attempts.Count != 0
+                : status != HandoffStatus.Transcribed || f.Attempts is not ["focus", "write", "send"]) return false;
+        }
         var sent = new Fixture();
         if (sent.Run() != HandoffStatus.Transcribed || sent.Run() != HandoffStatus.RecordedLocally
             || sent.Attempts is not ["focus", "write", "send"] || sent.Text != Body

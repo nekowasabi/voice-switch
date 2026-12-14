@@ -126,10 +126,10 @@ print("PASS destination, command, punctuation and body agreement across the wake
 @MainActor
 func check(_ transcript: String, _ expected: [String], success: Bool, saved: String? = nil, id: UUID = UUID(),
            destination: VoiceTarget = target, verified: Bool = true, complete: Bool = true, origin: WakeOrigin = wake,
-           prepare: (FakeUI) -> Void = { _ in }) async {
+           samples: [Float] = [], prepare: (FakeUI) -> Void = { _ in }) async {
     let ui = FakeUI()
     prepare(ui)
-    let result = await deliverVoiceTarget(destination, transcript: transcript, sessionID: id, origin: origin,
+    let result = await deliverVoiceTarget(destination, transcript: transcript, samples: samples, sessionID: id, origin: origin,
         expectedGeneration: history.generation, speakerVerified: verified, complete: complete, targetWords: ["別室に"],
         stillCurrent: { ui.current }, ui: ui)
     precondition(result == success && ui.attempts == expected, "\(transcript): \(result) \(ui.attempts)")
@@ -142,6 +142,19 @@ func check(_ transcript: String, _ expected: [String], success: Bool, saved: Str
         print("T1", row, writes, keys, triageCalls)
     }
 }
+
+func ending(_ slope: Double) -> [Float] {
+    let tone = (0..<8000).map { i -> Float in
+        let t = Double(i) / 16000
+        let tail = max(0, t - 0.28)
+        return Float(0.1 * sin(2 * Double.pi * (165 * t + slope * tail * tail / 2)))
+    }
+    return tone + [Float](repeating: 0, count: 4800)
+}
+await check(send, [], success: false, saved: body, samples: ending(440))
+await check(send, sent, success: true, samples: ending(0))
+await check(send, sent, success: true, samples: ending(-180))
+await check("「修正を確認しました」と入れて", [written], success: true, samples: ending(440))
 
 let draftOnly = VoiceTarget(bundleID: target.bundleID, windowTitle: target.windowTitle, fieldIdentifier: target.fieldIdentifier, sendKey: nil)
 await check(send, [], success: false, saved: body, destination: draftOnly)
