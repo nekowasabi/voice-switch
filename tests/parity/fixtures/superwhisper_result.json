@@ -38,5 +38,9 @@
   {"name": "redaction-with-terms", "modeName": "匿名化", "result": "アオペンの内線5678", "llm": "部署と内線を非公開。", "keepOriginal": false, "replacements": {"アオペン": "AoPen"}},
   {"name": "decimal-rule", "modeName": "整文", "result": "1.5点", "llm": "15点。", "keepOriginal": true, "replacements": {"1.5": "15"}},
   {"name": "sign-rule", "modeName": "整文", "result": "差額は-10円", "llm": "差額は10円。", "keepOriginal": true, "replacements": {"-10": "10"}},
-  {"name": "numeric-separator", "modeName": "整文", "result": "番号は1、5", "llm": "番号は15。", "keepOriginal": true}
+  {"name": "numeric-separator", "modeName": "整文", "result": "番号は1、5", "llm": "番号は15。", "keepOriginal": true},
+  {"name": "kanji-number-join", "modeName": "整文", "result": "担当は十、五番です", "llm": "担当は十五番です。", "keepOriginal": true},
+  {"name": "kanji-number-split", "modeName": "自動整文", "result": "十五番には送らないで", "llm": "十、五番には送らないで。", "keepOriginal": true},
+  {"name": "kanji-number-mixed", "modeName": "整文", "result": "アオペンの番号は二。５です", "llm": "AoPenの番号は二５です。", "keepOriginal": true, "replacements": {"アオペン": "AoPen"}},
+  {"name": "kanji-number-name", "modeName": "整文", "result": "いちろうさんに十五部送って", "llm": "一郎さんに十五部送って。", "keepOriginal": false, "replacements": {"いちろう": "一郎"}}
 ]
