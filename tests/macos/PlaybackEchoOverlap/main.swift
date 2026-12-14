@@ -64,6 +64,7 @@ for frame in warmup..<(warmup + 24) {
     let mic = range.map { 0.08 * echo($0 - 1379) + 0.22 * voice[$0] }
     precondition(!quietStart.process(mic: mic, ref: silent).playbackSuppressed,
                  "a stalled reference must not erase the first word")
+    precondition(!quietStart.independent, "audio without a live reference is not proof of a new local speaker")
 }
 
 // Playback resumes after the level guard expires. Only the learned acoustic paths still distinguish it.
