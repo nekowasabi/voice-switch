@@ -92,6 +92,7 @@ step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
 step "swift HUD view" sh tests/macos/HudView/run.sh
 step "swift pane triage (DeliveredNotListed)" sh tests/macos/PaneTriage/run.sh
 step "swift wake action triage (unsent action reopened)" sh tests/macos/WakeActionTriage/run.sh
+step "swift voice target (simulated field and send key)" sh tests/macos/VoiceTarget/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh

@@ -31,6 +31,7 @@ Sources/voice-switch/TriageExecution.swift
 Sources/voice-switch/TriageFiles.swift
 Sources/voice-switch/TriageRequest.swift
 Sources/voice-switch/TriageService.swift
+Sources/voice-switch/VoiceTarget.swift
 Sources/voice-switch/WakeSafety.swift
 Sources/voice-switch/WhisperGate.swift
 Sources/voice-switch/main.swift
