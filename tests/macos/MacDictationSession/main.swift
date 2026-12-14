@@ -195,6 +195,10 @@ func checkPlaybackVerification() {
             precondition(checks.confirmedWords == (live == true), "recognizer failures cannot confirm the HUD")
             precondition(checks.needsProbe == (live == false), "retry only a valid but inconclusive live transcript")
             precondition(checks.canSkipFailedCheck == !timeline.contains(true), "playback requires positive evidence throughout the capture")
+            precondition(checks.sourceReady == !timeline.contains(true), "matching words from a video are not proof of local speech")
+            checks.observe(playback: true, independent: true)
+            checks.observe(playback: false)
+            precondition(checks.sourceReady && !checks.canSkipFailedCheck, "a local voice can continue through playback changes")
         }
     }
 }

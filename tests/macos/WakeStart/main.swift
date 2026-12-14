@@ -89,6 +89,17 @@ for _ in 0..<4 { _ = continuous.push([Float](repeating: 0.1, count: frameLen)) }
 check(continuous.audioForNextProbe(continuing: false) == nil, "a short noise does not prepare the recognizer")
 for _ in 0..<8 { _ = continuous.push([Float](repeating: 0.1, count: frameLen), playback: true) }
 check(continuous.audioForNextProbe(continuing: false) == nil, "do not prepare recognition on unverified playback")
+func hasIndependentVoice(_ fresh: Set<Int>) -> Bool {
+    var segment = Segmenter(cfg: config)
+    for n in 0..<12 {
+        _ = segment.push([Float](repeating: 0.1, count: frameLen), playback: true, detectedVoice: true, independent: fresh.contains(n))
+    }
+    check(segment.commandAllowed, "explicit stop words still use the voice gate")
+    return segment.heardIndependent
+}
+check(!hasIndependentVoice([]), "an echo tail can keep the speech detector active")
+check(!hasIndependentVoice([1, 7]), "isolated reflections cannot confirm a local voice")
+check(hasIndependentVoice([1, 6]), "two independent frames in 180 ms can confirm the source")
 
 @MainActor func addressBuffers(_ partial: String, prerollMs: Int = 300) async throws -> [Int] {
     var cfg = try JSONDecoder().decode(Config.self, from: Data(#"""
