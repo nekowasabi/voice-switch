@@ -148,6 +148,7 @@ internal static class VoiceTargetTests
     public static bool Delivery()
     {
         foreach (var slope in new[] { 440, 0, -180 })
+        foreach (var gap in new[] { 60, 300, 900, 960, 1020, 1080, 2100 })
         {
             var f = new Fixture();
             var tone = Enumerable.Range(0, 8000).Select(i =>
@@ -156,7 +157,7 @@ internal static class VoiceTargetTests
                 var tail = Math.Max(0, t - 0.28);
                 return (short)(3277 * Math.Sin(2 * Math.PI * (165 * t + slope * tail * tail / 2)));
             });
-            f.Audio = f.Audio with { Samples = [.. tone, .. new short[4800]] };
+            f.Audio = f.Audio with { Samples = [.. tone, .. new short[gap * 16]] };
             var status = f.Run();
             if (f.History.Select(f.Audio.SessionId) != Body) return false;
             if (slope > 0 ? status != HandoffStatus.RecordedLocally || f.Attempts.Count != 0

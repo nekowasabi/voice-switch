@@ -143,17 +143,19 @@ func check(_ transcript: String, _ expected: [String], success: Bool, saved: Str
     }
 }
 
-func ending(_ slope: Double) -> [Float] {
+func ending(_ slope: Double, silenceMs: Int = 300) -> [Float] {
     let tone = (0..<8000).map { i -> Float in
         let t = Double(i) / 16000
         let tail = max(0, t - 0.28)
         return Float(0.1 * sin(2 * Double.pi * (165 * t + slope * tail * tail / 2)))
     }
-    return tone + [Float](repeating: 0, count: 4800)
+    return tone + [Float](repeating: 0, count: silenceMs * 16)
 }
-await check(send, [], success: false, saved: body, samples: ending(440))
+for gap in [60, 300, 900, 960, 1020, 1080, 2100] {
+    await check(send, [], success: false, saved: body, samples: ending(440, silenceMs: gap))
+    await check(send, sent, success: true, samples: ending(-180, silenceMs: gap))
+}
 await check(send, sent, success: true, samples: ending(0))
-await check(send, sent, success: true, samples: ending(-180))
 await check("「修正を確認しました」と入れて", [written], success: true, samples: ending(440))
 
 let draftOnly = VoiceTarget(bundleID: target.bundleID, windowTitle: target.windowTitle, fieldIdentifier: target.fieldIdentifier, sendKey: nil)
