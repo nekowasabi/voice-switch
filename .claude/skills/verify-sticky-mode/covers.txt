@@ -8,9 +8,10 @@ Sources/voice-switch/MacApp.swift stickyFocusIs
 Sources/voice-switch/MacApp.swift stickyFrontIs
 Sources/voice-switch/MacApp.swift stickyPasteToPane
 Sources/voice-switch/MacApp.swift stickyTmux
-Sources/voice-switch/MacApp.swift stickyTmuxPane
+Sources/voice-switch/MacApp.swift stickyTmuxPanes
 Sources/voice-switch/PaneRoute.swift tmuxExecutable
 Sources/voice-switch/StickyMode.swift stickyAdvanceAge
+Sources/voice-switch/StickyMode.swift stickyCaptureKind
 Sources/voice-switch/StickyMode.swift stickyEnabled
 Sources/voice-switch/StickyMode.swift stickyMayEnter
 Sources/voice-switch/StickyMode.swift stickyMayPaste
