@@ -136,8 +136,8 @@ public struct PlaybackEchoCanceller: Sendable {
     // Delay tracking
     private static let reflectionSpan = 1440  // 90 ms at 16 kHz, beyond the direct path
     private var echoLags: [Int] = []
-    private var recentEchoLags: [Int] = []
-    private var repeatedOffset: Int?
+    private var recentOffsets: [Int] = []
+    private var roomOffsets: [Int] = []
     private var remainingEchoSamples = 0
     private var unrelatedSamples = 0
     private var matchedDelay: Int?
@@ -204,8 +204,8 @@ public struct PlaybackEchoCanceller: Sendable {
         echoSmoothPower = [Float](repeating: 0, count: halfBins)
         xHead = 0
         echoLags = []
-        recentEchoLags = []
-        repeatedOffset = nil
+        recentOffsets = []
+        roomOffsets = []
         remainingEchoSamples = 0
         unrelatedSamples = 0
         matchedDelay = nil
@@ -269,7 +269,7 @@ public struct PlaybackEchoCanceller: Sendable {
     public mutating func process(mic: [Float], ref: [Float], voice: Bool = false) -> EchoFrameResult {
         independent = false
         remainingEchoSamples = max(0, remainingEchoSamples - mic.count)
-        if remainingEchoSamples == 0 { repeatedOffset = nil }
+        if remainingEchoSamples == 0 { roomOffsets = [] }
         let frame = cancel(mic: mic, ref: ref)
         let audible = frame.refRms >= config.silenceRefRms
         // Why: a quiet word can begin while the last playback samples are still reaching the mic.
@@ -321,8 +321,8 @@ public struct PlaybackEchoCanceller: Sendable {
         }
 
         if refRms >= config.silenceRefRms, delayLocked, matchedDelay != nil, echoLags.count > 1 {
-            recentEchoLags = echoLags
-            if let repeatedOffset { recentEchoLags.append(echoLags[0] + repeatedOffset) }
+            recentOffsets = Self.reflectionOffsets(echoLags)
+            for offset in roomOffsets where !recentOffsets.contains(offset) { recentOffsets.append(offset) }
             remainingEchoSamples = 24000 // 1.5 s at 16 kHz
             unrelatedSamples = 0
         }
@@ -417,10 +417,15 @@ public struct PlaybackEchoCanceller: Sendable {
         )
     }
 
+    private static func reflectionOffsets(_ lags: [Int]) -> [Int] {
+        guard let first = lags.first else { return [] }
+        return lags.dropFirst().map { abs($0 - first) }.filter { $0 >= 160 } // At least 10 ms apart at 16 kHz.
+    }
+
     // Why: the timing between the direct and reflected copies can survive a stalled reference.
     // A periodic voice also correlates at that lag. Check for a sharp peak at both one and four samples away.
     private mutating func repeatedEcho(_ frame: EchoFrameResult) -> Bool {
-        guard frame.micRms >= Self.speechFloor, let first = recentEchoLags.first else { return false }
+        guard frame.micRms >= Self.speechFloor else { return false }
         let start = micHistory.count - Self.reflectionSpan
         func correlation(_ lag: Int) -> Float {
             var left: Float = 0, right: Float = 0, dot: Float = 0
@@ -434,9 +439,7 @@ public struct PlaybackEchoCanceller: Sendable {
             }
             return left * right > 1e-12 ? abs(dot) / sqrt(left * right) : 0
         }
-        for lag in recentEchoLags.dropFirst() {
-            let offset = abs(lag - first)
-            guard offset >= 160, start >= offset + 6 else { continue } // 10 ms path separation, four neighboring and two difference samples
+        for offset in recentOffsets where start >= offset + 6 {
             let peak = correlation(offset)
             if peak >= 0.22,
                peak - (correlation(offset - 4) + correlation(offset + 4)) / 2 >= 0.11,
@@ -522,16 +525,8 @@ public struct PlaybackEchoCanceller: Sendable {
                 lags.append(next)
             }
             if lags.count > 1 {
-                // Why: the last estimate before a dropout may miss a reflection seen on adjacent observations.
-                if let previous = echoLags.first {
-                    for lag in lags.dropFirst() {
-                        let offset = abs(lag - bestLag)
-                        if offset >= 160 && echoLags.dropFirst().contains(where: { abs($0 - previous) == offset }) {
-                            repeatedOffset = offset
-                            break
-                        }
-                    }
-                }
+                // Why: a 30 ms probe can miss a reflection that was clear in the 150 ms delay estimate.
+                if win > Self.reflectionSpan { roomOffsets = Self.reflectionOffsets(lags) }
                 echoLags = lags
             }
         }
