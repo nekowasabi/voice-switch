@@ -11,8 +11,8 @@ package struct MacDictationSession {
     private var gapFrames = 0
     private var phraseEnergy = 0
     private var phraseHAL = 0
-    private var recentVoice = 0
-    private var recentJointVoice = 0
+    private var recentVoice = RecentVoice()
+    private var recentJointVoice = RecentVoice()
     private var phrasePeak: Float = 0
     // The last reason this phrase did not open a session, or empty once logged.
     package var phraseOutcome = ""
@@ -74,8 +74,8 @@ package struct MacDictationSession {
         if !hasSpeech {
             phraseEnergy = 0
             phraseHAL = 0
-            recentVoice = 0
-            recentJointVoice = 0
+            recentVoice = RecentVoice()
+            recentJointVoice = RecentVoice()
             phrasePeak = 0
             phraseForOtherApp = false
         }
@@ -83,19 +83,14 @@ package struct MacDictationSession {
         gapFrames = 0
         if energy { phraseEnergy += 1 }
         if hal { phraseHAL += 1 }
-        noteVoice(voice, hal: hal)
+        recentVoice.note(voice)
+        recentJointVoice.note(voice && hal)
         phrasePeak = max(phrasePeak, rms)
     }
 
-    private mutating func noteVoice(_ voice: Bool, hal: Bool) {
-        // Why: video reflections 690 ms apart counted as one voice. Keep three observations within 180 ms.
-        let mask = (1 << frames(ms: 180)) - 1
-        recentVoice = ((recentVoice << 1) | (voice ? 1 : 0)) & mask
-        recentJointVoice = ((recentJointVoice << 1) | (voice && hal ? 1 : 0)) & mask
-    }
-
     package mutating func noteGap(rms: Float) {
-        noteVoice(false, hal: false)
+        recentVoice.note(false)
+        recentJointVoice.note(false)
         gapFrames += 1
         phrasePeak = max(phrasePeak, rms)
     }
@@ -106,8 +101,7 @@ package struct MacDictationSession {
 
     /// Require 90 ms of agreement on the same frames. Separate bursts of HAL and Silero are not joint evidence.
     package func heardVoice(halRequired: Bool) -> Bool {
-        let need = frames(ms: 90)
-        return hasSpeech && (halRequired ? recentJointVoice : recentVoice).nonzeroBitCount >= need
+        hasSpeech && (halRequired ? recentJointVoice : recentVoice).heard
     }
 
     /// Gate for opening an automatic dictation: 90 ms of Silero(+HAL) voice when Silero is available,

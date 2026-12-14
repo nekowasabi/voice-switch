@@ -1950,9 +1950,10 @@ final class Listener {
             let hal = !playbackActive && capturedVoice
             let previousEnergy = seg.lastWasEnergy
             let energyWasQuiet = seg.energySilent > 0
-            let event = seg.push(f, voice: hal)
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
             let sileroProbs = silero.push(f)
+            let detectedVoice = silero.isAvailable ? sileroProbs.contains { $0 >= SpeechGate.threshold } : capturedVoice
+            let event = seg.push(f, voice: hal, playback: playbackActive, detectedVoice: detectedVoice)
             let listensForWake = dictation?.origin.isAutomatic != false && !playbackSuppressed
             if listensForWake {
                 for p in sileroProbs { seg.noteVoice(p) }
@@ -1985,7 +1986,7 @@ final class Listener {
                 default: nil
                 }
                 var replaceAutomatic = earlyMatch != nil
-                if let audio {
+                if let audio, seg.commandAllowed {
                     automaticBegan = Date()
                     heardDuringAutomatic = try? await transcribe(audio.samples, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
                     guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
@@ -2061,7 +2062,7 @@ final class Listener {
                                           sileroWasQuiet: sileroWasQuiet, skipping: seg.isSkipping)
                     ? (Array(d.samples.suffix(Int(rate) * 3)), nil, "window") : nil
                 }
-                if let stopAudio, let words = config.cfg.stopWords, !words.isEmpty {
+                if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords, !words.isEmpty {
                     let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
                     let quiet = d.action?.target != nil || config.cfg.dictation?.noWakeWord?.enabled == true
                     let sessionID = d.sessionID
@@ -2111,7 +2112,7 @@ final class Listener {
                 continue
             }
             if speaking && !playbackSuppressed {
-                let voice = playbackActive ? sileroProbs.contains { $0 >= SpeechGate.threshold } : seg.voiceSilentMs == 0
+                let voice = playbackActive ? detectedVoice : seg.voiceSilentMs == 0
                 session.noteSpeech(energy: energy, hal: hal, voice: voice, rms: seg.lastRms)
             } else if session.hasSpeech {
                 session.noteGap(rms: seg.lastRms)
@@ -2228,7 +2229,7 @@ final class Listener {
                 }
                 continue
             }
-            guard let event else { continue }
+            guard let event, seg.commandAllowed else { continue }
             // Only a dictation listens for a stop word at the end of a long utterance.
             if case .tail = event { continue }
             let (u, isHead) = switch event { case let .utterance(u): (u, false); case let .head(u): (u, true); case .tail: ([], false) }

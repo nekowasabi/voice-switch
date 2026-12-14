@@ -6,6 +6,16 @@ public let frameLen = 480 // 30 ms
 
 public func frames(ms: Int) -> Int { max(1, ms * Int(rate) / 1000 / frameLen) }
 
+struct RecentVoice {
+    private var bits = 0
+    var heard: Bool { bits.nonzeroBitCount >= frames(ms: 90) }
+
+    mutating func note(_ voice: Bool) {
+        // Why: video reflections 690 ms apart counted as one voice. Keep three observations within 180 ms.
+        bits = ((bits << 1) | (voice ? 1 : 0)) & ((1 << frames(ms: 180)) - 1)
+    }
+}
+
 /// Same state machine as the Python prototype, with an adaptive-floor energy VAD in place of webrtcvad.
 public struct Segmenter {
     public var cfg: Config
@@ -13,6 +23,10 @@ public struct Segmenter {
     private var ring: [[Float]] = []
     private var utt: [[Float]] = []
     private var silent = 0
+    private var recentVoice = RecentVoice()
+    private var heardVoice = false
+    private var mixedWithPlayback = false
+    public var commandAllowed: Bool { !mixedWithPlayback || heardVoice }
     /// Frames since the energy VAD last heard the open utterance; `silent` also waits for the HAL voice detector.
     public private(set) var energySilent = 0
     private var skipping = false
@@ -146,7 +160,7 @@ public struct Segmenter {
     public mutating func probe() -> [Float]? {
         defer { voiceEdge = false }
         // An action wake word gets the silence-gap probes without earlyWakeMs; speech-interval probes stay opt-in.
-        guard cfg.earlyWakeMs != nil || !(cfg.macOS?.actions ?? []).isEmpty, !utt.isEmpty, !skipping else { return nil }
+        guard cfg.earlyWakeMs != nil || !(cfg.macOS?.actions ?? []).isEmpty, !utt.isEmpty, !skipping, commandAllowed else { return nil }
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
         guard utt.count >= minFrames else { return nil }
         let gap = heldGap || rechecking || silent == 2 || silent == Segmenter.prefixGapFrames || voiceEdge
@@ -179,13 +193,22 @@ public struct Segmenter {
         levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false; prediction = nil
     }
 
-    public mutating func push(_ f: [Float], voice: Bool = false) -> Event? {
+    public mutating func push(_ f: [Float], voice: Bool = false, playback: Bool = false, detectedVoice: Bool = false) -> Event? {
         let preroll = frames(ms: cfg.prerollMs ?? 300)
         let hangover = frames(ms: cfg.hangoverMs ?? 300)
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
         let maxFrames = Int((cfg.maxSeconds ?? 2.5) * rate) / frameLen
         let speech = isSpeech(f, voice: voice)
         lastWasSpeech = speech
+        // Why: playback can stop before a closed transcript arrives. Keep the gate with its utterance.
+        if utt.isEmpty && speech {
+            recentVoice = RecentVoice()
+            heardVoice = false
+            mixedWithPlayback = false
+        }
+        recentVoice.note(speech && detectedVoice)
+        if recentVoice.heard { heardVoice = true }
+        if speech && playback { mixedWithPlayback = true }
         if lastWasEnergy && energySilent > 0 {
             prediction = nil
             // Why: a run ending at the buffer edge may predict a missing final syllable. Recheck
