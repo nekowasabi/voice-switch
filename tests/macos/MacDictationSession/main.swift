@@ -39,21 +39,32 @@ func checkHeldPhrase() {
     precondition(session.takeHeldPhrase().isEmpty, "the held phrase can only be used once")
 }
 
-// The gray mic shows once a phrase has sounded like a voice for 90 ms (3 frames): Silero, plus HAL when it runs.
+// The capture gate needs 90 ms (3 frames) of recent Silero evidence, plus HAL when it runs.
 func checkHeardVoice() {
     func phrase(_ n: Int, hal: Bool, voice: Bool) -> MacDictationSession {
         var s = MacDictationSession()
         for _ in 0..<n { s.noteSpeech(energy: true, hal: hal, voice: voice, rms: 0.1) }
         return s
     }
-    precondition(!phrase(2, hal: true, voice: true).heardVoice(halRequired: true), "under 90 ms of voice shows nothing")
-    precondition(phrase(3, hal: true, voice: true).heardVoice(halRequired: true), "90 ms of voice shows the gray mic")
+    precondition(!phrase(2, hal: true, voice: true).heardVoice(halRequired: true), "the preview cannot open recording")
+    precondition(phrase(3, hal: true, voice: true).heardVoice(halRequired: true), "90 ms of voice passes the recording gate")
     precondition(!phrase(30, hal: true, voice: false).heardVoice(halRequired: true), "HAL alone (speaker blip, cough Silero rejects) shows nothing")
     precondition(!phrase(30, hal: false, voice: true).heardVoice(halRequired: true), "Silero alone (speaker playback) shows nothing while HAL runs")
     precondition(phrase(3, hal: false, voice: true).heardVoice(halRequired: false), "without a HAL detector Silero alone decides")
     var ended = phrase(3, hal: true, voice: true)
     ended.clearSpeech()
     precondition(!ended.heardVoice(halRequired: true), "a closed phrase shows nothing")
+    var spaced = phrase(2, hal: true, voice: true)
+    // A short gap in the energy detector must not keep old video fragments eligible indefinitely.
+    for _ in 0..<6 { spaced.noteGap(rms: 0) }
+    spaced.noteSpeech(energy: true, hal: true, voice: true, rms: 0.1)
+    precondition(!spaced.heardVoice(halRequired: false) && !spaced.heardVoice(halRequired: true))
+    for _ in 0..<2 { spaced.noteSpeech(energy: true, hal: true, voice: true, rms: 0.1) }
+    precondition(spaced.heardVoice(halRequired: true), "a new voice can start immediately")
+    for _ in 0..<6 { spaced.noteSpeech(energy: true, hal: true, voice: false, rms: 0.1) }
+    precondition(!spaced.heardVoice(halRequired: false), "energy without voice also expires old evidence")
+    for i in 0..<6 { spaced.noteSpeech(energy: true, hal: true, voice: i % 2 == 0, rms: 0.1) }
+    precondition(spaced.heardVoice(halRequired: true), "tolerate a score falling between 30 ms frames")
 }
 
 func checkAutomaticStartGate() {
