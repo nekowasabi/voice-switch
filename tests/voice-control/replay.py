@@ -37,6 +37,7 @@ CASES = {
     "overlap": (WAKE, 600, BODY, 450, STOP),
     "auto": ("", 0, BODY, 0, ""),
     "auto-video": ("", 0, "", 0, ""),
+    "auto-clicks": ("", 0, "", 0, ""),
 }
 WITH_PLAYBACK = {"video", "auto-video", "overlap"}
 WHISPER = Path("Library/Application Support/voice-switch/models/ggml-large-v3-turbo-q5_0.bin")
@@ -49,6 +50,9 @@ def fixture(case, folder):
     samples, anchors = [0] * (RATE // 2), {}
     if case == "auto":
         anchors["auto"] = len(samples) * 1000 / RATE
+    if case == "auto-clicks":
+        for gap in (250, 80, 110, 40, 70, 220, 550):
+            samples.extend([10000, -7500, 4000, -1000] + [0] * (gap * RATE // 1000))
     for role, pause, text in (("wake", 0, wake), ("body", before, body), ("stop", after, stop)):
         if not text:
             continue
@@ -159,7 +163,7 @@ def grade(case, anchors, duration, output):
                          phase=state.get("phase"), draw_ms=state.get("draw_ms"), premature=early))
     if case == "auto":
         verified = [p for p in phases if p["phase"] == "autoRecording"]
-        correct = len(captures) == len(verified) == 1 and not errors and not ends
+        correct = len(openings) == len(captures) == len(verified) == 1 and not errors and not ends
         rows.append(dict(kind="auto", correct=correct if complete else None, anchor_ms=anchors["auto"],
                          capture_ms=captures[0] if captures else None,
                          draw_ms=openings[0]["draw_ms"] if openings else None,
@@ -196,7 +200,7 @@ def main():
         with tempfile.TemporaryDirectory(dir=folder) as home:
             config = Path(home) / "config.json"
             settings = dict(CONFIG, dictation={"echoCancellation": case in WITH_PLAYBACK})
-            if case in ("auto", "auto-video"):
+            if case == "auto" or case.startswith("auto-"):
                 settings["dictation"].update(noWakeWord={"autoIdle": True}, superwhisperMode="replay")
                 link = Path(home) / WHISPER
                 link.parent.mkdir(parents=True, exist_ok=True)

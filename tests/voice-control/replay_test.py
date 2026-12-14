@@ -69,6 +69,16 @@ class ReplayTests(unittest.TestCase):
         missing, = trial((570, "auto-open"), (570, "phase\twaiting\t570"), case="auto")
         self.assertFalse(missing["correct"])
 
+    def test_auto_preview_is_stable_and_does_not_count_as_capture(self):
+        onset = [(560, "phase\twaiting\t540"), (562, "show\twaiting"), (565, "draw\twaiting")]
+        capture = [(630, "auto-open"), (1230, "phase\tautoRecording\t1230")]
+        row, = trial(*onset, *capture, case="auto")
+        self.assertEqual((row["draw_ms"], row["capture_ms"], row["confirmed_ms"]), (565, 630, 1230))
+        flicker, = trial(*onset, (590, "phase\tidle\t570"), (624, "phase\twaiting\t600"), *capture, case="auto")
+        self.assertFalse(flicker["correct"])
+        click, = trial(*onset, (590, "phase\tidle\t570"), case="auto-clicks")
+        self.assertFalse(click["correct"])
+
     def test_an_early_full_match_is_neither_a_miss_nor_a_latency_sample(self):
         wake, _ = trial((420, "recognition\t音声入力"), (430, "phase\twaiting\t390"))
         self.assertTrue(wake["correct"])
