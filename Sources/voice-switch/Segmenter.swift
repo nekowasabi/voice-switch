@@ -17,6 +17,17 @@ struct RecentVoice {
     }
 }
 
+public enum TargetPlayback: Sendable {
+    case clear, playing, unverified
+
+    public mutating func observe(playing: Bool, audible: Bool, speaking: Bool, onset: Bool) {
+        // Why: both recognitions accepted a video's 送信 during a reference gap. Later audio cannot validate that word.
+        guard self != .unverified else { return }
+        if playing { self = .playing }
+        if self == .playing && !audible && (onset || (!playing && speaking)) { self = .unverified }
+    }
+}
+
 /// Same state machine as the Python prototype, with an adaptive-floor energy VAD in place of webrtcvad.
 public struct Segmenter {
     public var cfg: Config
@@ -30,6 +41,7 @@ public struct Segmenter {
     public private(set) var heardIndependent = false
     private var heardVoice = false
     public private(set) var mixedWithPlayback = false
+    public private(set) var targetPlayback = TargetPlayback.clear
     public var commandAllowed: Bool { !mixedWithPlayback || heardVoice }
     public var sourceReady: Bool { !mixedWithPlayback || heardIndependent }
     // Why: a video can satisfy both word recognizers. A new wake also needs speech independent of the playback.
@@ -235,7 +247,7 @@ public struct Segmenter {
     /// Frames of silence at the tail of the open utterance (0 while speech continues).
     public var tailSilentFrames: Int { silent }
 
-    package mutating func discardUnverifiedPlayback() {
+    mutating func discardUnverifiedPlayback() {
         // Why: a muted frame can bisect the first syllable. A complete utterance must never become the next wake's preroll.
         let limit = frames(ms: min(300, cfg.minSpeechMs ?? 300))
         let lead = levelCount < limit ? Array(utt.suffix(min(limit, frames(ms: cfg.prerollMs ?? 300)))) : []
@@ -246,6 +258,7 @@ public struct Segmenter {
     /// Drop the open utterance after an early wake fired, so the hangover does not report it a second time.
     public mutating func reset() {
         addressLead = nil
+        targetPlayback = .clear
         heardIndependent = false
         mixedWithPlayback = false
         utt = []; ring = []; skipping = false; silent = 0; energySilent = 0; lastProbe = 0
@@ -253,7 +266,8 @@ public struct Segmenter {
     }
 
     public mutating func push(_ detection: [Float], recording: [Float]? = nil, voice: Bool = false,
-                              playback: Bool = false, detectedVoice: Bool = false, independent: Bool = false) -> Event? {
+                              playback: Bool = false, detectedVoice: Bool = false, independent: Bool = false,
+                              referenceAudible: Bool = false) -> Event? {
         let preroll = frames(ms: cfg.prerollMs ?? 300)
         let hangover = frames(ms: cfg.hangoverMs ?? 300)
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
@@ -265,12 +279,15 @@ public struct Segmenter {
         lastWasSpeech = speech
         // Why: playback can stop before a closed transcript arrives. Keep the gate with its utterance.
         if utt.isEmpty && speech {
+            targetPlayback = .clear
             recentVoice = RecentVoice()
             recentIndependent = RecentVoice()
             heardIndependent = false
             heardVoice = false
             mixedWithPlayback = false
         }
+        targetPlayback.observe(playing: playback, audible: referenceAudible, speaking: speech,
+                               onset: lastWasEnergy && energySilent > 0)
         recentVoice.note(speech && detectedVoice)
         // Why: a retained echo tail can keep Silero active, even though the mic has no new independent signal.
         recentIndependent.note(playback ? independent : speech && detectedVoice)

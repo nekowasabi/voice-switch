@@ -1796,6 +1796,7 @@ final class Listener {
 
     struct Dictation {
         var samples: [Float]
+        var targetPlayback = TargetPlayback.clear
         var targetPrefix: [Float]?
         var targetRead: (body: SpeechPrefix, full: SpeechPrefix?)?
         var silentFrames: Int
@@ -2091,8 +2092,10 @@ final class Listener {
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
             let sileroProbs = silero.push(f)
             let detectedVoice = silero.isAvailable ? sileroProbs.contains { $0 >= SpeechGate.threshold } : capturedVoice
+            let referenceAudible = (echo?.refRms ?? 0) >= echoCanceller.config.silenceRefRms
             let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive,
-                                 detectedVoice: detectedVoice, independent: !playbackSuppressed && echoCanceller.independent)
+                                 detectedVoice: detectedVoice, independent: !playbackSuppressed && echoCanceller.independent,
+                                 referenceAudible: referenceAudible)
             let listensForWake = dictation?.origin.isAutomatic != false && !playbackSuppressed
             if listensForWake {
                 for p in sileroProbs { seg.noteVoice(p) }
@@ -2166,6 +2169,9 @@ final class Listener {
                 if session.hasSpeech, !session.phraseOutcome.isEmpty { endPhrase("dictation opened \(d.origin.fields) \(sidField(d.sessionID))") }
                 let dc = config.cfg.dictation ?? DictationConfig()
                 let onset = (energy && energyWasQuiet) || (speaking && d.silentFrames > 0)
+                if d.action?.target != nil {
+                    d.targetPlayback.observe(playing: playbackActive, audible: referenceAudible, speaking: speaking, onset: onset)
+                }
                 let possibleEcho = playbackActive && !capturedVoice && !echoCanceller.independent && d.heardSpeech
                     && !d.origin.isAutomatic && d.action == nil && d.sticky == nil
                 d.stop.observeFrame(onset: onset, speaking: speaking, possibleEcho: possibleEcho,
@@ -2360,6 +2366,7 @@ final class Listener {
                 let stickyCapture: StickySession? = early.sticky ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
                 guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
                 let awaitingWakeRelease = seg.voiceSilentMs == 0
+                let targetPlayback = seg.targetPlayback
                 seg.reset()
                 if let start {
                     dictation = Dictation(samples: trimmed(buf, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, action: earlyAction, wakeAudio: buf, sticky: stickyCapture)
@@ -2378,6 +2385,7 @@ final class Listener {
                     Macrowhisper.prepare(config.cfg.macrowhisper)
                     Platform.runMacAction(config.cfg)
                 }
+                if earlyAction?.target != nil { dictation?.targetPlayback = targetPlayback }
                 continue
             }
             guard let event, seg.wakeAllowed else { continue }
@@ -2455,6 +2463,7 @@ final class Listener {
                     }
                     log("dictation started (waiting for text) -> action \(action.name)")
                 }
+                if action.target != nil { dictation?.targetPlayback = seg.targetPlayback }
                 armRecordingKeys()
                 continue
             }
@@ -2727,7 +2736,7 @@ final class Listener {
                 }
                 let delivered = await deliverVoiceTarget(target, transcript: text, samples: d.samples,
                     sessionID: d.sessionID, origin: d.origin, expectedGeneration: d.historyGeneration,
-                    speakerVerified: speakerAllowed, complete: complete, targetWords: targetWords,
+                    speakerVerified: speakerAllowed, complete: complete && d.targetPlayback != .unverified, targetWords: targetWords,
                     stillCurrent: { [localHistoryState] in localHistoryState.withLock { $0.generation == generation } }, ui: ui)
                 reportDelivery(delivered ? .done : .failed)
                 return
