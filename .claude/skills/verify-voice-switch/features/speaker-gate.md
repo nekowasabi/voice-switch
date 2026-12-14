@@ -1,6 +1,6 @@
-# Speaker gate (SG9 and SG4 implemented, dotnet build only, not verified on a device)
+# 話者照合の検証（Windows）
 
-voice-switch should act only on the enrolled user's voice. The gate does two things in `RunHandoffAsync`. An automatic (no-wake-word) recording of 3 s or more whose voice does not match the enrolled user is dropped before it reaches Superwhisper (`SG9`). In every recording that is handed off, wake-word dictations included, a pause-delimited stretch of 2 s or more in another voice is cut out of the audio (`SG4`). Wake words and stop words are not checked, and recordings under 3 s pass unchecked, because about 1 s of audio does not separate speakers. The core is the same as on the Mac: the CAM++ model (`3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx`) through ONNX Runtime 1.24.2, the same fbank, and the same threshold. The IDs and pass conditions match `verify-voice-switch-mac/features/speaker-gate.md`. Keep the two in step.
+`RunHandoffAsync` は、`speakerEnrollment` が設定されていれば自動録音と入力欄を指定するアクションの話者を照合する（`SG9`）。通常の起動語・停止語そのものは照合対象外。通常の引き渡しでは、間で分かれた2秒以上の別話者の区間を除く（`SG4`）。Windows は録音全体で3秒を要する。macOS の有声部分の条件とは別に確認する。日付付きの記録は当時の測定結果。
 
 ## Sub-features
 
@@ -12,15 +12,15 @@ Live status (2026-10-26, the installed tray and `%LOCALAPPDATA%\voice-switch\voi
 
 Armed 2026-10-26 19:33. `make speaker-model` with `PC=wsl` now downloads to `%LOCALAPPDATA%\voice-switch\models\`. The enrollment `C:\takeda\tools\voice-switch\speaker.json` comes from 8 of the user's own Superwhisper recordings, chosen as `modeName` `input`, `recordingDevice` `マイク (Yeti Nano)`, `systemAudioEnabled` false, 6 to 30 s, spread over 10-18 to 10-26: `voice-switch.exe --enroll-speaker C:\takeda\tools\voice-switch\speaker.json <recordings>\<id>\Output.wav ...` for ids 1793010199, 1793005897, 1793004857, 1792903928, 1792882206, 1792670200, 1792537280, 1792295600. Superwhisper's `Output.wav` is already 16 kHz mono PCM16. `SG9` through `$V wav` with `fixtures/auto-speaker.json` (`auto.json` plus `speakerEnrollment`), on build 02dfa51: 4 held-out own recordings (1793006184, 1792903780, 1792535692, 1792294592) scored 0.854 to 0.933 and were handed off, and the TTS `auto-speech` fixture scored 0.125 and logged `dictation dropped: automatic audio was another speaker`. No real other person was scored, so the 0.30 threshold is still the Mac calibration.
 
-- `SG0` the gate is armed, on the live tray: `config.json` names `speakerEnrollment`, that file exists and parses, and `%LOCALAPPDATA%\voice-switch\models\3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx` exists. Pass: after a restart, every automatic recording of 3 s+ logs `speaker gate: score=`. Fail: no `speaker gate:` line at all (the key is missing), or any `unavailable, passing through` line.
+- `SG0` the gate is armed, on the live tray: `config.json` names `speakerEnrollment`, that file exists and parses, and `%LOCALAPPDATA%\voice-switch\models\3dspeaker_speech_campplus_sv_zh-cn_16k-common.onnx` exists. Pass: after a restart, every automatic recording of 3 s+ logs `speaker gate: score=`. Fail: no `speaker gate:` line at all (the key is missing), or any `unavailable, speaker not verified` line.
 - `SG1` own voice unchanged: wake and stop are not gated; an own automatic recording of 3 s+ logs `speaker gate: score=` at or above the threshold and continues to handoff.
 - `SG2`, `SG3` another voice's wake word or stop word rejected: out of scope for this gate. They are ~1 s, where EER is 14-18 %, so gating them would reject the user about one time in six.
 - `SG4` another voice inside the body is cut (implemented; same rule and log lines as the Mac, `SpeakerGate.WithoutOtherSpeakers`): 400 ms pauses delimit segments of 30 ms frames voiced above 0.1 x the 95th-percentile frame RMS; each segment of 2 s or more scoring under `speakerThreshold` is removed, unless under 1 s would remain. Expect `speaker gate: cut <ms> ms of <ms> ms in <n> segments`, and a handoff WAV shorter than `range=` by that much (`range=` stays the capture range). Measured on the Mac (30 mixes, 30 own-only clips): other speech removed mean 86 %, own speech 0.1 % in mixes and 0 % own-only. The C# core kept the same sample count as the Swift port and the numpy rule on 8 of those clips, run on a Mac. Not run on Windows.
 - `SG5` overlap keeps the user: segments under 2 s are never cut, and overlapped speech shares a segment with the user, which usually scores as the user and is kept. Measured on the shared rule 2026-10-16: another voice at 0.25x or 0.5x the user's level was never cut (0/30); at equal level 3/30 recordings had a cut that removed up to 6 % of the user's speech.
 - `SG6` accuracy report at ~1 s and 3 s+ over at least 3 thresholds; the measurement above is the first one, on sherpa-onnx.
-- `SG7` fail-open: no enrollment or a missing or failing model gives today's behavior and a `speaker gate: <stage> unavailable, passing through` line.
+- `SG7` 話者の登録設定がなければ照合を省く。設定した登録ファイルの欠落、モデルの欠落、推論失敗では `unavailable, speaker not verified` と記録する。自動録音の引き渡し、指定欄への書き込みと送信はすべて0回であることを確認する。
 - `SG8` kept audio is the original: every kept sample is bit-identical to the recording, and only whole cut segments are missing.
-- `SG9` automatic sessions (implemented): under 3 s logs `speaker gate: skipped, <ms> ms is under 3000 ms`; 3 s+ logs `speaker gate: score=<s> ms=<t>`, and below the threshold `dictation dropped: automatic audio was another speaker`.
+- `SG9` 話者登録の設定時は3秒未満なら `speaker gate: unverified`、3秒以上なら `speaker gate: score=` を確認する。未確認またはしきい値未満の自動録音は `dictation dropped: automatic speaker not verified` となり、指定欄の操作も拒否される。
 - `SG10` enrollment and matching use the same path, including whether the OS AEC was on (planned).
 
 Playback front end (Windows-specific, planned). The pass conditions now live in [playback-silence.md](./playback-silence.md) as `VO1` to `VO10`; the items below keep the history.
@@ -43,8 +43,8 @@ Run `SG0` first. Until it passes, every other `SG` item proves nothing on the li
 
 Preconditions: baseline from the index. Every `SG` item runs as `$V wav <fixture> <config>`, the same as the other features. `--output-dir` replaces Superwhisper, so these runs are safe.
 
-- `SG9`: enroll from the user's recordings, then run a 3 s+ own recording and a 3 s+ FLEURS ja clip (both 16 kHz mono PCM16, with leading and trailing silence) with an `autoIdle` config plus `speakerEnrollment`. Expect `speaker gate: score=` on both, a handoff WAV for the own one, and `dictation dropped: automatic audio was another speaker` for the other. Not run on Windows yet.
-- `SG7`: the same run with the enrollment path removed or pointing at a missing file.
+- `SG9`: enroll from the user's recordings, then run a 3 s+ own recording and a 3 s+ FLEURS ja clip (both 16 kHz mono PCM16, with leading and trailing silence) with an `autoIdle` config plus `speakerEnrollment`. Expect `speaker gate: score=` on both, a handoff WAV for the own one, and `dictation dropped: automatic speaker not verified` for the other. Not run on Windows yet.
+- `SG7` 設定を省いた試行と、存在しない登録先を設定した試行を比較し、後者では照合失敗後に入力も送信もないことを確認する。
 - `SG4`: the Mac `sg4-mix-auto` fixture (own 6 s, FLEURS 5 s, own 6 s with 0.5 s gaps) through `--input-wav` with the `SG9` config. Expect `speaker gate: score=` at or above the threshold, `speaker gate: cut`, and a handoff WAV about the FLEURS speech (3.6 s) shorter than the input. Not run on Windows yet.
 - `PB1` to `PB4` cannot be driven through `--input-wav`, because a file input has no render reference and opens no communications stream. Report them as not verified until a live harness exists.
 
@@ -56,4 +56,4 @@ Preconditions: baseline from the index. Every `SG` item runs as `$V wav <fixture
 - TTS voices are not people. The first calibration used synthetic voices and set the threshold at 0.8, which rejects the real user (real own scores are 0.25 to 0.6). Calibrate on real recordings.
 - `ResidentRuntime` / `SpeechPowerShell` receives only transcribed text, so the gate cannot score the audio there. The gate covers the `DictationRuntime` path only.
 - The OS AEC changes the waveform. A past DSP run cut a final 「す」 from the body. The app now hands off the echo-cancelled audio anyway, because on 150 s of double talk its Superwhisper text kept every sentence of the raw text and added one (`playback-silence.md` `VO2`). `VO5` (the user alone, raw vs echo-cancelled text) is the open gate for this risk.
-- An automatic session that ends on a short pause can split into recordings under 3 s, which pass unchecked.
+- 自動録音が無音で分割されて3秒を下回ると、話者登録を有効にした環境では引き渡せない。

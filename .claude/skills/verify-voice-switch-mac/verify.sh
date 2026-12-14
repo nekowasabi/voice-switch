@@ -23,7 +23,7 @@ cmd_build() {
 }
 
 # Speaker gate fixture: the model download and the user's enrollment are idempotent and never fail the build
-# (a missing model is the fail-open case, SG7). The enrollment is the user's 5 newest superwhisper recordings
+# (a configured but missing model blocks delivery, SG7). The enrollment is the user's 5 newest superwhisper recordings
 # with a transcript and 3 s or more (TTS voices calibrated the gate wrongly; --enroll-speaker rejects the whole set when one
 # clip is under 3 s); speaker/own.txt lists them so a test clip can avoid them.
 enroll_own() {

@@ -20,7 +20,7 @@ Users saw the mic HUD flash again and again with nobody talking to the app (2026
 
 **A 案を採用済み。macOS・Windows とも両性質を満たす**。修正した点滅経路は次の 2 つ。
 
-1. **待機中のフレーズ。** 雑音で `speechFrames > 0` と `phraseHAL > 0` になっても、`dictation == nil` なら `.idle`（`MacDictationSession.inFollowupWindow` と設定が追従待機を許す場合は `.followup`）。旧規則の `.hearing` は削除した。2026-12-03 から、Silero と HAL がともに 90 ms（#141 で 300 ms から短縮）声と判定したフレーズは灰色のマイク（`.waiting`）を出す（`MacDictationSession.heardVoice`）。有声の咳では出うることを利用者が認めた。録音の点（赤・青）はこの性質の対象のまま。
+1. **待機中のフレーズ。** 自動入力を有効にしていると、再生中を除き連続する2フレームの音量と Silero の声判定がそろった時点で灰色のマイク（`.waiting`）を出せる。機器の声判定が必要な場合は同時に確認する。短い隙間で点滅させず、発話が終わったら戻す。自動録音を開始する条件は直近180ミリ秒に声の判定が3回。録音の点（赤・青）と灰色の予告は別に検査する。
 2. **発声直後の自動セッション。** `voiceRecentlyActive()` により物音でセッションが開く経路は残るが、本文を聞いた自動セッションは `confirmed == false` の間、灰色のマイク（`.waiting`）だけを出す（2026-12-03 まで `.idle`）。確認後は青の `.autoRecording` / `.stopping` になる。ウェイクワードとアクションの本文待ちは `.waiting` を保つ。
 
 Windows holds both properties because `PublishPhase` shows an active automatic session only once `Confirmed(session)` (agreed words, `CheckWords`), and an idle phrase is `DictationPhase.Idle`.
