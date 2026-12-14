@@ -46,6 +46,30 @@ for n in 1...20 {
     if continuous.probe() != nil { probes.append(n) }
 }
 check(probes == [10, 20], "preroll is not elapsed speech: \(probes)")
+
+@MainActor func addressBuffers(_ partial: String, prerollMs: Int = 300) async throws -> [Int] {
+    var cfg = try JSONDecoder().decode(Config.self, from: Data(#"""
+    {"wakeWords":["開発記録"],"command":"true","earlyWakeMs":300,"dictation":{},
+     "macOS":{"actions":[{"name":"chat","wakeWords":["開発用のチャットに"],
+      "target":{"bundleID":"org.example.Chat","windowTitle":"開発","fieldIdentifier":"message"}}]}}
+    """#.utf8))
+    cfg.prerollMs = prerollMs
+    var seg = Segmenter(cfg: cfg)
+    for _ in 0..<10 { _ = seg.push([Float](repeating: 0.0001, count: frameLen)) }
+    var lengths = [Int]()
+    for frame in 1...30 {
+        _ = seg.push([Float](repeating: 0.1, count: frameLen))
+        if let next = await seg.recognizeProbe({ _ in Transcript(runs: [(partial, 0, 0.3)]) }) {
+            check(frame == (lengths.count + 1) * 10, "a restored frame must not advance the next probe")
+            lengths.append(next.samples.count / frameLen)
+        }
+    }
+    return lengths
+}
+check(try await addressBuffers("開発用") == [19, 30, 40], "keep the full 300 ms before a field address exactly once")
+check(try await addressBuffers("開発") == [19, 29, 39], "a partial shared with a non-target keeps its ordinary cut")
+check(try await addressBuffers("開発記録") == [19, 29, 39], "a different wake must not shift")
+check(try await addressBuffers("開発用", prerollMs: 0) == [10, 20, 30], "no prefix when preroll is off")
 for text in ["「音声入力」", "「音声入力」と書いて", "  「音声入力」の記述"] {
     let phrase = Transcript(runs: [(text, 0, 0.6)])
     check(wakeVerdict(phrase, sets: sets, tailSilentFrames: 6, closed: true) == nil, "quoted wake: \(text)")
