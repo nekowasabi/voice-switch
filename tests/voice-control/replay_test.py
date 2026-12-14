@@ -76,6 +76,15 @@ class ReplayTests(unittest.TestCase):
         row, = trial((650, "phase\twaiting\t630"), (1300, "playback\t18\t12"), case="video")
         self.assertFalse(row["correct"])
 
+    def test_video_stop_needs_both_phrases_and_no_early_cut(self):
+        first = [(550, "recognition\t音声入力"), (560, "phase\twaiting\t510"),
+                 (840, "phase\trecording\t810"), (1400, "playback\t40\t12")]
+        for body, reason, ok in [("今日は晴れです明日も晴れです", "Silence", True),
+                                 ("今日は晴れです", "Silence", False),
+                                 ("今日は晴れです明日も晴れです", "StandaloneStop", False)]:
+            _, row = trial(*first, (2100, "cut\t" + reason), (2400, "body\t" + body), case="video-stop")
+            self.assertEqual(row["correct"], ok)
+
     def test_auto_capture_precedes_independent_confirmation(self):
         row, = trial((570, "auto-open"), (570, "phase\twaiting\t570"),
                      (586, "show\twaiting"), (596, "draw\twaiting"),

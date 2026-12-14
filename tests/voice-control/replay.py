@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 from pathlib import Path
 import subprocess
 import sys
@@ -37,6 +38,7 @@ CASES = {
     "topic": ("", 0, "音声入力の設定を開く", 0, ""),
     "video": ("", 0, "", 0, ""),
     "video-gap": ("", 0, "", 0, ""),
+    "video-stop": (WAKE, 600, BODY + "明日も晴れです", 0, ""),
     "overlap": (WAKE, 600, BODY, 450, STOP),
     "auto": ("", 0, BODY, 0, ""),
     "auto-wake": (WAKE, 600, BODY, 450, STOP),
@@ -45,16 +47,17 @@ CASES = {
     "auto-room": ("", 0, "", 0, ""),
     "auto-clicks": ("", 0, "", 0, ""),
 }
-WITH_PLAYBACK = {"video", "video-gap", "auto-video", "auto-gap", "auto-room", "overlap"}
+WITH_PLAYBACK = {"video", "video-gap", "video-stop", "auto-video", "auto-gap", "auto-room", "overlap"}
 WHISPER = Path("Library/Application Support/voice-switch/models/ggml-large-v3-turbo-q5_0.bin")
 CONFIG = {"wakeWords": [WAKE, "音声"], "stopWords": [STOP], "earlyWakeMs": 300,
           "command": "", "dictation": {"echoCancellation": False}}
 
 
-def utterance(text, folder):
-    path = folder / (hashlib.sha256(text.encode()).hexdigest() + ".wav")
+def utterance(text, folder, speed=None, pitch=""):
+    key = f"{speed}:{pitch}:{text}" if speed or pitch else text
+    path = folder / (hashlib.sha256(key.encode()).hexdigest() + ".wav")
     if not path.exists():
-        write_wav(str(path), say(text, None, "", str(Path.home() / "render")))
+        write_wav(str(path), say(text, speed, pitch, str(Path.home() / "render")))
     clip = read_wav(str(path))
     voiced = segments(clip)
     if not voiced:
@@ -71,7 +74,41 @@ def cached(path, samples):
     return path
 
 
+def video_stop(folder):
+    """A video speaks the stop word between two phrases while the reference drops out for 780 ms."""
+    def clip(text, speed=None, pitch=""):
+        audio, first, last = utterance(text, folder, speed, pitch)
+        return audio[first:last]
+
+    ms = RATE // 1000
+    wake = [0] * (RATE // 2) + clip(WAKE)
+    start = wake + [0] * (600 * ms) + clip(BODY) + [0] * (270 * ms)
+    stop = clip(STOP, 222, "[[pbas 50]]")
+    near = start + [0] * (len(stop) + 450 * ms) + clip("明日も晴れです", 185) + [0] * RATE
+    lead = clip("次のニュースに進みます", 222, "[[pbas 50]]")
+    tail = clip("明日の予定です", 222, "[[pbas 50]]")
+    at = len(start)
+    far = (lead * (1 + at // len(lead)))[:at - 105 * ms] + [0] * (105 * ms) + stop + [0] * (200 * ms) + tail * 2
+    length = max(len(near), len(far) + 5300)
+    near.extend([0] * (length - len(near)))
+    far.extend([0] * (length - len(far)))
+    delayed = [0] * (2610 + 705) + far
+    noise = random.Random(8862351)
+    samples = []
+    for i, local in enumerate(near):
+        # Direct sound at 163 ms and two reflections 22 and 44 ms later.
+        j = i + 705
+        echo = delayed[j] + 0.3 * delayed[j - 3] - 0.18 * delayed[j - 7] + 0.1 * delayed[j - 50]
+        echo += 1.6 * (0.24 * delayed[j - 352] - 0.17 * delayed[j - 705])
+        samples.append(max(-32768, min(32767, round(0.8 * local + 0.2 * echo + noise.gauss(0, 3)))))
+    far[at:at + 780 * ms] = [0] * (780 * ms)
+    return (cached(folder / "video-stop.wav", samples), cached(folder / "video-stop-ref.wav", far),
+            {"wake": len(wake) * 1000 / RATE}, length * 1000 / RATE)
+
+
 def fixture(case, folder):
+    if case == "video-stop":
+        return video_stop(folder)
     wake, before, body, after, stop = CASES[case]
     samples, anchors = [0] * (RATE // 2), {}
     if case == "auto":
@@ -217,6 +254,8 @@ def grade(case, anchors, duration, output):
     elif not wake or (body and not stop):
         unexpected = max(len(captures), len(listening), len(openings) - int(bool(wake)))
         correct = len(openings) == int(bool(wake)) and not listening and not captures and not ends and not errors
+        if case == "video-stop":
+            correct = correct and cuts == ["Silence"] and transcript == body
         rows.append(dict(kind="none", correct=correct if complete else None, exposure_ms=duration if complete else None,
                          false_wakes=unexpected if complete else None, false_stops=len(ends) if complete else None))
     if wake or case == "auto":
@@ -248,6 +287,8 @@ def main():
         with tempfile.TemporaryDirectory(dir=folder) as home:
             config = Path(home) / "config.json"
             settings = dict(CONFIG, dictation={"echoCancellation": case in WITH_PLAYBACK})
+            if case == "video-stop":
+                settings["dictation"]["endSilenceMs"] = 3500
             if case == "auto-wake":
                 # Exercise the same gap probes as actions without a periodic wake check.
                 settings.update(earlyWakeMs=60000, whisperMode=True)
