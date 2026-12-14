@@ -135,5 +135,39 @@ func checkTiming() {
 }
 checkTiming()
 
+func checkRepeatedStop() {
+    let session = UUID()
+    func probe(_ stop: inout StopWordCheck, at ms: Int, end: Double) {
+        let t = Transcript(runs: [("入力ストップ", 0, end)])
+        let n = ms * 16
+        stop.start(at: n)
+        stop.receive((session, 1, StopWordMatch(t, words: words, sampleCount: n, window: true, clipped: false)),
+                     session: session, generation: 1)
+    }
+    var stop = StopWordCheck()
+    probe(&stop, at: 1110, end: 1.08)
+    stop.resumeSpeech(at: 1230 * 16)
+    // The new transcript still ends at 1140 ms, before "という" resumed at 1230 ms.
+    probe(&stop, at: 1410, end: 1.14)
+    check(stop.cut(sampleCount: 1470 * 16, energySilentFrames: 3) == nil, "a new recognition must not revive the previous stop")
+    check(stop.shouldEnd(silent: true, atLimit: false), "stale speech cannot hold an ordinary silence timeout")
+    probe(&stop, at: 1410, end: 1.38)
+    check(stop.cut(sampleCount: 1650 * 16, energySilentFrames: 9) == 1410 * 16, "a later final syllable can complete the stop")
+}
+checkRepeatedStop()
+
+func checkLateOnset() {
+    let quiet = [Float](repeating: 0, count: frameLen)
+    var onset = quiet
+    onset[frameLen - 1] = -0.0076
+    func wait(_ samples: [Float]) -> Bool {
+        StopWordCheck.mayBeResuming(samples, threshold: 0.005)
+    }
+    check(wait(quiet + onset), "a very late new onset can be quiet on average")
+    check(!wait(onset + quiet) && !wait(onset + onset), "a transient only buys one frame")
+    check(!wait(quiet + quiet), "do not delay a quiet end")
+}
+checkLateOnset()
+
 if failures > 0 { exit(1) }
 print("PASS stop words (\(checks) checks)")
