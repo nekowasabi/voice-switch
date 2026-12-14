@@ -49,6 +49,23 @@ let soft = foreground.map { $0 * 0.12 }
 precondition(gap.process(mic: soft, ref: silent).speechInput.recording == soft)
 
 let continuing = [Float](repeating: 0.006, count: size)
+// A tap first pads a missing callback with zeros. A new double-talk estimate
+// during that interval must not forget the matching level of the previous echo.
+var padded = primed
+for _ in 0..<24 {
+    precondition(padded.process(mic: continuing, ref: silent).playbackSuppressed, "an inaudible reference lost its echo guard")
+}
+precondition(!padded.process(mic: continuing, ref: [], voice: true).playbackSuppressed)
+
+var restarting = primed
+restarting.resetForOutputChange()
+for frame in 0..<20 {
+    let start = (warmup + frame) * size
+    let ref = Array(reference[start..<(start + size)])
+    let source = frame < 2 ? continuing : ref.map { $0 * 0.08 }
+    let result = restarting.process(mic: source, ref: ref)
+    if frame >= 8 { precondition(result.playbackSuppressed, "a new device prolonged the old echo") }
+}
 var missing = primed
 missing.resetForMissingReference()
 var hardwareVoice = missing
