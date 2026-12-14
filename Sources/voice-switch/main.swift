@@ -264,7 +264,9 @@ if mode == "--enroll-speaker" {
         Task {
             do {
                 if !Replay.enabled { try await ensureModel(Locale(identifier: listener.config.cfg.locale ?? "ja_JP")) }
-                let samples = try loadSamples(args[0]) + [Float](repeating: 0, count: Int(rate) * 5)
+                var samples = try loadSamples(args[0])
+                Replay.mark("input\t\(samples.count)")
+                samples += [Float](repeating: 0, count: Int(rate) * 5)
                 var playback: [Float]?
                 if Replay.enabled, args.count == 4 {
                     let source = try loadSamples(args[3])

@@ -240,10 +240,18 @@ func check(_ paths: [String], cfg: Config) async throws {
 /// Any audio file as 16 kHz mono float samples.
 func loadSamples(_ path: String) throws -> [Float] {
     let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
-    let raw = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
-    try file.read(into: raw)
-    let buf = convert(raw, with: AVAudioConverter(from: raw.format, to: work)!, flush: true)!
-    return Array(UnsafeBufferPointer(start: buf.floatChannelData![0], count: Int(buf.frameLength)))
+    guard let raw = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 32768),
+          let converter = AVAudioConverter(from: raw.format, to: work) else { throw CocoaError(.fileReadCorruptFile) }
+    var samples: [Float] = []
+    // Why: AVAudioFile can return a short successful read. A 12 s float WAV lost the last 512 samples.
+    while file.framePosition < file.length {
+        let remaining = file.length - file.framePosition
+        try file.read(into: raw, frameCount: AVAudioFrameCount(min(remaining, Int64(raw.frameCapacity))))
+        guard raw.frameLength > 0, let buf = convert(raw, with: converter, flush: file.framePosition >= file.length),
+              let channel = buf.floatChannelData else { throw CocoaError(.fileReadCorruptFile) }
+        samples.append(contentsOf: UnsafeBufferPointer(start: channel[0], count: Int(buf.frameLength)))
+    }
+    return samples
 }
 
 // MARK: dictation handoff
