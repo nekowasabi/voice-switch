@@ -2175,8 +2175,9 @@ final class Listener {
                 }
                 let possibleEcho = playbackActive && !capturedVoice && !echoCanceller.independent && d.heardSpeech
                     && !d.origin.isAutomatic && d.action == nil && d.sticky == nil
+                let background = !capturedVoice && !playbackActive && !seg.mixedWithPlayback && d.action == nil && d.sticky == nil
                 d.stop.observeFrame(onset: onset, speaking: speaking, possibleEcho: possibleEcho,
-                                    at: d.heardSpeech ? d.samples.count : 0)
+                                    at: d.heardSpeech ? d.samples.count : 0, backgroundRMS: background ? seg.lastRms : nil)
                 d.samples += audioFrame
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1

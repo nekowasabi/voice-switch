@@ -327,6 +327,7 @@ package struct StopWordCheck {
     private var match: StopWordMatch?
     private var sileroSawVoice = false
     private var sileroSilentMs = 0
+    private var background: (rms: Float, since: Int, quietMs: Int)?
     package private(set) var pending = false
     package var heard: Bool { match != nil }
     package var proposedCut: Int? { match?.cut }
@@ -353,9 +354,10 @@ package struct StopWordCheck {
         pending = false
         match = nil
         sileroSilentMs = 0
+        background = nil
     }
 
-    package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int) {
+    package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int, backgroundRMS: Float? = nil) {
         // Why: a lone echo after a recognized stop was mistaken for a new word. Always cancel the old result.
         if let start = unverifiedOnset {
             unverifiedOnset = nil
@@ -365,9 +367,16 @@ package struct StopWordCheck {
             unverifiedOnset = possibleEcho && heard ? sample : nil
             resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
         }
+        if let rms = backgroundRMS, rms > 0, rms <= 0.01 {
+            if let floor = background, abs(floor.rms - rms) <= floor.rms * 0.15 { return }
+            background = (rms, sample, 0)
+        } else {
+            background = nil
+        }
     }
 
     package mutating func noteSilero(_ p: Float, threshold: Float, energy: Bool) {
+        if p < 0.1, sileroSawVoice { background?.quietMs += 32 } else { background = nil }
         if p >= threshold {
             // Silero often stays high after the last syllable. Only new speech invalidates a quiet candidate.
             if !sileroSawVoice || energy || sileroSilentMs > 0 { resumeSpeech() }
@@ -433,7 +442,12 @@ package struct StopWordCheck {
             }
         }
         // Why: a settled word timestamp and Silero silence preceded a correction by 210 ms, including after a long body.
-        if canSend || sampleCount > Segmenter.stopWindowLimit, energySilentFrames * frameLen < Int(rate) / 4 { return nil }
+        let pause = Int(rate) / 4
+        if canSend || sampleCount > Segmenter.stopWindowLimit, energySilentFrames * frameLen < pause {
+            // Why: a steady fan can keep energy high indefinitely. Never use this exception to authorize a send.
+            guard !canSend, let tail = match.tail, let background, background.quietMs >= 250,
+                  sampleCount - max(checkedSamples - tail, background.since) >= pause else { return nil }
+        }
         guard match.window, let tail = match.tail else { return match.cut }
         // Why: continue counting observed silence during recognition rather than recognizing the same word again.
         // Why: a release probe may precede the first full quiet frame. A clipped window never probes early.
