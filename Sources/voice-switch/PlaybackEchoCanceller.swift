@@ -145,6 +145,7 @@ public struct PlaybackEchoCanceller: Sendable {
     private var dtdHangover = 0
     private var blocksSinceLock = 0
     private var refEnvPow: Float = 0
+    private var gap = ReferenceGap()
 
     private static let fft512 = Radix2FFT(size: 512)
     private static let fft8192 = Radix2FFT(size: 8192)
@@ -204,6 +205,14 @@ public struct PlaybackEchoCanceller: Sendable {
         dtdHangover = 0
         blocksSinceLock = 0
         refEnvPow = 0
+        gap = ReferenceGap()
+    }
+
+    package mutating func resetForMissingReference() {
+        // Why: a stalled tap invalidates samples and filter weights, but not the level of the echo just heard.
+        let recent = gap
+        reset()
+        gap = recent
     }
 
     package mutating func resetForOutputChange() {
@@ -214,7 +223,45 @@ public struct PlaybackEchoCanceller: Sendable {
         refHistory = previous
     }
 
-    public mutating func process(mic: [Float], ref: [Float]) -> EchoFrameResult {
+    private struct ReferenceGap {
+        var peak: Float = 0
+        var remaining = 0
+        var quiet = 0
+        var holding = false
+
+        mutating func suppress(_ frame: EchoFrameResult, matched: Bool, audible: Bool, voice: Bool) -> Bool {
+            let count = frame.cleaned.count
+            guard !voice, count > 0 else { self = ReferenceGap(); return false }
+            quiet = frame.micRms < speechFloor ? min(4800, quiet + count) : 0
+            if frame.playbackActive && (!holding || matched) {
+                guard frame.playbackSuppressed && matched else { self = ReferenceGap(); return false }
+                if audible { peak = max(peak, frame.micRms) }
+                remaining = quiet < 4800 ? 24000 : 0
+                holding = false
+                return false
+            }
+            // Why: stopping reference callbacks during a sentence used to expose the video as a new voice.
+            // Release on a 3 dB rise, 300 ms of silence, or 1.5 s without a fresh match at 16 kHz.
+            guard remaining > 0, peak >= speechFloor, frame.micRms * frame.micRms <= 2 * peak * peak else {
+                self = ReferenceGap()
+                return false
+            }
+            remaining = quiet >= 4800 ? 0 : remaining - count
+            holding = true
+            return true
+        }
+    }
+
+    public mutating func process(mic: [Float], ref: [Float], voice: Bool = false) -> EchoFrameResult {
+        let frame = cancel(mic: mic, ref: ref)
+        guard gap.suppress(frame, matched: delayLocked && matchedDelay != nil,
+                           audible: frame.refRms >= config.silenceRefRms, voice: voice) else { return frame }
+        return EchoFrameResult(cleaned: frame.cleaned, vadAudio: frame.vadAudio, playbackActive: true,
+                               playbackSuppressed: true, doubleTalk: false, refRms: frame.refRms,
+                               micRms: frame.micRms, residualRms: frame.residualRms, erleDb: frame.erleDb, delaySamples: frame.delaySamples)
+    }
+
+    private mutating func cancel(mic: [Float], ref: [Float]) -> EchoFrameResult {
         let count = mic.count
         let micRms = Self.rms(mic)
         let refRms = Self.rms(ref)

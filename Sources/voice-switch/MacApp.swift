@@ -1877,11 +1877,13 @@ final class Listener {
             if Replay.enabled { replaySamples += rawFrame.count }
             let generation = currentGeneration
             switch reference?.reset {
-            case .clear: echoCanceller.reset()
+            case .clear:
+                if reference?.samples == nil { echoCanceller.resetForMissingReference() }
+                else { echoCanceller.reset() }
             case .outputChanged: echoCanceller.resetForOutputChange()
             case nil: break
             }
-            let echo = reference?.samples.map { echoCanceller.process(mic: rawFrame, ref: $0) }
+            let echo = reference.map { echoCanceller.process(mic: rawFrame, ref: $0.samples ?? [], voice: capturedVoice) }
             let playbackActive = echo?.playbackActive == true
             let playbackSuppressed = echo?.playbackSuppressed == true
             let halRequired = !playbackActive && voiceActivity.withLock { $0.device != 0 } && config.cfg.dictation?.echoCancellation != false
