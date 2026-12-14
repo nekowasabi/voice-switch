@@ -170,7 +170,7 @@ await check("「送信するな」と入れて送信", ["focus", "write 送信�
 for correction in ["送信するな。", "送信しなくていい。", "やめて、", "やっぱり別の人に、", "開発用のチャットではなく総務に、"] {
     await check(correction + "本文と入れて送信", [], success: false)
 }
-for correction in ["送信はしません。", "送信を保留。", "いったん送信保留、", "転送は見送ります。", "送りません。", "いいえ、総務に"] {
+for correction in ["送信はしません。", "送信を保留。", "保留にして", "一旦保留してください。", "いったん送信保留、", "転送は見送ります。", "送りません。", "いいえ、総務に"] {
     await check(correction + "本文と入れて送信", [], success: false)
 }
 await check("「送信は保留」と入れて送信", ["focus", "write 送信は保留", "Meta+Enter"], success: true)

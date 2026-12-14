@@ -89,7 +89,7 @@ internal static class VoiceTargetTests
         foreach (var correction in new[] { "送信するな。", "送信しなくていい。", "やめて、", "やっぱり別の人に、", "開発用のチャットではなく総務に、" })
             if (VoiceTargetCommand.Parse(correction + "本文と入れて送信") is not null) return false;
         if (VoiceTargetCommand.Parse("「送信するな」と入れて送信") != new VoiceTargetCommand("送信するな", true)) return false;
-        foreach (var correction in new[] { "送信はしません。", "送信を保留。", "いったん送信保留、", "転送は見送ります。", "送りません。", "いいえ、総務に" })
+        foreach (var correction in new[] { "送信はしません。", "送信を保留。", "保留にして", "一旦保留してください。", "いったん送信保留、", "転送は見送ります。", "送りません。", "いいえ、総務に" })
             if (VoiceTargetCommand.Parse(correction + "本文と入れて送信") is not null) return false;
         if (VoiceTargetCommand.Parse("「送信は保留」と入れて送信") != new VoiceTargetCommand("送信は保留", true)) return false;
         foreach (var (phrase, send) in new[] { ("と入れて送ってください", true), ("を入れて送信してください", true),

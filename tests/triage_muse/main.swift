@@ -121,7 +121,7 @@ func checkRoutes() throws {
               using: #""computer_change":{"command":"display","heavy":false}"#)
     try check("画面を明るくして。送信はしません", ["kind_computer_change": 0.95], .review, [],
               using: #""computer_change":{"command":"display","heavy":false}"#)
-    for withdrawal in ["送信保留", "転送は見送ります", "送りません", "送信をいたしません"] {
+    for withdrawal in ["送信保留", "保留にして", "保留してください", "転送は見送ります", "送りません", "送信をいたしません"] {
         try check("天気を調べて。" + withdrawal, lookup, .review, [])
     }
     try check("いいえ、総務に天気を調べて", lookup, .review, [])

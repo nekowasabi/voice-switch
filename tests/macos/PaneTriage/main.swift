@@ -18,10 +18,12 @@ history.journal = DictationJournal.open(journalPath, log: { print("journal: \($0
 var triaged: Set<UUID> = []
 history.onTriageEntry = { entry, _, _, _ in triaged.insert(entry.id) }
 
-for denied in ["送信保留", "送信はしません", "送りません", "転送を見送ります", "送らないで", "「閉じていない"] {
+for denied in ["送信保留", "保留にして", "送信はしません", "送りません", "転送を見送ります", "送らないで", "「閉じていない"] {
     precondition(deliveryInstruction(denied) == nil)
 }
 precondition(deliveryInstruction("「送信は保留」と書いて") != nil)
+precondition(deliveryInstruction("保留にしていた件を進めて") != nil)
+precondition(deliveryInstruction("「保留にして」と書いて") != nil)
 precondition(deliveryInstruction("「本文の『取り消し』は引用」と書いて") != nil)
 
 let cancelled = UUID()
