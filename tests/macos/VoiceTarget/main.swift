@@ -137,6 +137,10 @@ await check("修正を確認しましたと入れて、送らないでくださ�
 await check("取消、修正を確認しましたと入れて送信", [], success: false)
 await check("「取消」と入れて", ["write 取消"], success: true)
 await check("キャンセル、違う人にメモと入れて送って", [], success: false)
+await check("「送信するな」と入れて送信", ["focus", "write 送信するな", "Meta+Enter"], success: true)
+for correction in ["送信するな。", "送信しなくていい。", "やめて、", "やっぱり別の人に、", "開発用のチャットではなく総務に、"] {
+    await check(correction + "本文と入れて送信", [], success: false)
+}
 await check("「送らないで」と入れて送信", ["focus", "write 送らないで", "Meta+Enter"], success: true)
 await check("「A、B! と入れて送信」と入れて", ["write A、B! と入れて送信"], success: true)
 await check("、修正を確認しましたと、入れて送信。", sent, success: true)
