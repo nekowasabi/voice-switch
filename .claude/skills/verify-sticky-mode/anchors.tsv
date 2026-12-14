@@ -1,5 +1,6 @@
-CaptureTmux	if kind != .secure, let pane = stickyTmuxPane(terminalPID: pid) {
-CaptureTmuxClients	executable: tmuxExecutable, args: ["list-clients", "-F", "#{client_pid} #{client_activity} #{pane_id}"]
+CaptureTmux	kind = stickyCaptureKind(kind, bundleID: bundle, panes: panes, windows: windows)
+CaptureTmuxClients	executable: tmuxExecutable, args: ["list-clients", "-F", "#{client_pid} #{pane_id}"]
+CapturePaneID	let paneID = kind == .tmux ? panes.first : nil
 CaptureLog	log("sticky: captured kind=\(kind) app=\(bundle ?? "-") pane=\(paneID ?? "-") enter=\(session.enter)")
 TmuxPaste	stickyTmux(["paste-buffer", "-p", "-d", "-b", buffer, "-t", id])
 TmuxEnter	if !session.enter || stickyTmux(["send-keys", "-t", pane, "Enter"]) {

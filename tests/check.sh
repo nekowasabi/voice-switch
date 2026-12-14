@@ -62,9 +62,9 @@ model "tla+ mic fallback" sh .claude/skills/verify-mic-fallback/check.sh
 model "tla+ mic live (zeros)" sh .claude/skills/verify-mic-live/check.sh .claude/skills/verify-mic-live/MicLive.tla Design
 model "tla+ mic port (windows)" sh .claude/skills/verify-mic-port-windows/check.sh .claude/skills/verify-mic-port-windows/MicPortWindows.tla Design
 model "tla+ sticky delivery" sh .claude/skills/verify-sticky-mode/check.sh
-# Why: these prove the models above still catch a removed guard, and that finding F1 still stands (R11: nothing ran them).
+# Why: removing a guard, including the F1 terminal guard, must still produce a counterexample.
 model "tla+ sticky breaks" sh .claude/skills/verify-sticky-mode/break.sh
-model "tla+ sticky finding F1" sh .claude/skills/verify-sticky-mode/finding.sh
+model "tla+ sticky field fallback regression" sh .claude/skills/verify-sticky-mode/finding.sh
 model "tla+ hud blip break" sh .claude/skills/verify-hud-blip/break.sh
 model "tla+ boundary (mac utterance)" sh .claude/skills/verify-voice-switch-mac/boundary/check.sh
 model "tla+ boundary break" sh .claude/skills/verify-voice-switch-mac/boundary/break.sh

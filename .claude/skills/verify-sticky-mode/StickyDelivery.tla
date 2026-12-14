@@ -1,6 +1,6 @@
 ---- MODULE StickyDelivery ----
 \* Where sticky delivery puts the text, compared with where the user was typing when the wake word fired.
-\* Code: Sources/voice-switch/MacApp.swift, functions captureStickyTarget, stickyTmuxPane, deliverSticky,
+\* Code: Sources/voice-switch/MacApp.swift, functions captureStickyTarget, stickyTmuxPanes, deliverSticky,
 \* stickyPasteToPane, stickyFrontIs, stickyFocusIs, and the local stillTarget inside deliverSticky.
 \* Two apps: "term" (a terminal whose one AX text area "ta" shows tmux panes p1/p2) and "notes"
 \* (a native app with text fields f1, f2 and a secure field "sec"). The user may switch app, pane, or field,
@@ -8,8 +8,7 @@
 EXTENDS Naturals
 
 CONSTANTS
-  MISS,         \* TRUE: stickyTmuxPane may return nil in a terminal that runs tmux (tmux not on the app's PATH,
-                \*       list-clients over its 400 ms cap, or a client that is not a descendant of the terminal).
+  MISS,         \* Missing or ambiguous pane lookups always occur. TRUE restores the unsafe field fallback.
   CHECK_FRONT,  \* stickyFrontIs and the frontmost-pid half of stillTarget. FALSE only in BreakFront.cfg.
   CHECK_FOCUS,  \* stickyFocusIs in the guard and in stillTarget. FALSE only in BreakFocus.cfg.
   ENTER_GATE,   \* session.enter (macOS.stickyEnterApps) gates Return. FALSE only in BreakEnter.cfg.
@@ -69,12 +68,12 @@ ClosePane ==
   /\ UNCHANGED <<front, notesFocus>> /\ UNCHANGED User
 
 \* ---- the code ----
-\* captureStickyTarget: secure first, then a tmux client under the frontmost app, else the AX text field.
+\* Known terminals require a unique local pane. A normal app uses its AX field.
 Wake ==
   /\ pc = "idle"
   /\ intent' = Here
   /\ \E k \in (IF SecureNow THEN {"secure"}
-               ELSE IF front = "term" THEN (IF MISS THEN {"tmux", "field"} ELSE {"tmux"})
+               ELSE IF front = "term" THEN {"tmux", IF MISS THEN "field" ELSE "noField"}
                ELSE {"field"}) :
        /\ kind' = k
        /\ cap' = Loc(front, FocusOf(front), IF k = "tmux" THEN pane ELSE None)
@@ -91,7 +90,7 @@ TextReady ==
 \* deliverSticky: secureNow refuses before either path.
 Check ==
   /\ pc = "check"
-  /\ IF kind = "secure" \/ SecureNow THEN Fallback
+  /\ IF kind \in {"secure", "noField"} \/ SecureNow THEN Fallback
      ELSE /\ pc' = IF kind = "tmux" THEN "tmuxPaste" ELSE "activate"
           /\ UNCHANGED <<front, notesFocus, pane, closed, kind, cap, intent, pastes, landed, entered>>
 

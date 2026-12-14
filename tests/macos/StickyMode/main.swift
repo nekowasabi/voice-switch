@@ -14,6 +14,18 @@ func run(_ s: StickyState, _ events: StickyEvent...) -> StickyState {
 let off = StickyState.initial(on: false)
 let on = StickyState.initial(on: true)
 
+for bundle in ["com.mitchellh.ghostty", "com.github.wez.wezterm", "com.googlecode.iterm2", "com.apple.Terminal"] {
+  let miss = stickyCaptureKind(.field, bundleID: bundle, panes: [], windows: 1)
+  let stopped = run(on, .start(miss), .speech, .stop(true))
+  check(miss == .noField && !stickyMayPaste(stopped) && !stickyMayEnter(stopped), "missing tmux client: \(bundle)")
+  check(stickyCaptureKind(.field, bundleID: bundle, panes: ["%1"], windows: 1) == .tmux, "one pane: \(bundle)")
+}
+check(stickyCaptureKind(.field, bundleID: "notes", panes: [], windows: 2) == .field, "ordinary text area")
+check(stickyCaptureKind(.field, bundleID: nil, panes: ["%1", "%2"], windows: 1) == .noField, "multiple clients")
+check(stickyCaptureKind(.field, bundleID: nil, panes: ["%1"], windows: 2) == .noField, "ambiguous window")
+check(stickyCaptureKind(.noField, bundleID: nil, panes: ["%1"], windows: 0) == .noField, "unknown window")
+check(stickyCaptureKind(.secure, bundleID: nil, panes: ["%1"], windows: 1) == .secure, "secure before tmux")
+
 check(stickyEnabled(configFlag: nil, override: nil) == false, "absent config is off")
 check(stickyEnabled(configFlag: false, override: nil) == false, "false config is off")
 check(stickyEnabled(configFlag: true, override: nil) == true, "config turns sticky on")
