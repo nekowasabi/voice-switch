@@ -218,12 +218,20 @@ if mode == "--enroll-speaker" {
     }
     let config = try ConfigFile(path: configPath, strict: Replay.enabled)
     if Replay.enabled {
-        // The simulation only accepts plain dictation. Actions, auto-recording and miss capture have external effects.
-        guard let dc = config.cfg.dictation, dc.noWakeWord == nil, dc.missCaptureDir == nil, dc.superwhisperMode == nil,
+        guard let dc = config.cfg.dictation, dc.missCaptureDir == nil,
+              (dc.noWakeWord == nil && dc.superwhisperMode == nil) ||
+                (dc.noWakeWord?.enabled == true && dc.superwhisperMode == "replay"),
               dc.triage == nil, config.cfg.macOS == nil, config.cfg.macrowhisper == nil,
               SpeakerGate.evaluator(config.cfg) == nil,
+              dc.excludeBundleIDs?.isEmpty != false,
               config.cfg.skipWhileMicInUseBy?.isEmpty != false else {
             log("replay: expected plain wake-word dictation"); exit(1)
+        }
+        if dc.noWakeWord != nil {
+            guard ProcessInfo.processInfo.environment["VOICE_SWITCH_DISABLE_SPEECH_CPP"] == "1",
+                  FileManager.default.fileExists(atPath: WhisperGate.modelPath) else {
+                log("replay: automatic capture needs the isolated local Whisper model"); exit(1)
+            }
         }
     }
     let fallback = fixture == nil ? nil : fixtureHome?.appendingPathComponent("Library/Application Support/voice-switch/journal").path

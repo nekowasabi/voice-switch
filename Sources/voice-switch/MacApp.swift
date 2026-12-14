@@ -2151,7 +2151,8 @@ final class Listener {
             let halRequired = !playbackActive && voiceActivity.withLock { $0.device != 0 } && config.cfg.dictation?.echoCancellation != false
             let longEnough = session.readyForAutomaticStart(halRequired: halRequired, sileroAvailable: silero.isAvailable, minSpeechMs: config.cfg.minSpeechMs)
             let modeSet = !(config.cfg.dictation?.superwhisperMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            let idle = speaking && longEnough && modeSet && !session.inOtherSpeakerCooldown ? MacInputActivity.idleSeconds() : nil
+            let idle = speaking && longEnough && modeSet && !session.inOtherSpeakerCooldown
+                ? (Replay.enabled ? 0 : MacInputActivity.idleSeconds()) : nil
             let origin = idle.flatMap { NoWakePolicy.onSpeech(options, idleSeconds: $0, inFollowupWindow: session.inFollowupWindow) }
             if speaking {
                 session.phraseOutcome = !longEnough ? "shorter than minSpeechMs"
@@ -2175,6 +2176,7 @@ final class Listener {
                         // Finish only: the user is mid-task elsewhere and their Escape belongs to that app. The finish key is the manual
                         // stop for when the stop word is misheard.
                         dictation = Dictation(samples: samples, generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, origin: origin)
+                        if Replay.enabled { Replay.mark("auto-open") }
                         Hotkeys.begin(finishOnly: true)
                         log("dictation session: automatic \(origin.fields) \(sidField(dictation?.sessionID))")
                         endPhrase("session opened \(sidField(dictation?.sessionID))")
@@ -2825,8 +2827,12 @@ enum DirectRunEnd { case done, failed, cancelled, superseded }
 /// Floating label at the top of the screen while a dictation is open; the menu bar may be hidden.
 final class HUD {
     private let glyphView = HUDGlyphView()
-    private lazy var panel: NSPanel = {
-        let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    private let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 64, height: 40),
+                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+
+    init() {
+        let p = panel
+        p.animationBehavior = .none
         p.level = .statusBar
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         p.ignoresMouseEvents = false
@@ -2852,8 +2858,8 @@ final class HUD {
             glyphView.heightAnchor.constraint(equalToConstant: 22),
         ])
         p.contentView = bg
-        return p
-    }()
+        bg.layoutSubtreeIfNeeded()
+    }
 
     private var shown = 0
     private var phase = Listener.Phase.idle
@@ -2941,7 +2947,7 @@ final class HUD {
         // Follow the focused window even when the pointer remains on another display.
         let screen = NSScreen.main ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
         guard let area = screen?.visibleFrame else { return }
-        let size = NSSize(width: 64, height: 40)
+        let size = panel.frame.size
         panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 12, width: size.width, height: size.height), display: true)
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
