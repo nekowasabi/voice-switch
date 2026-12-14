@@ -25,10 +25,15 @@ Review ==
     /\ words' \in (IF words = "pass" THEN {"pass"} ELSE Results)
     /\ phase' = IF Ready /\ Accept(voice') /\ Accept(words') THEN "handoff" ELSE "drop"
     /\ UNCHANGED <<played, required, independent>>
+Wake ==
+    /\ phase = "live" /\ (Ready \/ Fault = "promote")
+    /\ phase' = "wake"
+    /\ UNCHANGED <<played, required, words, voice, independent>>
 Rearm ==
     /\ phase # "live" /\ phase' = "live" /\ played' = FALSE /\ required' = FALSE
     /\ words' = "pending" /\ voice' = "pending" /\ independent' = FALSE
-Next == Frame \/ Probe \/ Review \/ Rearm
+Next == Frame \/ Probe \/ Review \/ Wake \/ Rearm
+NoPlaybackWake == phase = "wake" /\ played => independent
 PlaybackVerified ==
     phase = "handoff" /\ played => independent /\ voice = "pass" /\ words = "pass"
 NegativeBlocks ==

@@ -95,11 +95,35 @@ func hasIndependentVoice(_ fresh: Set<Int>) -> Bool {
         _ = segment.push([Float](repeating: 0.1, count: frameLen), playback: true, detectedVoice: true, independent: fresh.contains(n))
     }
     check(segment.commandAllowed, "explicit stop words still use the voice gate")
+    check(segment.wakeAllowed == segment.heardIndependent, "a known video voice cannot start or replace a recording")
     return segment.heardIndependent
 }
 check(!hasIndependentVoice([]), "an echo tail can keep the speech detector active")
 check(!hasIndependentVoice([1, 7]), "isolated reflections cannot confirm a local voice")
 check(hasIndependentVoice([1, 6]), "two independent frames in 180 ms can confirm the source")
+
+func checkUnverifiedPlayback() {
+    var session = MacDictationSession(), segment = Segmenter(cfg: config)
+    let old = [Float](repeating: 0.07, count: frameLen), fresh = [Float](repeating: 0.17, count: frameLen)
+    for _ in 0..<30 {
+        _ = segment.push(old, playback: true, detectedVoice: true)
+        session.noteSpeech(energy: true, hal: false, voice: true, rms: 0.07)
+        session.appendRecent(old, prerollMs: nil, sourceReady: segment.sourceReady)
+        check(!segment.wakeAllowed && !segment.sourceReady, "a 900 ms echo cannot supply an independent voice")
+    }
+    check(session.recent.count <= 11 * frameLen, "only preroll may be retained before verifying playback")
+    session.holdPhraseForVoice()
+    session.finishIdlePhrase(sourceReady: segment.sourceReady)
+    for _ in 0..<15 { _ = segment.push([Float](repeating: 0, count: frameLen)) }
+    for _ in 0..<3 {
+        _ = segment.push(fresh, playback: true, detectedVoice: true, independent: true)
+        session.noteSpeech(energy: true, hal: false, voice: true, rms: 0.17)
+        session.appendRecent(fresh, prerollMs: nil, sourceReady: segment.sourceReady)
+    }
+    check(segment.wakeAllowed && segment.sourceReady, "the next voice remains available during playback")
+    check(session.takeHeldPhrase().isEmpty && session.recent == fresh + fresh + fresh, "the new voice cannot approve the old video")
+}
+checkUnverifiedPlayback()
 
 @MainActor func addressBuffers(_ partial: String, prerollMs: Int = 300) async throws -> [Int] {
     var cfg = try JSONDecoder().decode(Config.self, from: Data(#"""
