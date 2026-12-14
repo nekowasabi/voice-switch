@@ -77,6 +77,30 @@ public struct Segmenter {
     /// accumulated since the last probe, so the caller can run STT before the hangover. nil when off or not due.
     private var lastProbe = 0
     private var pendingBare: Transcript?
+    private var prediction: (word: String, end: Double, expires: Double)?
+    // HAL can hold voice across a gap. Use that gap for recognition only, never as a verdict.
+    private var heldGap: Bool {
+        silent == 0 && energySilent == 2 && voiceSilentMs == 0
+            && levelCount - energySilent >= frames(ms: cfg.minSpeechMs ?? 300)
+    }
+    private var lastEnergyEnd: Double { Double((utt.count - energySilent) * frameLen) / rate }
+    // A dropout can leave a stable transcript too. Require the last voiced frame to fade
+    // over three 10 ms windows, with at least a halving of RMS before the gap.
+    private var predictionFaded: Bool? {
+        guard let prediction, !skipping, (1..<Self.prefixGapFrames).contains(energySilent),
+              lastEnergyEnd <= prediction.expires, utt.count > energySilent else { return nil }
+        let frame = utt[utt.count - energySilent - 1]
+        let n = frame.count / 3
+        let gap = utt[utt.count - energySilent]
+        guard n >= 2, !gap.isEmpty else { return false }
+        func power(_ part: ArraySlice<Float>) -> Float {
+            part.reduce(0) { $0 + $1 * $1 } / Float(part.count)
+        }
+        let start = power(frame.prefix(n)), middle = power(frame[n..<(2 * n)]), end = power(frame.suffix(n))
+        // A gap starting inside the frame also looks like a fade. Its last 5 ms must still rise above the gap.
+        return start > middle && middle > end && start >= 4 * end && power(frame.suffix(n / 2)) > 2 * power(gap[...])
+    }
+    private var rechecking: Bool { energySilent == 1 && voiceSilentMs == 0 && predictionFaded == true }
     private var quietVoiceResumed = false
     /// Silence that closes a wake word which is also the start of a longer one ("音声" / "音声入力"). 150 ms is longer
     /// than the ~90 ms gaps inside 音声入力, so "音声" followed by this much silence is the whole word.
@@ -94,6 +118,7 @@ public struct Segmenter {
         if p >= 0.5 {
             if voiceSilentMs != 0 {
                 pendingBare = nil
+                prediction = nil
                 quietVoiceResumed = energySilent > 0
             }
             voiceSilentMs = 0
@@ -110,7 +135,11 @@ public struct Segmenter {
     public var probeSilentFrames: Int {
         // A quiet syllable heard only by Silero interrupts the gap that energy alone still counts.
         if quietVoiceResumed { return (voiceSilentMs ?? 0) / 30 }
-        if voiceSilentMs == 0, silent < Self.prefixGapFrames { return 0 }
+        if predictionFaded == false { return 0 }
+        if rechecking, let prediction, let end = pendingBare?.runs.last?.end,
+           end >= prediction.end, end < lastEnergyEnd { return 1 }
+        // A Silero release older than the last energy cannot confirm the gap before the last syllable.
+        if let ms = voiceSilentMs, ms == 0 || ms / 30 > energySilent, silent < Self.prefixGapFrames { return 0 }
         return max(silent, (voiceSilentMs ?? 0) / 30)
     }
 
@@ -120,7 +149,7 @@ public struct Segmenter {
         guard cfg.earlyWakeMs != nil || !(cfg.macOS?.actions ?? []).isEmpty, !utt.isEmpty, !skipping else { return nil }
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
         guard utt.count >= minFrames else { return nil }
-        let gap = silent == 2 || silent == Segmenter.prefixGapFrames || voiceEdge
+        let gap = heldGap || rechecking || silent == 2 || silent == Segmenter.prefixGapFrames || voiceEdge
         guard gap || cfg.earlyWakeMs.map({ utt.count - lastProbe >= frames(ms: $0) }) == true else { return nil }
         lastProbe = utt.count
         return Array(utt.joined())
@@ -132,10 +161,12 @@ public struct Segmenter {
         guard let samples = probe() else { return nil }
         if let pendingBare { return (samples, pendingBare, true) }
         let tr = try await recognize(samples)
-        if energySilent > 0, silent > 0 || (voiceSilentMs ?? 0) > 0 {
+        if rechecking, tr.text != prediction?.word { return nil }
+        if energySilent > 0, heldGap || rechecking || silent > 0 || (voiceSilentMs ?? 0) > 0 {
             let text = tr.text
             if wakeSets(cfg).contains(where: { $0.words.map(normalize).contains(text) }) { pendingBare = tr }
         }
+        if heldGap { return nil }
         return (samples, tr, false)
     }
 
@@ -145,7 +176,7 @@ public struct Segmenter {
     /// Drop the open utterance after an early wake fired, so the hangover does not report it a second time.
     public mutating func reset() {
         utt = []; ring = []; skipping = false; silent = 0; energySilent = 0; lastProbe = 0
-        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false
+        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false; prediction = nil
     }
 
     public mutating func push(_ f: [Float], voice: Bool = false) -> Event? {
@@ -155,6 +186,17 @@ public struct Segmenter {
         let maxFrames = Int((cfg.maxSeconds ?? 2.5) * rate) / frameLen
         let speech = isSpeech(f, voice: voice)
         lastWasSpeech = speech
+        if lastWasEnergy && energySilent > 0 {
+            prediction = nil
+            // Why: a run ending at the buffer edge may predict a missing final syllable. Recheck
+            // the next gap only within one such run and require a fresh match with a settled end.
+            if voiceSilentMs == 0, let bare = pendingBare, let last = bare.runs.last,
+               let start = last.start, let end = last.end, start > 0, start < end,
+               !normalize(last.text).isEmpty, (end * rate).rounded() == Double(lastProbe * frameLen),
+               wakeVerdict(bare, sets: wakeSets(cfg), tailSilentFrames: 1, closed: false) != nil {
+                prediction = (bare.text, end, end + (end - start))
+            }
+        }
         if lastWasEnergy || (voice && silent > 0) {
             pendingBare = nil
             quietVoiceResumed = false
@@ -164,6 +206,7 @@ public struct Segmenter {
             if ring.count > preroll { ring.removeFirst() }
             if speech {
                 utt = ring
+                lastProbe = ring.count - 1
                 silent = 0
                 energySilent = lastWasEnergy ? 0 : 1
                 levelSum = Double(lastRms)
@@ -196,7 +239,7 @@ public struct Segmenter {
         let done = !skipping && utt.count - hangover >= minFrames ? Event.utterance(Array(utt.joined()))
             : skipping && !tailFrames.isEmpty ? Event.tail(Array(tailFrames.joined())) : nil
         utt = []; ring = []; tailFrames = []; skipping = false; lastProbe = 0
-        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false
+        levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false; prediction = nil
         return done
     }
 }
@@ -227,6 +270,7 @@ public struct WakeVerdict {
 /// The one wake judgment for probes (closed false, tail silence so far) and whole utterances (closed true).
 /// An over-cap head is a probe with no tail silence. Mirrors DictationBoundaries.Verdict in VoiceSwitch.Windows.Core.
 public func wakeVerdict(_ tr: Transcript, sets: [WakeSet], tailSilentFrames: Int, closed: Bool) -> WakeVerdict? {
+    guard !tr.beginsWithQuote else { return nil }
     let all = sets.flatMap(\.words)
     let text = tr.text
     let bare = sets.first { $0.words.map(normalize).contains(text) }.map { WakeVerdict(action: $0.action, sticky: $0.sticky) }

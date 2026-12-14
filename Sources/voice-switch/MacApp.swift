@@ -1779,6 +1779,7 @@ final class Listener {
         var target = Replay.enabled ? nil : NSWorkspace.shared.frontmostApplication
         /// Frames during which the mic hears our own confirmation sound, so it cannot count as the text starting.
         var deafFrames = 0
+        var awaitingWakeRelease = false
         var action: WakeAction? = nil
         let origin: WakeOrigin
         let transcriptPolicy: AutomaticTranscriptPolicy
@@ -2073,7 +2074,9 @@ final class Listener {
                 }
                 guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
                 if !d.heardSpeech {
-                    let voice = silero.isAvailable ? sileroProbs.contains { $0 >= SpeechGate.threshold } : nil
+                    // HAL and Silero may both still be reacting to the wake word. New energy can start the body immediately.
+                    if sileroProbs.contains(where: { $0 < 0.35 }) { d.awaitingWakeRelease = false }
+                    let voice = silero.isAvailable ? !d.awaitingWakeRelease && sileroProbs.contains { $0 >= SpeechGate.threshold } : nil
                     if MacDictationSession.startsBody(energy: energy, hal: hal, voice: voice, chime: d.deafFrames > 0) {
                         // Drop the wait before the text, keeping a preroll so the first syllable is whole.
                         d.samples = Array(d.samples.suffix(frames(ms: config.cfg.prerollMs ?? 300) * frameLen + frameLen))
@@ -2198,6 +2201,7 @@ final class Listener {
                 if earlyAction?.target == nil, config.cfg.dictation?.noWakeWord?.enabled != true { log("early: \(tr.text)\(earlyAction.map { " action=\($0.name)" } ?? "")  [buf \(buf.count * 1000 / Int(rate)) ms, stt \(stt) ms]") }
                 let stickyCapture: StickySession? = early.sticky ? await MainActor.run { captureStickyTarget(config.cfg.macOS) } : nil
                 guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
+                let awaitingWakeRelease = seg.voiceSilentMs == 0
                 seg.reset()
                 if let start {
                     dictation = Dictation(samples: trimmed(buf, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, action: earlyAction, sticky: stickyCapture)
@@ -2205,6 +2209,7 @@ final class Listener {
                     Hotkeys.begin()
                 } else if config.cfg.dictation != nil || earlyAction != nil {
                     dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: earlyAction, sticky: stickyCapture)
+                    dictation?.awaitingWakeRelease = awaitingWakeRelease
                     if earlyAction != nil, UserDefaults.standard.bool(forKey: soundKey) {
                         actionWakeChime?.play()
                         dictation?.deafFrames = frames(ms: 600)
@@ -2241,7 +2246,7 @@ final class Listener {
             guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
             let t = transcript.text
             let strictMatch = speaksWake(transcript)
-            let relaxed = !strictMatch && !isHead && config.cfg.dictation?.noWakeWord?.relaxedReadingDistance2 == true
+            let relaxed = !strictMatch && !isHead && !transcript.beginsWithQuote && config.cfg.dictation?.noWakeWord?.relaxedReadingDistance2 == true
                 && !(config.cfg.dictation?.superwhisperMode?.isEmpty ?? true)
                 && macRelaxedWake(t, wakeWords: config.cfg.wakeWords)
             let recognitionOrigin = WakeOrigin(rule: relaxed ? .relaxedD2 : .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds())

@@ -38,6 +38,15 @@ public struct Transcript: Sendable {
     }
 
     public var text: String { normalize(runs.map(\.text).joined()) }
+
+    public var beginsWithQuote: Bool {
+        for run in runs {
+            if let first = run.text.first(where: { !$0.isWhitespace }) {
+                return "「『“\"".contains(first)
+            }
+        }
+        return false
+    }
 }
 
 /// Seconds into the audio where a trailing stop word starts, or nil when the transcript does not end with one.
