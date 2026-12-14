@@ -13,6 +13,7 @@ public struct TriageProposal: Codable, Equatable {
     var routeID: String?
     public var routeIndex: Int?
     var routeName: String?
+    var userSelectedRoute: Bool?
     public var deadline: Date?
     public var reasons: [String] = []
     var destinations: [String] = []

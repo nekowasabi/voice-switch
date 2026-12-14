@@ -201,7 +201,10 @@ public final class TriageService {
             // Why: old pending rows do not say how recording started. Use the stricter threshold on restore.
             return recipient != .unspecified || !TriageClassifier.worthKeeping(answers, automatic: true)
         }
-        if case .named = recipient { return index != (saved.routeIndex ?? 0) }
+        // Why: the old default can still be a valid route. Only an explicit switch warrants keeping that override.
+        if saved.userSelectedRoute == true { return false }
+        if index != (saved.routeIndex ?? 0) { return true }
+        if case .named = recipient { return false }
         return !museKinds.contains(kind)
     }
 
@@ -300,6 +303,7 @@ public final class TriageService {
         let noSend = #"(?:送ら|送信せ|転送せ)ず|(?:送ら|送信し|転送し)ないで"#
         // Why: a negative inside a search term can be part of the request, e.g. 登録しなくていい店.
         let withdrawal = #"(?:(?:^|[、,。.!?] *)(?:キャンセル|中止)(?:して)?|(?:ないで|やめて)(?:ください|下さい|ほしい)?|なくても?(?:いい|良い|結構|大丈夫)"#
+            + #"|(?:送信|転送|送る)(?:する)?(?:の|こと)? *(?:だけ)?[はをも]? *(?:(?:キャンセル|禁止|中止|保留)(?:して(?:ください)?|で)?|やめる|取り?消す)"#
             + #"|[い要]らない|不要|ないこと|(?:送ら|送信し|転送し|頼ま|依頼し|お願いし|聞か|させ)ない|送るな|送信するな)"#
             + #"(?:ですか?|よね?|ね)? *(?:[、,。.!?]|$)"#
         return [correction, noSend, withdrawal].contains { body.range(of: $0, options: .regularExpression) != nil }
@@ -359,6 +363,7 @@ public final class TriageService {
         guard var proposal = proposals[id], let kind = proposal.kind, let destination = route(kind, at: index),
               canAutoSend(proposal), let deadline = proposal.deadline, deadline > Date() else { return }
         select(destination, kind: kind, index: index, for: &proposal)
+        proposal.userSelectedRoute = true
         proposal.reasons = proposal.routeExceptions(in: proposals.values, warmUp: destination.heavy)
         if destination.heavy { proposal.reasons.append("重い送り先は確認が必要") }
         proposal.deadline = proposal.reasons.isEmpty
@@ -583,6 +588,7 @@ public final class TriageService {
         let id = identity(route)
         if proposal.kind != kind || proposal.routeID != id || (proposal.routeIndex ?? 0) != index {
             proposal.verified = nil
+            proposal.userSelectedRoute = nil
         }
         proposal.kind = kind
         proposal.routeIndex = index
