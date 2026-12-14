@@ -607,7 +607,8 @@ def check_swift_runtime_call_chain(result: Result, repo: SourceTree) -> None:
         [
             "var seg = Segmenter(cfg: config.cfg)",
             "let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive,",
-            "detectedVoice: detectedVoice, independent: !playbackSuppressed && echoCanceller.independent)",
+            "detectedVoice: detectedVoice, independent: !playbackSuppressed && echoCanceller.independent,",
+            "referenceAudible: referenceAudible)",
             "if listensForWake, seg.wakeAllowed, event == nil",
             "if let audio, seg.wakeAllowed",
             "guard let event, seg.wakeAllowed else { continue }",
@@ -615,6 +616,19 @@ def check_swift_runtime_call_chain(result: Result, repo: SourceTree) -> None:
             "transcript = try await transcribe",
             "let verdict = wakeVerdict(transcript, sets: wakeSets(config.cfg), tailSilentFrames: 0, closed: !isHead)",
             "Platform.runMacAction(config.cfg)",
+        ],
+    )
+    require_substrings(
+        result,
+        "Swift voice target checks source continuity and the configured speaker threshold before delivery",
+        mac,
+        [
+            "let referenceAudible = (echo?.refRms ?? 0) >= echoCanceller.config.silenceRefRms",
+            "dictation?.targetPlayback = targetPlayback",
+            "dictation?.targetPlayback = seg.targetPlayback",
+            "d.targetPlayback.observe(playing: playbackActive, audible: referenceAudible, speaking: speaking, onset: onset)",
+            "let speakerAllowed = SpeakerGate.accepts(d.samples, cfg: config.cfg, forTarget: true)",
+            "speakerVerified: speakerAllowed, complete: complete && d.targetPlayback != .unverified",
         ],
     )
     require_substrings(
