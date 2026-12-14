@@ -66,6 +66,9 @@ check(match(invalid) == nil, "an invalid onset must not trap when converted to s
 let noEnd = Transcript(runs: [("本文", 0, 0.5), ("ストップ", 0.5, nil)])
 check(match(noEnd) == nil, "a missing end is not silence in a window")
 check(match(noEnd, window: false)?.cut == 8480, "a closed utterance still works")
+let predicted = Transcript(runs: [("本文", 0, 0.5), ("ストッ", 0.5, 1), ("プ", 1, 1), ("。", 1, 1)])
+check(match(predicted, tailMs: 0) == nil, "the recognizer predicted a final syllable while still inside the word")
+check(match(predicted, window: false) != nil, "a closed utterance already waited for the continuation")
 let punctuated = Transcript(runs: [("ストップ", 0, 1), ("。", 1, 1)])
 check(match(punctuated)?.cut == 16480, "punctuation cannot move the cut")
 let stretched = Transcript(runs: [("入", 0, 0.7), ("力", 0.7, 0.8), ("ストップ", 0.8, 1)])
@@ -84,6 +87,33 @@ func checkSilence() {
     check(!stop.sileroQuiet && !stop.pending, "a fresh voice overrides the old result even at low energy")
 }
 checkSilence()
+
+func checkRelease() {
+    let voiced = [Float](repeating: 0.05, count: frameLen / 3)
+    let fading = voiced + voiced.map { $0 / 2 } + voiced.map { $0 / 20 }
+    check(StopWordCheck.mayBeEnding(fading, threshold: 0.005), "the end of a frame can already be quiet")
+    check(!StopWordCheck.mayBeEnding([], threshold: 0.005), "no empty probe")
+    check(!StopWordCheck.mayBeEnding(voiced, threshold: 0.005), "a partial callback is not a quiet end")
+    check(!StopWordCheck.mayBeEnding(voiced + voiced + voiced, threshold: 0.005), "a steady voice cannot be a release")
+    check(!StopWordCheck.mayBeEnding(Array(fading.reversed()), threshold: 0.005), "a new onset is not a release")
+    let id = UUID()
+    var stop = StopWordCheck()
+    func due(_ n: Int) -> Bool {
+        stop.shouldProbe(sampleCount: n, energySilentFrames: 0, sileroWasQuiet: false, skipping: false, fading: true)
+    }
+    check(due(16000), "begin checking before a whole frame of silence")
+    stop.start(at: 16000)
+    check(!due(19000), "never start a second recognizer while the first is active")
+    stop.receive((id, 1, match(body, tailMs: 0)), session: id, generation: 1)
+    check(!stop.shouldPreview(quietFrames: 1) && stop.shouldPreview(quietFrames: 2), "a single quiet frame cannot flash the HUD")
+    check(stop.cut(sampleCount: 16000 + 9 * frameLen, energySilentFrames: 9) == nil, "an early probe cannot shorten the confirmation guard")
+    stop.resumeSpeech(at: 16000 + 9 * frameLen)
+    check(!stop.shouldPreview(quietFrames: 9), "resuming speech removes the provisional display")
+    stop.start(at: 22000)
+    stop.receive((id, 1, nil), session: id, generation: 1)
+    check(!due(22480), "do not start an extra check on every fading frame")
+}
+checkRelease()
 
 func checkTiming() {
     var stop = StopWordCheck()
