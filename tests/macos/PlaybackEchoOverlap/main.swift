@@ -1,0 +1,79 @@
+import Foundation
+
+let size = 480, warmup = 90, frames = 180
+var seed: UInt32 = 9834
+let reference: [Float] = (0..<(size * frames)).map { i in
+    seed = seed &* 1664525 &+ 1013904223
+    let phase = 2 * Double.pi * Double(i) / 16000
+    let noise = Double(Int(seed >> 16) - 32768) / 32768
+    let signal = 0.12 * noise + 0.08 * sin(310 * phase) + 0.07 * sin(950 * phase)
+    return Float(signal * (0.7 + 0.3 * sin(3 * phase)))
+}
+let voice: [Float] = reference.indices.map { i in
+    let phase = 2 * Double.pi * Double(i) / 16000
+    return Float(0.048 * sin(239 * phase) + 0.032 * sin(677 * phase))
+}
+
+func echo(_ i: Int) -> Float {
+    guard i >= 43 else { return 0 }
+    return reference[i] + 0.35 * reference[i - 3] - 0.18 * reference[i - 7] + 0.11 * reference[i - 43]
+}
+
+var primed = PlaybackEchoCanceller()
+for frame in 0..<warmup {
+    let range = frame * size..<(frame + 1) * size
+    let result = primed.process(mic: range.map { 0.08 * echo($0 - 1379) }, ref: Array(reference[range]))
+    precondition(result.playbackSuppressed)
+}
+
+// A device switch may leave the old output in flight. A full reset must forget it.
+let silent = [Float](repeating: 0, count: size)
+let tail = (0..<size).map { 0.2 * echo(warmup * size + $0 - 3011) }
+var switched = primed
+switched.resetForOutputChange()
+var independent = switched
+let near = Array(voice.prefix(size))
+let kept = independent.process(mic: near, ref: silent).speechInput
+precondition(kept.recording == near && kept.detection == near)
+let muted = switched.process(mic: tail, ref: silent).speechInput
+precondition(muted.recording == silent && muted.detection == silent)
+switched.reset()
+precondition(switched.process(mic: tail, ref: silent).speechInput.recording == tail)
+
+// A click has just one nonzero reference sample. It must not mute a whole frame of speech.
+var clicks = primed
+var pulse = silent, reflected = silent
+pulse[0] = 0.18
+reflected[1379 % size] = 0.08 * pulse[0]
+for _ in 0..<10 { _ = clicks.process(mic: reflected, ref: pulse) }
+precondition(!clicks.process(mic: zip(near, reflected).map(+), ref: pulse).playbackSuppressed)
+
+// Measure both voices separately when speech starts during a volume change.
+for gain: Float in [0.2, 0.4] {
+    var canceller = primed
+    var recorded = [Float](), target = [Float](), playback = [Float]()
+    var heard = 0
+    for frame in warmup..<frames {
+        let range = frame * size..<(frame + 1) * size
+        let far = range.map { gain * echo($0 - 1379) }
+        let speech = range.map { voice[$0] * gain }
+        let mic = zip(speech, far).map(+)
+        let input = canceller.process(mic: mic, ref: Array(reference[range])).speechInput
+        if PlaybackEchoCanceller.rms(input.detection) >= 0.005 { heard += 1 }
+        recorded += input.recording
+        target += speech
+        playback += far
+    }
+    // The 480-sample frame and 256-sample block leave 224 samples queued.
+    var echoDot = 0.0, echoPower = 0.0, voiceDot = 0.0, voicePower = 0.0
+    for i in 0..<(target.count - 224) {
+        let y = Double(recorded[i + 224]), x = Double(target[i]), r = Double(playback[i])
+        echoDot += (y - x) * r
+        echoPower += r * r
+        voiceDot += y * x
+        voicePower += x * x
+    }
+    print("gain=\(gain) heard=\(heard) near=\(voiceDot / voicePower) playback=\(echoDot / echoPower)")
+    precondition(heard >= 60 && voiceDot / voicePower > 0.80)
+    precondition(abs(echoDot / echoPower) < 0.10)
+}

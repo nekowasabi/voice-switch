@@ -6,9 +6,11 @@ import os
 /// Captures system-wide playback audio via CoreAudio Process Tap (macOS 14.2+/26+)
 /// and exposes a 16 kHz mono ring buffer synchronized with the microphone frame loop.
 final class SystemAudioTap: Sendable {
+    enum Reset: Sendable { case clear, outputChanged }
+
     struct Frame: Sendable {
         let samples: [Float]?
-        let reset: Bool
+        let reset: Reset?
     }
 
     private struct Reference {
@@ -20,7 +22,7 @@ final class SystemAudioTap: Sendable {
         var padded = 0
         var phase = 0.0
         var weightedSum = 0.0
-        var needsReset = false
+        var reset: Reset?
 
         private mutating func take(_ count: Int) -> ArraySlice<Float> {
             let part = packets[0].samples.prefix(count)
@@ -34,12 +36,12 @@ final class SystemAudioTap: Sendable {
             guard let lastTime, now > Self.maxAge else { return }
             let oldest = now - Self.maxAge
             if lastTime < oldest {
-                self = Reference(needsReset: true)
+                self = Reference(reset: .clear)
                 return
             }
             while let packet = packets.first, packet.time < oldest {
                 _ = take(packet.samples.count)
-                needsReset = true
+                reset = .clear
             }
         }
 
@@ -72,7 +74,7 @@ final class SystemAudioTap: Sendable {
             buffered += samples.count
             while buffered > Self.limit {
                 _ = take(buffered - Self.limit)
-                needsReset = true
+                reset = .clear
             }
         }
 
@@ -83,7 +85,7 @@ final class SystemAudioTap: Sendable {
             let missing = max(0, count - buffered)
             padded += missing
             guard padded <= Self.limit else {
-                self = Reference(needsReset: true)
+                self = Reference(reset: .clear)
                 return nil
             }
             var chunk: [Float] = []
@@ -127,11 +129,12 @@ final class SystemAudioTap: Sendable {
     }
 
     func drain(count: Int) -> Frame {
-        guard count > 0, count <= Reference.limit else { return Frame(samples: nil, reset: false) }
+        guard count > 0, count <= Reference.limit else { return Frame(samples: nil, reset: nil) }
         return state.withLock { s in
             let samples = s.active ? s.reference.drain(count: count) : nil
-            defer { s.reference.needsReset = false }
-            return Frame(samples: samples, reset: s.reference.needsReset)
+            defer { s.reference.reset = nil }
+            let reset = s.reference.reset.map { samples == nil ? .clear : $0 }
+            return Frame(samples: samples, reset: reset)
         }
     }
 
@@ -236,7 +239,7 @@ final class SystemAudioTap: Sendable {
         onLog("playback tap: on rate=\(Int(inRate))Hz out=\(outUID ?? "default")")
     }
 
-    private func stopTap() {
+    private func stopTap(reset: Reset = .clear) {
         let old = state.withLock { s -> (AudioObjectID, AudioObjectID, AudioDeviceIOProcID?) in
             let res = (s.tapID, s.aggID, s.procID)
             s.tapID = AudioObjectID(kAudioObjectUnknown)
@@ -244,7 +247,7 @@ final class SystemAudioTap: Sendable {
             s.procID = nil
             s.outDeviceID = AudioObjectID(kAudioObjectUnknown)
             s.generation += 1
-            s.reference = Reference(needsReset: s.active || s.reference.needsReset)
+            s.reference = Reference(reset: s.active ? reset : s.reference.reset)
             s.active = false
             return res
         }
@@ -316,7 +319,7 @@ final class SystemAudioTap: Sendable {
             let changed = self.state.withLock { $0.wanted && (!$0.active || $0.outDeviceID != newOut) }
             guard changed else { return }
             self.onLog("playback tap: default output changed, restarting")
-            self.stopTap()
+            self.stopTap(reset: .outputChanged)
             self.startTap()
         }
         if status != noErr {

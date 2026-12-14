@@ -1749,7 +1749,7 @@ final class Listener {
                 if due > now { try? await Task.sleep(nanoseconds: due - now) }
             }
             let chunkRange = i ..< i + frameLen
-            let reference = playback.map { SystemAudioTap.Frame(samples: Array($0[chunkRange]), reset: false) }
+            let reference = playback.map { SystemAudioTap.Frame(samples: Array($0[chunkRange]), reset: nil) }
             cont.yield(.audio(Array(samples[chunkRange]), generation: captureGeneration, playback: reference))
         }
         if Replay.enabled { cont.finish() }
@@ -1883,7 +1883,11 @@ final class Listener {
             }
             if Replay.enabled { replaySamples += rawFrame.count }
             let generation = currentGeneration
-            if reference?.reset == true { echoCanceller.reset() }
+            switch reference?.reset {
+            case .clear: echoCanceller.reset()
+            case .outputChanged: echoCanceller.resetForOutputChange()
+            case nil: break
+            }
             let echo = reference?.samples.map { echoCanceller.process(mic: rawFrame, ref: $0) }
             let playbackActive = echo?.playbackActive == true
             let playbackSuppressed = echo?.playbackSuppressed == true
