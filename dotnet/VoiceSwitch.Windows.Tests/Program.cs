@@ -251,7 +251,8 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("dictation handoff WAV keeps at most 120 ms of quiet before the first speech", () => Check(DictationHandoffWavTrimsQuietHead())),
     ("whisper handoff WAV keeps soft edges but no wake, stop or excess room noise", () => Check(WhisperHandoffKeepsSoftEdges())),
     ("whisper handoff skips silence, room noise and a click", () => Check(WhisperHandoffSkipsNoise())),
-    ("dictation handoff restores focus 20 times before polling", () => Check(DictationHandoffRestoresFocusBeforePolling())),
+    ("dictation handoff restores focus through 20 polls for a slow result", () => Check(DictationHandoffRestoresFocusWhilePolling(20))),
+    ("dictation handoff accepts a result at the first focus check", () => Check(DictationHandoffRestoresFocusWhilePolling(1))),
     ("superwhisper result preserves dictation only for the selected modes", SuperwhisperResultFixture),
     ("superwhisper result waits for the final pair from the new recording", () => Check(SuperwhisperResultHandoff())),
     ("superwhisper result keeps the second cleanup mode in automatic history only", () => Check(SuperwhisperResultHandoff(automatic: true))),
@@ -4796,7 +4797,7 @@ static bool WhisperHandoffSkipsNoise()
     return !sent && result.Path is null && (!Directory.Exists(root) || !Directory.EnumerateFiles(root, "*.wav").Any());
 }
 
-static bool DictationHandoffRestoresFocusBeforePolling()
+static bool DictationHandoffRestoresFocusWhilePolling(int readyAfter)
 {
     using var temp = RuntimeTemp();
     var recordings = Path.Combine(temp.Dir, "recordings");
@@ -4804,14 +4805,14 @@ static bool DictationHandoffRestoresFocusBeforePolling()
     var handoff = FakeSuperwhisper(Path.Combine(temp.Dir, "handoff"), recordings, _ => Process.GetCurrentProcess(), target =>
     {
         targets.Add(target);
-        if (targets.Count == 20)
+        if (targets.Count == readyAfter)
         {
             WriteSuperwhisperMeta(recordings, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), """{"result":"ok"}""");
         }
     });
     var result = SubmitHandoff(handoff, new DictationAudio(Guid.NewGuid(), new SampleRange(0, 1), ImmutableArray.Create<short>(1), Target: 0x1234));
     return result.Status == HandoffStatus.Transcribed
-        && targets.Count == 20
+        && targets.Count == readyAfter
         && targets.All(target => target == 0x1234);
 }
 

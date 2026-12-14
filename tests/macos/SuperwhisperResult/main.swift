@@ -37,6 +37,22 @@ let polished = #"{"result":"ああなるほど。","processingTime":1006,"durati
 let heardNothing = #"{"result":"","processingTime":18,"duration":3000}"#
 
 Task {
+    var checks = 0
+    let quick = await awaitResult(in: "\(root)/quick", since: 100, restoreFocus: {
+        checks += 1
+        if checks == 1 { write("quick/100", transcribed) }
+    })
+    check(quick == "ああなるほど。" && checks == 1, "a ready transcript never waits out the focus guard")
+    checks = 0
+    let later = await awaitResult(in: "\(root)/later", since: 100, restoreFocus: {
+        checks += 1
+        if checks == 3 { write("later/100", polished) }
+    })
+    check(later == "なるほど。" && checks == 3, "focus is restored while waiting for the recording")
+    write("ambiguous/100", polished)
+    write("ambiguous/101", placeholder)
+    let ambiguous = await awaitResult(in: "\(root)/ambiguous", since: 100, requireSingleRecording: true)
+    check(ambiguous == nil, "a second writer cannot substitute a transcript for a named action")
     check(await run("llm", waitForLLM: true, steps: [(0, placeholder), (700, transcribed), (1400, polished)]) == "なるほど。",
           "the placeholder write is not a finished run; the language model result is awaited")
     check(await run("plain", waitForLLM: false, steps: [(0, placeholder), (700, transcribed)]) == "ああなるほど。",
