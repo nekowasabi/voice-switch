@@ -9,7 +9,8 @@ public func normalize(_ s: String) -> String {
 }
 
 func explicitDeliveryHold(_ instruction: String) -> Bool {
-    let hold = #"^いいえ|(?:送り|貼り|入れ)ません|(?:送信|転送|送付|入力|貼り付け|送る(?:こと|の)?)(?:だけ)?[はをも]?"#
+    let hold = #"^いいえ|保留(?:に)?して(?!いた|いる|います)|(?:送り|貼り|入れ)ません|"#
+        + #"(?:送信|転送|送付|入力|貼り付け|送る(?:こと|の)?)(?:だけ)?[はをも]?"#
         + #"(?:(?:いた)?しません|保留(?!中|の|解除)|見送(?:ります|って|る))"#
     return normalize(instruction).range(of: hold, options: .regularExpression) != nil
 }
