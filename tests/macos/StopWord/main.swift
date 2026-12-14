@@ -202,6 +202,29 @@ func checkRepeatedStop() {
 }
 checkRepeatedStop()
 
+func checkCorrectionAfterStop() {
+    let id = UUID(), count = 72 * frameLen
+    // 1.2 s speech, 210 ms gap, 450 ms correction, 300 ms silence.
+    for end: Double? in [nil, 1.2, 1.35, 1.5, 1.86] {
+        for window in [true, false] {
+            let tr = Transcript(runs: [("確認しましたと入れて送信", 0, 0.6), ("入力ストップ", 0.6, end)])
+            let heard = StopWordMatch(tr, words: words, sampleCount: count, window: window, clipped: false)
+            var stop = StopWordCheck()
+            stop.resumeSpeech(at: 47 * frameLen)
+            stop.start(at: count)
+            stop.receive((id, 1, heard), session: id, generation: 1)
+            let cut = stop.cut(sampleCount: count, energySilentFrames: 10, canSend: true)
+            if end == 1.86 {
+                check(cut == 52 * frameLen, "a stop extending to the actual last voiced frame remains valid")
+            } else {
+                check(cut == nil && stop.proposedCut == nil, "never remove an unexplained correction before sending")
+                check(stop.shouldEnd(silent: true, atLimit: false), "discarding a stale match cannot block silence")
+            }
+        }
+    }
+}
+checkCorrectionAfterStop()
+
 // A final recognition can omit the correction after the stop word. Its clock still predates the new voice.
 for length in [41760, 128160] {
     for clipped in [false, true] {
