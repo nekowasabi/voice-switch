@@ -125,6 +125,32 @@ func checkUnverifiedPlayback() {
 }
 checkUnverifiedPlayback()
 
+// One muted frame separates a rejected video phrase from the next word, even before the usual hangover.
+for gap in [1, 3, 7, 9] {
+    var session = MacDictationSession(), segment = Segmenter(cfg: config)
+    let old = [Float](repeating: 0.07, count: frameLen), fresh = [Float](repeating: 0.17, count: frameLen)
+    for _ in 0..<30 {
+        _ = segment.push(old, playback: true, detectedVoice: true)
+        session.noteSpeech(energy: true, hal: false, voice: true, rms: 0.07)
+        session.appendRecent(old, prerollMs: nil, sourceReady: segment.sourceReady)
+    }
+    for _ in 0..<gap {
+        session.discardUnverifiedPlayback(&segment)
+        _ = segment.push([Float](repeating: 0, count: frameLen), playback: true)
+    }
+    for _ in 0..<8 {
+        _ = segment.push(fresh, playback: true, detectedVoice: true, independent: true)
+        session.noteSpeech(energy: true, hal: false, voice: true, rms: 0.17)
+        session.appendRecent(fresh, prerollMs: nil, sourceReady: segment.sourceReady)
+    }
+    session.discardUnverifiedPlayback(&segment)
+    let probe = segment.audioForNextProbe(continuing: false) ?? []
+    check(!probe.contains(0.07) && probe.filter { $0 == 0.17 }.count == 8 * frameLen,
+          "muted playback before a new wake must be absent from the probe")
+    check(session.recent == [Float](repeating: 0.17, count: 8 * frameLen),
+          "a pause after independent speech cannot erase a verified phrase")
+}
+
 @MainActor func addressBuffers(_ partial: String, prerollMs: Int = 300) async throws -> [Int] {
     var cfg = try JSONDecoder().decode(Config.self, from: Data(#"""
     {"wakeWords":["開発記録"],"command":"true","earlyWakeMs":300,"dictation":{},
