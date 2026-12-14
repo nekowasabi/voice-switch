@@ -11,6 +11,7 @@ var nextID: AudioObjectID = 100
 var startStatus: OSStatus = noErr
 var io: AudioDeviceIOBlock?
 var listeners: [AudioObjectPropertyListenerBlock] = []
+var listenerStatus: OSStatus = noErr
 var onStart: (() -> Void)?
 
 func AudioHardwareCreateProcessTap(_ desc: CATapDescription, _ id: inout AudioObjectID) -> OSStatus {
@@ -52,6 +53,7 @@ func AudioDeviceStart(_ id: AudioObjectID, _ proc: AudioDeviceIOProcID) -> OSSta
 
 @discardableResult func AudioObjectAddPropertyListenerBlock(_ id: AudioObjectID, _ address: inout AudioObjectPropertyAddress,
                                                            _ queue: DispatchQueue?, _ block: @escaping AudioObjectPropertyListenerBlock) -> OSStatus {
+    guard listenerStatus == noErr else { return listenerStatus }
     listeners.append(block)
     return noErr
 }

@@ -62,7 +62,7 @@ OS_SITES = {
     "coreaudio Sources/voice-switch/MacApp.swift:Listener.init": "device list and default input listeners",
     "coreaudio Sources/voice-switch/MacApp.swift:Listener.watchSilent": "IOProcs on demoted devices to see when they send again",
     "process Sources/voice-switch/MacApp.swift:Listener.watchStart": "/usr/bin/open -n the app when input start hangs inside CoreAudio",
-    "coreaudio Sources/voice-switch/MacApp.swift:Listener.watchVoiceActivity": "voice activity detection state listener",
+    "coreaudio Sources/voice-switch/SystemAudioTap.swift:VoiceActivitySubscriptions.watch": "voice activity detection state listener",
     "coreaudio Sources/voice-switch/SystemAudioTap.swift:SystemAudioTap.startTap": "creates CoreAudio process tap and private aggregate device for playback reference",
     "coreaudio Sources/voice-switch/SystemAudioTap.swift:SystemAudioTap.stopTap": "stops and destroys CoreAudio process tap and aggregate device",
     "coreaudio Sources/voice-switch/SystemAudioTap.swift:SystemAudioTap.makeTapConverter": "reads stream format of process tap aggregate device",

@@ -1,5 +1,6 @@
 import CoreAudio
 import Foundation
+import os
 
 var failures = 0
 func check(_ ok: Bool, _ name: String) {
@@ -114,5 +115,20 @@ let devicesBeforeStop = nextID
 changeOutput()
 check(nextID == devicesBeforeStop, "output notifications cannot start devices while stopped")
 check(drain(count: 1) == nil, "stopped tap stays unavailable after output change")
+
+var input = VoiceActivitySubscriptions()
+let reads = OSAllocatedUnfairLock(initialState: 0)
+let refresh: @Sendable () -> Void = { reads.withLock { $0 += 1 } }
+let previous = listeners.count
+listenerStatus = -1
+check(input.watch(7, refresh: refresh) == -1 && reads.withLock { $0 } == 0, "a failed observer cannot keep a stale snapshot")
+listenerStatus = noErr
+check(input.watch(7, refresh: refresh) == noErr && reads.withLock { $0 } == 1, "retry and read a voice already active at launch")
+check(input.watch(7, refresh: refresh) == noErr && reads.withLock { $0 } == 2, "reread active speech on resume without a transition")
+check(listeners.count == previous + 1, "one observer per input device")
+var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVoiceActivityDetectionState,
+                                        mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+listeners.last?(1, &address)
+check(reads.withLock { $0 } == 3, "subsequent transitions still refresh the detector")
 if failures > 0 { exit(1) }
 print("SystemAudioTap tests: ok")
