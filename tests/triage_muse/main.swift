@@ -1,0 +1,138 @@
+// python3 tests/triage_muse_cases.py
+import Foundation
+
+@MainActor
+func checkRoutes() throws {
+    let muse = #"{"name":"Muse（依頼）","command":"assistant","heavy":false}"#
+    let search = #"{"name":"Search Bot（調査）","command":"search","heavy":false}"#
+    let common = #""self_task":{"command":"task","heavy":false},"write_text":{"command":"draft","heavy":false}"#
+    let routes = #""look_up":[\#(search),\#(muse)],"delegate":[\#(muse),\#(search)],\#(common)"#
+    let lookup = ["kind_look_up": 0.95]
+    var checked = 0, failures = 0
+
+    func check(_ text: String, _ scores: [String: Double], _ stage: TriageExecution.Stage, _ sends: [String],
+               candidate: String? = nil, using custom: String? = nil, automatic: Bool = false,
+               verification: Double? = nil, memo: Bool = true) throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("triage-muse-\(UUID())")
+        let note = memo ? #""memo":{"command":"memo"},"# : ""
+        let json = #"{"enabled":true,"graceSeconds":0,\#(note)"routes":{\#(custom ?? routes)}}"#
+        let settings = try JSONDecoder().decode(TriageSettings.self, from: Data(json.utf8))
+        var answers = Dictionary(uniqueKeysWithValues: TriageClassifier.requestIDs.map { ($0, 0.02) })
+        answers["wants_action"] = 0.95
+        answers.merge(scores) { _, score in score }
+        let fixture = TriageService.Simulation(answers: answers, verification: verification, action: nil,
+                                               routeIndex: nil, dictations: nil, seconds: nil)
+        var commands: [String] = []
+        let files = TriageFiles(journalDir: nil, home: home)
+        func start() -> TriageService {
+            let service = TriageService(settings: settings, journalDir: nil, home: home, simulation: fixture,
+                questionsURL: { URL(fileURLWithPath: "Resources/triage_questions.json") },
+                runAction: { action, _, _, _ in
+                    if case .command(let command) = action.delivery { commands.append(command) }
+                    return true
+                })
+            service.start()
+            return service
+        }
+        let service = start()
+        let uuid = UUID(), id = uuid.uuidString.lowercased()
+        DictationHistory.shared.add(id: uuid, text: text, origin: WakeOrigin(rule: automatic ? .autoB : .strict, inputIdleSeconds: nil))
+        let end = Date().addingTimeInterval(3)
+        while Date() < end, ![.done, .listed, .hidden, .review, stage].contains(service.stage(of: id)) {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        let row = try files.loadProposals()[id]
+        checked += 1
+        let sent = commands.isEmpty ? "-" : commands.joined(separator: ",")
+        print("J1 \(checked) \(row?.stage.rawValue ?? "-") \(row?.kind?.rawValue ?? "-") \(row?.routeIndex.map(String.init) ?? "-") \(sent)")
+        if row?.stage != stage || commands != sends || row?.routeName != candidate || (stage == .review && row?.deadline != nil) {
+            failures += 1
+            print("FAIL \(checked) \(text) stage=\(row?.stage.rawValue ?? "-") route=\(row?.routeName ?? "-") sent=\(commands) reasons=\(row?.reasons ?? [])")
+            return
+        }
+        if stage == .pending, let row {
+            service.togglePause()
+            let old = TriageProposal(id: "old", text: "天気を調べて。送らないで", createdAt: Date(), updatedAt: Date(),
+                stage: .pending, kind: row.kind, routeID: row.routeID, routeIndex: row.routeIndex, routeName: row.routeName,
+                deadline: .distantPast, destinations: row.destinations, answers: row.answers, context: true)
+            try files.append(old)
+            let restored = start()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            guard restored.pending.first?.id == id, restored.pending.first?.routeIndex == 1,
+                  restored.review.first?.id == old.id, restored.review.first?.deadline == nil, commands.isEmpty else {
+                failures += 1
+                print("FAIL restore: preserve pending Muse, hold withdrawn")
+                return
+            }
+            restored.dismiss(id)
+            let again = start()
+            if again.stage(of: id) != .dismissed || again.stage(of: old.id) != .review || !commands.isEmpty {
+                failures += 1
+                print("FAIL restore: dismissal or review lost")
+            }
+        }
+    }
+
+    try check("今日は改善できた、メモ", ["wants_action": 0.05, "keep_note": 0.7], .listed, ["memo"])
+    try check("会議の話", ["wants_action": 0.05, "keep_note": 0.79], .listed, [], automatic: true)
+    try check("明日の天気を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
+    try check("明日の予定を登録して", ["kind_delegate": 0.95], .done, ["assistant"], candidate: "Muse（依頼）")
+    try check("予定をお願い", ["keep_note": 0.72], .review, [], candidate: "Muse（依頼）")
+    try check("お願いしたいことがある", [:], .review, [], candidate: "Muse（依頼）")
+    try check("予定を確認して", ["kind_look_up": 0.8, "kind_delegate": 0.8], .review, [], candidate: "Muse（依頼）")
+    try check("明日の用事をどうしよう", ["wants_action": 0.5, "keep_note": 0.85], .review, [])
+    try check("自分で牛乳を買う", ["kind_self_task": 0.95, "keep_note": 0.85], .done, ["task"], candidate: "task")
+    try check("下書きを考えて", ["kind_write_text": 0.95], .review, [], candidate: "Muse（依頼）")
+    try check("Search Bot、天気を調べて", lookup, .done, ["search"], candidate: "Search Bot（調査）")
+    try check("検索君、天気を調べて", lookup, .done, ["search"], candidate: "Search Bot（調査）",
+              using: routes.replacingOccurrences(of: #""command":"search""#, with: #""callNames":["検索君"],"command":"search""#))
+    try check("天気を調べて。送らないで", lookup, .review, [])
+    try check("MuseとSearch Bot、天気を調べて", lookup, .review, [])
+    try check("この画面の内容を調べて", ["kind_look_up": 0.95, "needs_local": 0.7], .listed, [])
+    try check("アレクサ、天気を調べて", lookup, .listed, [])
+    try check("えーっと", ["is_filler": 0.95, "kind_look_up": 0.95], .hidden, [])
+    try check("そうなんですね", ["wants_action": 0.05], .listed, [])
+    try check("明日の予定を確認して", ["kind_look_up": 1.01], .review, [])
+    try check("明日の天気を調べて", lookup, .review, [], candidate: "Muse（依頼）", automatic: true)
+    try check("明日の天気を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）", automatic: true, verification: 0.5)
+    try check("明日の天気を調べて", lookup, .done, ["search"], candidate: "Search Bot（調査）",
+              using: #""look_up":[\#(search),{"name":"Museum","command":"other","heavy":false}]"#)
+    try check("画面を明るくして。送らないで", ["kind_computer_change": 0.95], .review, [],
+              using: #""computer_change":{"command":"display","heavy":false}"#)
+    let searchOnly = #""look_up":\#(search)"#
+    let both = ["kind_look_up": 0.95, "keep_note": 0.8]
+    try check("明日の予定", both, .done, ["search"], candidate: "Search Bot（調査）", using: searchOnly)
+    try check("Search Bot、明日の予定", both, .done, ["search"], candidate: "Search Bot（調査）", using: searchOnly)
+    try check("明日の用事をどうしよう", ["wants_action": 0.5, "keep_note": 0.85], .review, [], using: searchOnly)
+    try check("明日の天気を調べて", both, .done, ["assistant"], candidate: "Muse（依頼）")
+    try check("今日は改善できた、メモ", ["wants_action": 0.05, "keep_note": 0.8], .listed, ["memo"], automatic: true)
+    try check("牛乳を買う", ["kind_self_task": 0.95, "keep_note": 0.79], .review, [], candidate: "Muse（依頼）", automatic: true)
+    try check("下書きを残す", ["kind_write_text": 0.95, "keep_note": 0.8], .done, ["draft"], candidate: "draft")
+    try check("予定を確認して", ["kind_look_up": 0.8, "kind_delegate": 0.58], .review, [], candidate: "Muse（依頼）")
+    try check("予定を確認して", ["kind_look_up": 0.9, "needs_local": 0.49], .done, ["assistant"], candidate: "Muse（依頼）", verification: 0.8)
+    try check("予定を確認して", ["kind_look_up": 0.9, "needs_local": 0.50], .review, [], candidate: "Muse（依頼）", verification: 0.95)
+    try check("会議中の相づち", ["kind_look_up": 0.95, "is_filler": 0.5], .review, [])
+    try check("確認して。キャンセル", lookup, .review, [])
+    try check("明日の予定を確認。送信しない", lookup, .review, [])
+    let heavy = routes.replacingOccurrences(of: muse, with: muse.replacingOccurrences(of: "false", with: "true"))
+    for probability in [0.69, 0.95] {
+        try check("予定を確認して", lookup, .review, [], candidate: "Muse（依頼）", using: heavy, verification: probability)
+    }
+    try check("予定を確認して", lookup, .review, [], using: #""look_up":[\#(muse),\#(muse)]"#)
+    try check("Search Bot、確認をお願い", [:], .review, [], candidate: "Search Bot（調査）")
+    try check("ミューズ、明日の天気は", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
+    try check("Search Botに明日の天気を調べてもらって", lookup, .done, ["search"], candidate: "Search Bot（調査）")
+    try check("Search Botの料金を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
+    try check("後で決める", ["keep_note": 0.9], .listed, ["memo"], using: searchOnly, automatic: true)
+    let delayed = muse.replacingOccurrences(of: "false", with: #"false,"graceSeconds":60"#)
+    try check("天気を調べて", lookup, .pending, [], candidate: "Muse（依頼）", using: routes.replacingOccurrences(of: muse, with: delayed))
+    try check("今日は改善できた、メモ", ["wants_action": 0.05, "keep_note": 0.9], .listed, [], memo: false)
+    try check("今週の予報は", lookup, .done, ["assistant"], candidate: "Muse（依頼）", memo: false)
+    try check("田中さん、予定を調べて", lookup, .review, [], automatic: true, verification: 0.95)
+    try check("Other Bot、予定を調べて", lookup, .review, [])
+    print("J1: \(checked) cases, \(failures) failures")
+    if failures != 0 { exit(1) }
+}
+
+try MainActor.assumeIsolated { try checkRoutes() }
