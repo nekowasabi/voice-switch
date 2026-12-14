@@ -9,6 +9,9 @@ public static class TextMatching
     internal const string TrailingPunctuation = " 、。,.!?！？\t\n\r　";
 
     internal static bool WithdrawsDelivery(string instruction) =>
+        Regex.IsMatch(Normalize(instruction),
+            "^いいえ|(?:送り|貼り|入れ)ません|(?:送信|転送|送付|入力|貼り付け|送る(?:こと|の)?)(?:だけ)?[はをも]?"
+            + "(?:(?:いた)?しません|保留(?!中|の|解除)|見送(?:ります|って|る))") ||
         Regex.IsMatch(Regex.Replace(instruction, @"\s+", ""),
             "(?:送ら|貼ら|入れ|貼り付け)(?:な[いく]|ず)|(?:送信|転送|入力|貼り付け)(?:は|を)?(?:しな[いく]|せず|するな|禁止|不要)"
             + "|送るな|貼るな|入れるな|キャンセル|取り?消|やめ[てる]|中止|やっぱり|(?:じゃ|では)な[いく]|訂正");

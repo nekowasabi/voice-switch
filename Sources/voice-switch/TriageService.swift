@@ -299,11 +299,12 @@ public final class TriageService {
     }
 
     private static func withdrawn(_ body: Substring) -> Bool {
+        if explicitDeliveryHold(String(body)) { return true }
         let correction = #"じゃなく|ではなく|訂正|やっぱり|取り消し|^(?:やめて|いや[、, ]|do not\b|don['’]t\b)"#
         let noSend = #"(?:送ら|送信せ|転送せ)ず|(?:送ら|送信し|転送し)ないで"#
         // Why: a negative inside a search term can be part of the request, e.g. 登録しなくていい店.
         let withdrawal = #"(?:(?:^|[、,。.!?] *)(?:キャンセル|中止)(?:して)?|(?:ないで|やめて)(?:ください|下さい|ほしい)?|なくても?(?:いい|良い|結構|大丈夫)"#
-            + #"|(?:送信|転送|送る)(?:する)?(?:の|こと)? *(?:だけ)?[はをも]? *(?:(?:キャンセル|禁止|中止|保留)(?:して(?:ください)?|で)?|やめる|取り?消す)"#
+            + #"|(?:送信|転送|送る)(?:する)?(?:の|こと)? *(?:だけ)?[はをも]? *(?:(?:キャンセル|禁止|中止)(?:して(?:ください)?|で)?|やめる|取り?消す)"#
             + #"|[い要]らない|不要|ないこと|(?:送ら|送信し|転送し|頼ま|依頼し|お願いし|聞か|させ)ない|送るな|送信するな)"#
             + #"(?:ですか?|よね?|ね)? *(?:[、,。.!?]|$)"#
         return [correction, noSend, withdrawal].contains { body.range(of: $0, options: .regularExpression) != nil }
