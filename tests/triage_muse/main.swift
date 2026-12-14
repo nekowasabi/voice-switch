@@ -44,7 +44,6 @@ func checkRoutes() throws {
         RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         let row = try files.loadProposals()[id]
         checked += 1
-        let sent = commands.isEmpty ? "-" : commands.joined(separator: ",")
         func trace(_ label: String, _ row: TriageProposal?) {
             let output = commands.isEmpty ? "-" : commands.joined(separator: ",")
             print("J1 \(label) \(row?.stage.rawValue ?? "-") \(row?.kind?.rawValue ?? "-") \(row?.routeIndex.map(String.init) ?? "-") \(output)")

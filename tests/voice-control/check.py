@@ -1,4 +1,4 @@
-"""Exhaustive Everystate checks and Swift traces. Run from any directory."""
+"""Everystate checks and Swift traces. Optionally pass replay.py JSONL files for HUD conformance."""
 
 import json
 from pathlib import Path
@@ -128,8 +128,71 @@ def muse(work):
         conform(trace, HERE / "MuseRoute.tla", HERE / "MuseRoute.cfg", hidden=3)
 
 
+def observe(work, model, name, events, hidden=0, mismatch=None):
+    trace = work / (name + ".json")
+    trace.write_text("".join(json.dumps(event) + "\n" for event in events))
+    conform(trace, HERE / (model + ".tla"), HERE / (model + ".cfg"), hidden=hidden, mismatch=mismatch)
+
+
+def audio(work):
+    binary = work / "echo"
+    subprocess.run([sys.executable, "tests/core_sources.py", "playback-echo", "Sources/voice-switch", "swiftc",
+                    "-O", "-package-name", "voice-switch", "tests/macos/PlaybackEchoOverlap/main.swift", "-o", binary],
+                   check=True, cwd=ROOT)
+    output = subprocess.check_output([binary], text=True)
+    frames = [line.split() for line in output.splitlines() if line.startswith("A1 ")]
+    if {row[1] for row in frames} != {"owner", "video"}:
+        sys.exit("FAIL missing audio frame observations")
+    for _, source, signal, suppressed, vad, body in frames:
+        state = dict(source=source, signal=signal, suppressed=json.loads(suppressed), vad=vad, body=body)
+        observe(work, "AudioGate", "A1-" + source, [{"action": "Frame", "state": state}])
+
+
+def target(work):
+    output = subprocess.check_output(["sh", "tests/macos/VoiceTarget/run.sh"], text=True, cwd=ROOT)
+    attempts = [line.split() for line in output.splitlines() if line.startswith("T1 ")]
+    if len(attempts) != 2:
+        sys.exit("FAIL missing voice target or duplicate observation")
+    posts, effects, handoff = [], [], []
+    starts = 0
+    for i, (_, row, writes, keys, triage) in enumerate(attempts):
+        posts += [["commandEnter", "here"]] * int(keys)
+        starts += int(writes)
+        effects.append({"action": "Retry" if i else "Post",
+                        "state": {"row": row, "posts": list(posts), "replayed": bool(i)}})
+        handoff.append({"action": "Duplicate" if i else "Finish",
+                        "state": {"row": row, "route": "target", "starts": starts, "posted": bool(posts)}})
+    handoff.append({"action": "List", "state": {"listed": bool(int(triage))}})
+    # Observations start at the first key. The unlogged steps are bounded by the preceding checks in each model.
+    observe(work, "TargetDelivery", "T1-key", effects, hidden=5)
+    observe(work, "SessionHandoff", "T2-retry", handoff, hidden=3)
+    effects[-1]["state"]["posts"].append(["commandEnter", "here"])
+    observe(work, "TargetDelivery", "T2-double", effects, hidden=5, mismatch=2)
+
+
+def replay(work, path):
+    glyph = {"idle": "hidden", "waiting": "mic", "recording": "record", "autoRecording": "auto",
+             "stopping": "stopping", "ended": "processing"}
+    observed = set()
+    for line in path.read_text().splitlines():
+        row = json.loads(line)
+        if row.get("source") != "replay" or not row.get("complete"):
+            sys.exit(f"FAIL incomplete replay in {path}")
+        phases = tuple(p["phase"] for p in row.get("phases", ()))
+        if phases and phases not in observed:
+            observed.add(phases)
+            events = [{"state": {"hud": glyph[phase]}} for phase in ("idle", *phases)]
+            observe(work, "Trigger", f"H-{len(observed)}", events, hidden=3)
+    if not observed:
+        sys.exit(f"FAIL no HUD observations in {path}")
+
+
 if __name__ == "__main__":
     models()
     with tempfile.TemporaryDirectory() as tmp:
         delivery(Path(tmp))
         muse(Path(tmp))
+        audio(Path(tmp))
+        target(Path(tmp))
+        for arg in sys.argv[1:]:
+            replay(Path(tmp), Path(arg))

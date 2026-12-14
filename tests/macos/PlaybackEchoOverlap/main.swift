@@ -33,10 +33,17 @@ var switched = primed
 switched.resetForOutputChange()
 var independent = switched
 let near = Array(voice.prefix(size))
-let kept = independent.process(mic: near, ref: silent).speechInput
+let local = independent.process(mic: near, ref: silent)
+let kept = local.speechInput
 precondition(kept.recording == near && kept.detection == near)
-let muted = switched.process(mic: tail, ref: silent).speechInput
+let remote = switched.process(mic: tail, ref: silent)
+let muted = remote.speechInput
 precondition(muted.recording == silent && muted.detection == silent)
+for (source, frame) in [("owner", local), ("video", remote)] {
+    let signal = !frame.playbackActive ? "quiet" : frame.doubleTalk ? "double" : "echo"
+    print("A1", source, signal, frame.playbackSuppressed, frame.speechInput.detection == silent ? "silence" : "raw",
+          frame.speechInput.recording == silent ? "silence" : "raw")
+}
 switched.reset()
 precondition(switched.process(mic: tail, ref: silent).speechInput.recording == tail)
 

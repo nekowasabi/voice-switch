@@ -103,6 +103,7 @@ let send = "「修正を確認しました」と入れて送信"
 let body = "修正を確認しました"
 let written = "write " + body
 let sent = ["focus", written, "Meta+Enter"]
+let once = UUID()
 func confirmed(_ part: String, _ whole: String, address: String = "開発用のチャットに", at time: Double? = 1) -> Bool {
     let full = Transcript(runs: [(address, 0, time), (whole, time, 4)])
     let words = [address, "別室に"]
@@ -132,9 +133,14 @@ func check(_ transcript: String, _ expected: [String], success: Bool, saved: Str
     precondition(result == success && ui.attempts == expected, "\(transcript): \(result) \(ui.attempts)")
     if let saved { precondition(history.select(id) == saved) }
     precondition(triageCalls == 0)
+    if id == once {
+        let row = history.snapshot().first { $0.id == id }?.delivery?.rawValue ?? "missing"
+        let writes = ui.attempts.filter { $0.hasPrefix("write ") }.count
+        let keys = ui.attempts.filter { $0 == "Meta+Enter" }.count
+        print("T1", row, writes, keys, triageCalls)
+    }
 }
 
-let once = UUID()
 let draftOnly = VoiceTarget(bundleID: target.bundleID, windowTitle: target.windowTitle, fieldIdentifier: target.fieldIdentifier, sendKey: nil)
 await check(send, [], success: false, saved: body, destination: draftOnly)
 await check("修正を確認しましたと入れて", [written], success: true, destination: draftOnly) { $0.focusOK = false }

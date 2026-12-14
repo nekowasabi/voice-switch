@@ -6,7 +6,14 @@
 python3 tests/voice-control/check.py
 ```
 
-この検査は通常設定で未探索状態が残らず、反例設定では指定した性質が破られることを確認する。Swiftの配送記録と模擬のJev応答も `everystate conform` で照合する。音声認識の正解率、実機の表示時刻、宛先側の受信は別に測る。
+この検査は通常設定で未探索状態が残らず、反例設定では指定した性質が破られることを確認する。再生機器を切り替えたときの音声、入力欄への書き込みと送信キーの回数、同じ録音の再試行、模擬のJev応答、再起動時の送り先を `everystate conform` で照合する。二重送信を加えた記録や、再起動時の状態を改変した記録は不一致になる。
+
+HUDの表示順は、隔離再生の記録を渡して照合できる。各試行が完了したことを確認し、同じ順序の表示はまとめて検査する。内部処理のうち記録にない遷移は観測間に最大3回許す。音声認識の正解率、実機の表示時刻、宛先側の受信は別に測る。
+
+```sh
+python3 -B tests/voice-control/replay.py --case separate --case overlap --case pause > "$TMPDIR/voice-replay.jsonl"
+python3 -B tests/voice-control/check.py "$TMPDIR/voice-replay.jsonl"
+```
 
 作図にはJavaと `statechart` を使う。次の例では実行ごとに新しい出力先を使う。
 
