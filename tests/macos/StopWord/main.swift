@@ -143,6 +143,18 @@ func checkTiming() {
     check(cut(2, 96) == nil, "a 90 ms pause in the body is too short")
     check(cut(3, 96) == 8480, "silence during recognition completes the 120 ms guard")
     check(cut(7, 0) == nil && cut(8, 0) == 8480, "250 ms without Silero")
+    var target = stop
+    for _ in 0..<6 { target.noteSilero(0.03, threshold: 0.5, energy: false) }
+    check(target.proposedCut == 8480, "recognition may start before a send is authorized")
+    for gap in 3...8 {
+        check(target.cut(sampleCount: n + gap * frameLen, energySilentFrames: gap, canSend: true) == nil,
+              "a possible send must wait through the 210 ms correction despite a settled word timestamp")
+    }
+    check(target.cut(sampleCount: n + 9 * frameLen, energySilentFrames: 9, canSend: true) == 8480,
+          "a true stop uses the same sample after a complete pause")
+    target.resumeSpeech(at: n + 7 * frameLen)
+    check(target.proposedCut == nil && target.cut(sampleCount: n + 9 * frameLen, energySilentFrames: 9, canSend: true) == nil,
+          "a correction revokes both the proposed and the final cut")
     stop.resumeSpeech()
     check(!stop.heard, "speech resumes without a stop signal")
     check(stop.shouldEnd(silent: true, atLimit: false) && cut(8, 96) == nil, "resuming speech cancels the candidate")
