@@ -191,6 +191,26 @@ func checkPlaybackVerification() {
 }
 
 checkPlaybackVerification()
+
+func checkSpeechPrefix() async throws {
+    let locale = Locale(identifier: "ja_JP")
+    let pending = SpeechPrefix(locale: locale) { chunks, _ in
+        var heard: [Float] = []
+        for await chunk in chunks { heard += chunk }
+        precondition(heard == [1, 2, 3, 4], "consume the prefix once and append only unseen audio")
+        return Transcript(runs: [("確認", 0, 1)])
+    }
+    pending.feed([1, 2])
+    pending.feed([3])
+    precondition(pending.take([1, 2], locale: locale) == nil)
+    precondition(pending.take([1, 9, 3, 4], locale: locale) == nil)
+    precondition(pending.take([1, 2, 3, 4], locale: Locale(identifier: "en_US")) == nil)
+    guard let job = pending.take([1, 2, 3, 4], locale: locale) else { fatalError("missing prepared job") }
+    precondition(pending.take([1, 2, 3, 4], locale: locale) == nil, "a recognition can be consumed only once")
+    let transcript = try await job.value
+    precondition(transcript.text == "確認")
+}
+try await checkSpeechPrefix()
 checkQuietEnding()
 try checkFollowup()
 checkHeldPhrase()

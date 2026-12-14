@@ -46,6 +46,14 @@ for n in 1...20 {
     if continuous.probe() != nil { probes.append(n) }
 }
 check(probes == [10, 20], "preroll is not elapsed speech: \(probes)")
+check(continuous.audioForNextProbe(continuing: false)?.count == 29 * frameLen, "prime with the buffered speech")
+check(continuous.audioForNextProbe(continuing: true)?.count == frameLen, "only feed new audio to a running probe")
+continuous.reset()
+check(continuous.audioForNextProbe(continuing: true) == nil, "reset discards any active recognition")
+for _ in 0..<4 { _ = continuous.push([Float](repeating: 0.1, count: frameLen)) }
+check(continuous.audioForNextProbe(continuing: false) == nil, "a short noise does not prepare the recognizer")
+for _ in 0..<8 { _ = continuous.push([Float](repeating: 0.1, count: frameLen), playback: true) }
+check(continuous.audioForNextProbe(continuing: false) == nil, "do not prepare recognition on unverified playback")
 
 @MainActor func addressBuffers(_ partial: String, prerollMs: Int = 300) async throws -> [Int] {
     var cfg = try JSONDecoder().decode(Config.self, from: Data(#"""
