@@ -1387,7 +1387,7 @@ final class Listener {
     private var engine = AVAudioEngine()
     private let localHistoryState = OSAllocatedUnfairLock(initialState: (busy: false, generation: 0))
     private enum CaptureFrame {
-        case audio([Float], generation: Int)
+        case audio([Float], generation: Int, playback: SystemAudioTap.Frame? = nil, voice: Bool = false)
         case stopResult(Int)
     }
     private let cont: AsyncStream<CaptureFrame>.Continuation
@@ -1435,14 +1435,7 @@ final class Listener {
     var ignoredMicrophones: [String] = []
     private var candidates: [String] { configuredMicrophones ?? deviceUID.map { [$0] + fallbackUIDs } ?? [] }
     private var activeRoute: InputRoute?
-    private let echoResetNeeded = OSAllocatedUnfairLock(initialState: false)
-    private lazy var systemAudioTap: SystemAudioTap = {
-        let resetFlag = echoResetNeeded
-        return SystemAudioTap(
-            onReset: { resetFlag.withLock { $0 = true } },
-            onLog: { msg in log(msg) }
-        )
-    }()
+    private let systemAudioTap = SystemAudioTap(onLog: { log($0) })
     /// The mic being recorded from, for the menu; nil while not listening.
     var activeDeviceName: String? { running ? activeRoute?.deviceID.map(audioDeviceName) : nil }
 
@@ -1636,6 +1629,7 @@ final class Listener {
         // 4096 frames was 256 ms per burst on a 16 kHz mic, which a stop word waited out before the HUD could react.
         // macOS may round the request, so the first buffer's real size is logged once per start.
         let sizeLogged = OSAllocatedUnfairLock(initialState: false)
+        let playback = config.cfg.dictation?.echoCancellation == false ? nil : systemAudioTap
         node.installTap(onBus: 0, bufferSize: 512, format: fmt) { [self] buf, _ in
             lastBuffer.withLock { $0 = Date() }
             if !sizeLogged.withLock({ s in defer { s = true }; return s }) { log("tap: buffer \(buf.frameLength) frames at \(buf.format.sampleRate) Hz") }
@@ -1651,7 +1645,9 @@ final class Listener {
             guard let out = convert(buf, with: conv, flush: false) else { return }
             pending += UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength))
             while pending.count >= frameLen {
-                cont.yield(.audio(Array(pending.prefix(frameLen)), generation: captureGeneration))
+                // Why: recognition can stall longer than the playback buffer retains a frame.
+                cont.yield(.audio(Array(pending.prefix(frameLen)), generation: captureGeneration,
+                                  playback: playback?.drain(count: frameLen), voice: voiceBeingHeard()))
                 pending.removeFirst(frameLen)
             }
         }
@@ -1660,8 +1656,8 @@ final class Listener {
         running = true
         wanted = true
         watchVoiceActivity(on: route.deviceID)
-        if config.cfg.dictation?.echoCancellation != false {
-            systemAudioTap.start()
+        if let playback {
+            playback.start()
         } else {
             systemAudioTap.stop()
         }
@@ -1864,23 +1860,26 @@ final class Listener {
                 phaseCont.yield((.idle, nil))
             }
             let rawFrame: [Float]
+            let reference: SystemAudioTap.Frame?
+            let capturedVoice: Bool
             let stopSequence: Int?
             switch frame {
-            case let .audio(samples, captured):
+            case let .audio(samples, captured, playback, voice):
                 guard captured == currentGeneration else { continue }
                 rawFrame = samples
+                reference = config.cfg.dictation?.echoCancellation == false ? nil : playback
+                capturedVoice = voice
                 stopSequence = nil
             case let .stopResult(sequence):
                 rawFrame = []
+                reference = nil
+                capturedVoice = false
                 stopSequence = sequence
             }
             if Replay.enabled { replaySamples += rawFrame.count }
             let generation = currentGeneration
-            let reference = (!rawFrame.isEmpty && config.cfg.dictation?.echoCancellation != false)
-                ? systemAudioTap.drain(count: rawFrame.count)
-                : nil
-            if echoResetNeeded.withLock({ let v = $0; $0 = false; return v }) { echoCanceller.reset() }
-            let echo = reference.map { echoCanceller.process(mic: rawFrame, ref: $0) }
+            if reference?.reset == true { echoCanceller.reset() }
+            let echo = reference?.samples.map { echoCanceller.process(mic: rawFrame, ref: $0) }
             let playbackActive = echo?.playbackActive == true
             let playbackSuppressed = echo?.playbackSuppressed == true
             let input = echo?.speechInput
@@ -1939,7 +1938,7 @@ final class Listener {
             }
             if f.isEmpty { seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil; session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end(); continue }
             seg.adaptFloor = dictation == nil
-            let hal = playbackActive ? false : voiceBeingHeard()
+            let hal = !playbackActive && capturedVoice
             let energyWasQuiet = seg.energySilent > 0
             let event = seg.push(f, voice: hal)
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.

@@ -6,6 +6,11 @@ import os
 /// Captures system-wide playback audio via CoreAudio Process Tap (macOS 14.2+/26+)
 /// and exposes a 16 kHz mono ring buffer synchronized with the microphone frame loop.
 final class SystemAudioTap: Sendable {
+    struct Frame: Sendable {
+        let samples: [Float]?
+        let reset: Bool
+    }
+
     private struct Reference {
         static let limit = 4800 // 300 ms at 16 kHz
         static let maxAge = AudioConvertNanosToHostTime(UInt64(limit) * 1_000_000_000 / 16000)
@@ -104,11 +109,9 @@ final class SystemAudioTap: Sendable {
     }
 
     private let state = OSAllocatedUnfairLock(initialState: RingState())
-    private let onReset: @Sendable () -> Void
     private let onLog: @Sendable (String) -> Void
 
-    init(onReset: @escaping @Sendable () -> Void, onLog: @escaping @Sendable (String) -> Void) {
-        self.onReset = onReset
+    init(onLog: @escaping @Sendable (String) -> Void) {
         self.onLog = onLog
     }
 
@@ -123,16 +126,13 @@ final class SystemAudioTap: Sendable {
         stopTap()
     }
 
-    /// Returns a full 16 kHz mono frame, or nil when the reference is unavailable.
-    func drain(count: Int) -> [Float]? {
-        guard count > 0, count <= Reference.limit else { return nil }
-        let (samples, reset) = state.withLock { s in
+    func drain(count: Int) -> Frame {
+        guard count > 0, count <= Reference.limit else { return Frame(samples: nil, reset: false) }
+        return state.withLock { s in
             let samples = s.active ? s.reference.drain(count: count) : nil
             defer { s.reference.needsReset = false }
-            return (samples, s.reference.needsReset)
+            return Frame(samples: samples, reset: s.reference.needsReset)
         }
-        if reset { onReset() }
-        return samples
     }
 
     private func startTap() {
