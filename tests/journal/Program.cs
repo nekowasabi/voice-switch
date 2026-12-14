@@ -1060,8 +1060,10 @@ Run("task-expand-path", () =>
         Expect(Line(Directory.GetFiles(envDir, "*.jsonl").Single()).GetProperty("taskchute").GetProperty("name").GetString() == "ローカル", "env name not read");
         var badDir = CaseDir("task-unexpanded");
         var badJournal = DictationJournal.Open(badDir, static _ => { }, JournalPlatform.Windows, Path.Combine(scratch, "task-unexpanded-fb"), @"%UNSET%\task.txt");
-        Add(History(badJournal), "unexpanded");
-        var badFile = Path.Combine(badDir, DateTimeOffset.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".jsonl");
+        // Why: the default history clock is UTC. A second read of local time can be on a different day.
+        var stamp = new DateTimeOffset(2026, 10, 24, 0, 30, 0, TimeSpan.FromHours(9));
+        Add(History(badJournal, () => stamp), "unexpanded");
+        var badFile = DayFile(badDir, stamp);
         Expect(File.Exists(badFile), "journal directory moved for a bad task path");
         Expect(Line(badFile).GetProperty("taskchute").ValueKind == JsonValueKind.Null, "unexpanded variable not null");
         Expect(Source("dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs").Contains("JournalTaskFile", StringComparison.Ordinal), "csharp config misses JournalTaskFile");
