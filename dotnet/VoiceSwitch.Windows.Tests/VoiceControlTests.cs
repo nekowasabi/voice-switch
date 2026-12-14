@@ -71,6 +71,12 @@ internal static class VoiceControlTests
             && DictationBoundaries.LeadingWake(Heard("音声、", "本文"), words) is { BodyStart: 2000 }
             && DictationBoundaries.LeadingWake(Heard("音声", "、本文"), words) is { BodyStart: 2000 }
             && DictationBoundaries.LeadingWake(Heard("音声", "認識。"), words) is null
+            && DictationBoundaries.LeadingWake(Heard("音声入力", "の", "設定を開く"), words) is null
+            && DictationBoundaries.LeadingWake(Heard("音声入力の設定を開く"), words) is null
+            && DictationBoundaries.LeadingWake(Heard("音声入力", "という言葉"), words) is null
+            && DictationBoundaries.LeadingWake(Heard("音声入力", "に", "ついて調べて"), words) is null
+            && DictationBoundaries.LeadingWake(Heard("音声入力", "、の設定"), words) is { BodyStart: 2000 }
+            && DictationBoundaries.LeadingWake(Heard("音声入力", "のどが痛い"), words) is { BodyStart: 2000 }
             && DictationBoundaries.Verdict(partial, DictationBoundaries.WakeSets(Config)) is null;
     }
 

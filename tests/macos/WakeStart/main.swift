@@ -36,6 +36,16 @@ check(match(short, gap: 5)?.action?.name == "short", "a complete prefix word ope
 check(match(long, gap: 1) != nil && match(long, gap: 1)?.action == nil, "the complete long word has its own destination")
 let body = Transcript(runs: long.runs + [("本文", 0.6, 0.8)])
 check(match(body, gap: 0)?.start?.cutAt == 0.6, "a one-breath body starts at its first syllable")
+for phrase in ["の設定を開く", "の使い方", "の精度", "という言葉", "について調べて"] {
+    let mention = Transcript(runs: long.runs + [(phrase, 0.6, 1.5)])
+    check(match(mention, gap: 5) == nil, "a topic is not a wake: \(phrase)")
+    let explicit = Transcript(runs: long.runs + [(phrase, 0.8, 1.5)])
+    check(match(explicit, gap: 0)?.start?.cutAt == 0.8, "a pause allows the same words as a body")
+}
+check(match(Transcript(runs: long.runs + [("のどが痛い", 0.6, 1.2)]), gap: 0)?.start?.rest == "のどが痛い",
+      "a word that begins with の is still a body")
+check(match(Transcript(runs: long.runs + [("、の設定", 0.6, 1.2)]), gap: 0)?.start?.rest == "の設定",
+      "punctuation separates a topic from the wake")
 let pause = Transcript(runs: short.runs + [("、", 0.3, 0.35), ("本文", 0.35, 0.6)])
 check(match(pause, gap: 0)?.start?.rest == "本文", "a separate comma after a short word marks a body")
 let joined = Transcript(runs: [("音声、", 0, 0.3), ("本文", 0.3, 0.6)])
