@@ -1,6 +1,6 @@
 # Voice Switch を声だけで操作するための要件案
 
-認識合わせ用の草案。数値は利用者の目標であり、達成実績は未測定。
+実装開始前の認識合わせ用の草案。以下の行番号は開始時の `9fe7636` に対応する。利用者の目標と、[検証項目](voice-control-checks.md)・[状態図](voice-control-statecharts.md)・[操作手順](../voice-control.md)を区別して参照する。
 
 ## どの問題を解くか
 
@@ -37,7 +37,7 @@
 | 11. 時間当たりの誤起動回数と見逃し率 [openWakeWord](https://github.com/dscripka/openWakeWord) | 意図しない起動の頻度と、本来の呼びかけに反応しなかった割合を対で測る。 | 動画だけの再生時間、誤起動件数、本人の試行数、見逃し件数を併記する。 |
 | 12. 文字誤り率（CER） [JiWER](https://github.com/jitsi/jiwer) | 正解の文字数に対する置換・欠落・余分な文字の合計の割合で本文の精度を見る。 | 動画の有無で比較し、宛先・数字・否定語の間違いは別に数える。 |
 
-## 現行のmacOS版を踏まえた判断
+## 実装開始時のmacOS版を踏まえた判断
 
 - [再生音の参照](../../Sources/voice-switch/MacApp.swift#L1864)と[同時発話の判定](../../Sources/voice-switch/PlaybackEchoCanceller.swift#L568)は実装済み。[参照を取得できない場合](../../Sources/voice-switch/SystemAudioTap.swift#L42)もある。今回の混入原因は未確認。
 - [短い起動語の判定](../../Sources/voice-switch/Segmenter.swift#L201)には、長い語の先頭と重なる場合に[無音を150ミリ秒待つ条件](../../Sources/voice-switch/Segmenter.swift#L79)がある。[停止語の判定](../../Sources/voice-switch/MacApp.swift#L101)も一部の経路で認識結果の末尾に120または250ミリ秒の余白を求める。全操作の所要時間を表す数値ではない。
