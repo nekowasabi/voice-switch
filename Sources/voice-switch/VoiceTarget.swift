@@ -30,8 +30,7 @@ struct TargetCommand: Equatable {
             body = text[..<split.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
             // Why: an unquoted second destination or denial may be a correction.
             let plain = normalize(body)
-            guard !withdrawsDelivery(plain),
-                  !targetWords.contains(where: { plain.contains(normalize($0)) }) else { return nil }
+            guard !withdrawsDelivery(plain), !targetWords.contains(where: { Self.possibleAddress($0, in: plain) }) else { return nil }
             rest = text[split.lowerBound...]
         }
         guard !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
@@ -47,6 +46,15 @@ struct TargetCommand: Equatable {
         var previous = String(suffix.dropLast(denial.count))
         if previous.hasSuffix("やっぱり") { previous.removeLast("やっぱり".count) }
         guard previous.isEmpty || positive.contains(previous) else { return nil }
+    }
+
+    // Why: both passes heard 別室に as 列室に. A one-character mismatch can veto a send, never select a destination.
+    private static func possibleAddress(_ word: String, in text: String) -> Bool {
+        let address = normalize(word)
+        if text.contains(address) { return true }
+        let prefix = text.prefix(address.count)
+        guard address.count >= 3, prefix.count == address.count, prefix.last == address.last else { return false }
+        return zip(address, prefix).lazy.filter { $0 != $1 }.prefix(2).count == 1
     }
 }
 

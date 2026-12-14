@@ -25,6 +25,15 @@ public sealed record VoiceTargetCommand(string Body, bool Send)
     private static readonly string[] Denials = ["送らないで", "送信しないで", "送信はしないで"];
     private static bool Separator(char c) => char.IsWhiteSpace(c) || "、。,.！!".Contains(c);
 
+    // Why: a near match at the start may be a misheard correction. Never use it to choose a destination.
+    private static bool PossibleAddress(string word, string text)
+    {
+        var address = TextMatching.Normalize(word);
+        if (text.Contains(address, StringComparison.Ordinal)) return true;
+        return address.Length >= 3 && text.Length >= address.Length && text[address.Length - 1] == address[^1]
+            && address.Zip(text).Where(pair => pair.First != pair.Second).Take(2).Count() == 1;
+    }
+
     public static VoiceTargetCommand? Parse(string text, string[]? targetWords = null)
     {
         text = text.Trim().TrimStart('、', ',').TrimStart();
@@ -40,7 +49,7 @@ public sealed record VoiceTargetCommand(string Body, bool Send)
         {
             var plain = TextMatching.Normalize(body);
             if (body.IndexOfAny(['「', '」', '『', '』', '"']) >= 0 || TextMatching.WithdrawsDelivery(plain)
-                || targetWords?.Any(word => plain.Contains(TextMatching.Normalize(word), StringComparison.Ordinal)) == true) return null;
+                || targetWords?.Any(word => PossibleAddress(word, plain)) == true) return null;
         }
 
         var suffix = string.Concat(text[(verb.Index + verb.Length)..].Where(c => !Separator(c)));
