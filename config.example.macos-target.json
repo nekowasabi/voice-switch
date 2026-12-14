@@ -3,7 +3,10 @@
   "stopWords": ["入力ストップ"],
   "command": "open -g superwhisper://record/start",
   "locale": "ja_JP",
-  "dictation": {},
+  "dictation": {
+    "journalDir": "~/Documents/voice-switch/journal",
+    "journalTaskFile": null
+  },
   "macOS": {
     "actions": [{
       "name": "development",

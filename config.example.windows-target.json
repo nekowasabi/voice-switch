@@ -3,7 +3,10 @@
   "stopWords": ["入力ストップ"],
   "command": "rundll32 url.dll,FileProtocolHandler superwhisper://record",
   "locale": "ja_JP",
-  "dictation": {},
+  "dictation": {
+    "journalDir": "%LOCALAPPDATA%\\voice-switch\\journal",
+    "journalTaskFile": null
+  },
   "windows": {
     "actions": [{
       "name": "development",
