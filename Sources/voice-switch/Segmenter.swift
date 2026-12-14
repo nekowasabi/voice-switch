@@ -75,12 +75,13 @@ public struct Segmenter {
 
     public func stopWindow(for sampleCount: Int, closed: Int? = nil) -> (count: Int, rolling: Bool) {
         guard sampleCount > Self.stopWindowLimit else { return (closed ?? sampleCount, false) }
+        // Why: extending a closed phrase by another three seconds merged two stops across a correction.
+        if let closed { return (max(closed, Self.stopWindowLimit), false) }
         // Why: keep the previous context at a fixed offset. A quote may open just before the pause.
-        let length = closed ?? (skipping ? 0 : utt.count * frameLen)
+        let length = skipping ? 0 : utt.count * frameLen
         if length > 0, length < Self.stopWindowLimit {
             return (min(sampleCount, length + Self.stopWindowLimit), false)
         }
-        if let closed { return (closed, false) }
         return (Self.stopWindowLimit, true)
     }
 
