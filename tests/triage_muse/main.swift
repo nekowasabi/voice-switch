@@ -121,9 +121,15 @@ func checkRoutes() throws {
               using: #""computer_change":{"command":"display","heavy":false}"#)
     try check("画面を明るくして。送信はしません", ["kind_computer_change": 0.95], .review, [],
               using: #""computer_change":{"command":"display","heavy":false}"#)
-    for withdrawal in ["送信保留", "保留にして", "保留してください", "転送は見送ります", "送りません", "送信をいたしません"] {
+    for withdrawal in ["送信保留", "保留にして", "保留してください", "転送は見送ります", "送りません", "送信をいたしません",
+                       "送信するのは保留", "転送するのは保留", "送信することは保留", "送信は一旦保留", "送るのはまだ保留"] {
         try check("天気を調べて。" + withdrawal, lookup, .review, [])
     }
+    for topic in ["「送信保留」と表示される理由を調べて", "「送信はしません」の英訳を調べて", "送信保留の解除方法を調べて"] {
+        try check(topic, lookup, .done, ["assistant"], candidate: "Muse（依頼）")
+    }
+    try check("「送信保留」の意味を調べて。でも送信は一旦保留", lookup, .review, [])
+    try check("「送信保留の意味を調べて", lookup, .review, [])
     try check("いいえ、総務に天気を調べて", lookup, .review, [])
     let searchOnly = #""look_up":\#(search)"#
     let both = ["kind_look_up": 0.95, "keep_note": 0.8]
@@ -155,6 +161,11 @@ func checkRoutes() throws {
     try check("Search Bot、確認をお願い", [:], .review, [], candidate: "Search Bot（調査）")
     try check("ミューズ、明日の天気は", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
     try check("Search Botに明日の天気を調べてもらって", lookup, .done, ["search"], candidate: "Search Bot（調査）")
+    for request in ["Search Botに天気を調べてほしい", "Search Botへ、明日の天気を調べて", "Search Botに、週末の情報を探して"] {
+        try check(request, lookup, .done, ["search"], candidate: "Search Bot（調査）")
+    }
+    try check("Search Botにログインする方法を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
+    try check("Search Botへ、やっぱり送信は保留", lookup, .review, [])
     try check("Search Botの料金を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
     try check("後で決める", ["keep_note": 0.9], .listed, ["memo"], using: searchOnly, automatic: true)
     try check("天気を調べて", lookup, .pending, [], candidate: "Muse（依頼）",
@@ -163,6 +174,15 @@ func checkRoutes() throws {
     try check("今週の予報は", lookup, .done, ["assistant"], candidate: "Muse（依頼）", memo: false)
     try check("田中さん、予定を調べて", lookup, .review, [], automatic: true, verification: 0.95)
     try check("Other Bot、予定を調べて", lookup, .review, [])
+    for called in ["田中さんへ、明日の天気を調べて", "Other Botに、今日の予定を調べて"] {
+        try check(called, lookup, .review, [], automatic: true, verification: 0.95)
+    }
+    let onlyBots = #""look_up":[\#(search),\#(muse)]"#
+    for phrase in ["明日の天気を調べて", "Muse、明日の天気を調べて", "ミューズ、今日の天気を調べて"] {
+        try check(phrase, lookup, .done, ["assistant"], candidate: "Muse（依頼）", using: onlyBots, memo: false)
+    }
+    try check("Search Botへ、週末の天気を調べて", lookup, .done, ["search"], using: onlyBots, memo: false)
+    try check("何時に開くか調べて", lookup, .done, ["search"], using: searchOnly, memo: false)
     print("J1: \(checked) cases, \(failures) failures")
     if failures != 0 { exit(1) }
 }

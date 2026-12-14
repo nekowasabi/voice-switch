@@ -101,6 +101,7 @@ internal static class VoiceTargetTests
             Send + "。やっぱり送らないで", "修正を確認しましたと入れて", "修正を確認しましたと入れて、送信はしないで" })
             if (VoiceTargetCommand.Parse(text) != new VoiceTargetCommand(Body, false)) return false;
         foreach (var text in new[] { "送って", "と入れて送信", "「」と入れて送信", "「本文と入れて送信", Body, Send + "？",
+            "送信するのは保留、本文と入れて送信", "転送することは保留、本文と入れて送信", "送信は一旦保留、本文と入れて送信",
             "列室に昨日の修正と入れて送信", "別質に確認と入れて送信",
             Send + "という指示", Send + "。やっぱり取消", Send + "。取り消して", Send + "。送信しないで。送信",
             Body + "と入れて送信と入れて送信", "取り消して。" + Send, "違う会話に「本文」と入れて送信",

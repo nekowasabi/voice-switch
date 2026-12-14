@@ -681,23 +681,23 @@ func checkCallNames() throws {
     try check("ミューズ 明日の天気を教えて", index: 1)
     try check("ミューズ、のど飴の種類を調べて", index: 1)
     try check("Muse、Grok Botの料金を調べて", index: 1)
-    try check("今週の予報を調べて", index: 0)
+    try check("今週の予報を調べて", index: 1)
     try check("Grok Botの料金を確認して", kind: "delegate", index: 0)
     try check("グロック、予定を確認して", kind: "delegate", index: 1)
     try check("Muse。明日の予報を教えて", automatic: true, index: 1, verify: "Muse（依頼）")
-    try check("「ミューズ、天気は？」という例文を検索して", index: 0)
-    try check("Museについて調べて", index: 0)
-    try check("Muse と Grok Bot の違いを調べて", index: 0)
+    try check("「ミューズ、天気は？」という例文を検索して", index: 1)
+    try check("Museについて調べて", index: 1)
+    try check("Muse と Grok Bot の違いを調べて", index: 1)
     try check("Muse、今日の予約をキャンセルして", kind: "delegate", index: 0)
     for text in ["本人確認せずに使える機能を調べて", "登録しなくていい店を探して", "パスワードがいらない方法を教えて",
                  "課金しないことを確認して", "電話しないで済む方法を調べて", "キャンセル料を調べて"] {
         try check("ミューズ、" + text, index: 1)
     }
-    try check("Muse の料金を調べて", index: 0)
-    try check("Museum、という単語の意味を調べて", index: 0)
+    try check("Muse の料金を調べて", index: 1)
+    try check("Museum、という単語の意味を調べて", index: 1)
     let legacy = #""look_up":[{"name":"Grok Bot","command":"grok","heavy":false},{"name":"Muse（依頼）","command":"muse","heavy":false}]"#
-    try check(request, using: legacy, index: 0)
-    try check("ミューズに来週の天気を調べさせて", using: legacy, index: 0)
+    try check(request, using: legacy, index: 1)
+    try check("ミューズに来週の天気を調べさせて", using: legacy, index: 1)
     for text in ["ミューズに来週の天気を調べさせて", "Muse にこのURLを要約してもらって", "ミューズに今日の運勢を聞いて",
                  "Museに調べてもらえますか", "ミューズに来週の天気を調べさせてください。", "ミューズに今日の運勢を聞いてほしい"] {
         try check(text, index: 1)
@@ -708,7 +708,7 @@ func checkCallNames() throws {
     for text in ["Museについて料金を調べて", "ミューズにログインする方法を調べて", "ミューズに関する記事を探して",
                  "MuseについてGrok Botに調べてもらって", "Museumのチケット価格は？", "「ミューズに依頼して」という文を検索して",
                  "Muse にログインする方法を調べて"] {
-        try check(text, index: 0)
+        try check(text, index: 1)
     }
     for text in ["ミューズには聞かないで", "Museに調べさせないで", "ミューズに頼むのはやめて", "Grok BotとMuseに両方調べさせて",
                  "ミューズにグロックにも聞いて", "Museに天気を聞くのはやめて", "ミューズに予定の追加を依頼しない"] {
