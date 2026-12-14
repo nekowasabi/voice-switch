@@ -158,10 +158,19 @@ public struct Segmenter {
         return max(silent, (voiceSilentMs ?? 0) / 30)
     }
 
+    private var canProbe: Bool {
+        // An action wake word gets the silence-gap probes without earlyWakeMs; speech-interval probes stay opt-in.
+        (cfg.earlyWakeMs != nil || !(cfg.macOS?.actions ?? []).isEmpty) && !utt.isEmpty && !skipping && commandAllowed
+    }
+
+    public func audioForNextProbe(continuing: Bool) -> [Float]? {
+        guard canProbe, levelCount >= frames(ms: 150), pendingBare == nil, energySilent < Self.prefixGapFrames else { return nil }
+        return continuing ? utt.last : Array(utt.joined())
+    }
+
     public mutating func probe() -> [Float]? {
         defer { voiceEdge = false }
-        // An action wake word gets the silence-gap probes without earlyWakeMs; speech-interval probes stay opt-in.
-        guard cfg.earlyWakeMs != nil || !(cfg.macOS?.actions ?? []).isEmpty, !utt.isEmpty, !skipping, commandAllowed else { return nil }
+        guard canProbe else { return nil }
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
         guard utt.count >= minFrames else { return nil }
         let gap = heldGap || rechecking || silent == 2 || silent == Segmenter.prefixGapFrames || voiceEdge

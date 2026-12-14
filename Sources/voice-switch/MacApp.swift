@@ -54,11 +54,19 @@ struct TranscribeTimeoutError: Error, CustomStringConvertible {
 /// One-shot Apple Speech with the Windows-matching deadline (RESEARCH hyp 2).
 /// On timeout, throws `TranscribeTimeoutError` so callers take the existing `transcribe failed` path.
 /// cancelAll alone still waits for children; `transcribeUnbounded` hard-stops via cancelAndFinishNow.
-func transcribe(_ samples: [Float], locale: Locale) async throws -> Transcript {
+func transcribe(_ samples: [Float], locale: Locale, prepared: Task<Transcript, Error>? = nil) async throws -> Transcript {
     let limit = transcribeDeadlineSeconds(audioSeconds: Double(samples.count) / rate)
     return try await withThrowingTaskGroup(of: Transcript.self) { group in
         group.addTask {
-            try await transcribeUnbounded(samples, locale: locale)
+            if let prepared {
+                return try await withTaskCancellationHandler {
+                    try await prepared.value
+                } onCancel: { prepared.cancel() }
+            }
+            let (stream, input) = AsyncStream<[Float]>.makeStream()
+            input.yield(samples)
+            input.finish()
+            return try await transcribeUnbounded(stream, locale: locale)
         }
         group.addTask {
             try await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
@@ -88,11 +96,12 @@ func agreedWordCount(_ samples: [Float], locale: Locale) async throws -> Int {
 
 /// `heard` is a transcript of `u` already taken this frame, so the utterance is not recognized twice.
 /// Runs beside the frame loop, so it may wait on the recognizer.
-func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: Locale, quiet: Bool, kind: String, clipped: Bool, sessionID: UUID) async -> StopWordMatch? {
+func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: Locale, quiet: Bool, kind: String,
+                 clipped: Bool, sessionID: UUID, prepared: Task<Transcript, Error>?) async -> StopWordMatch? {
     let head = "stop check: kind=\(kind) utt=\(u.count * 1000 / Int(rate)) ms"
     let t: Transcript
     if let heard { t = heard } else {
-        guard let tr = try? await transcribe(u, locale: locale) else { log("\(head) recognizer=failed \(sidField(sessionID))"); return .none }
+        guard let tr = try? await transcribe(u, locale: locale, prepared: prepared) else { log("\(head) recognizer=failed \(sidField(sessionID))"); return .none }
         t = tr
     }
     if !quiet { log("dictating: \(t.text)  [utt \(u.count * 1000 / Int(rate)) ms]") }
@@ -106,17 +115,24 @@ func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: 
 /// Hard-stops SpeechAnalyzer on cancel (Windows KillProcess intent).
 /// `withThrowingTaskGroup.cancelAll` still waits for children; analyzeSequence/finalize may ignore
 /// Task cancellation alone, so without cancelAndFinishNow the deadline never frees the group.
-func transcribeUnbounded(_ samples: [Float], locale: Locale) async throws -> Transcript {
+func transcribeUnbounded(_ chunks: AsyncStream<[Float]>, locale: Locale) async throws -> Transcript {
     let tr = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
     let an = SpeechAnalyzer(modules: [tr])
-    var input = pcmBuffer(samples)
-    if let fmt = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr]), fmt != work,
-       let conv = AVAudioConverter(from: work, to: fmt), let out = convert(input, with: conv, flush: true) {
-        input = out
+    let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr])
+    var audio = chunks
+    if let format, format.sampleRate != rate {
+        // Why: separately resampling each 30 ms chunk can shift word times at the seams.
+        var combined: [Float] = []
+        for await part in chunks { combined += part }
+        try Task.checkCancellation()
+        audio = AsyncStream { $0.yield(combined); $0.finish() }
     }
-    let (stream, cont) = AsyncStream<AnalyzerInput>.makeStream()
-    cont.yield(AnalyzerInput(buffer: input))
-    cont.finish()
+    let stream = audio.map { samples in
+        var input = pcmBuffer(samples)
+        if let format, format != work, let conv = AVAudioConverter(from: work, to: format),
+           let out = convert(input, with: conv, flush: true) { input = out }
+        return AnalyzerInput(buffer: input)
+    }
     let collect = Task { () throws -> Transcript in
         var t = Transcript(runs: [])
         for try await r in tr.results {
@@ -1825,6 +1841,7 @@ final class Listener {
         var shown = Phase.idle
         var shownIcon: String?
         var session = MacDictationSession()
+        var speechPrefix: SpeechPrefix?
         func endPhrase(_ outcome: String) {
             log(session.phraseLog(outcome: outcome, threshold: seg.threshold))
             session.phraseOutcome = ""
@@ -1850,6 +1867,7 @@ final class Listener {
         for await frame in stream {
             let currentGeneration = localHistoryState.withLock { $0.generation }
             if activeGeneration != currentGeneration {
+                speechPrefix = nil
                 seg = Segmenter(cfg: config.cfg); silero = SileroStream(); echoCanceller.reset(); dictation = nil; session.clearFollowup()
                 session.clearRecentSpeech(); Hotkeys.end()
                 activeGeneration = currentGeneration
@@ -1950,6 +1968,7 @@ final class Listener {
                 return true
             }
             if case let .shortcut(name, _) = frame {
+                speechPrefix = nil
                 guard dictation?.origin.isAutomatic != false else { continue }
                 let action: WakeAction?
                 if let name {
@@ -1985,7 +2004,12 @@ final class Listener {
                 }
                 continue
             }
-            if f.isEmpty { seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil; session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end(); continue }
+            if f.isEmpty {
+                speechPrefix = nil
+                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil
+                session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end()
+                continue
+            }
             let key = dictation == nil ? nil : Hotkeys.take()
             seg.adaptFloor = dictation == nil
             let hal = !playbackActive && capturedVoice
@@ -2003,9 +2027,31 @@ final class Listener {
             let speaking = seg.lastWasSpeech
             // Automatic capture starts before the wake word is complete. Keep probing the same utterance.
             var earlyMatch: (samples: [Float], transcript: Transcript, verdict: WakeVerdict, stt: Int)?
+            let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
+            defer {
+                // Why: feed the beginning of the utterance while it is still being spoken. Only a completed probe can decide.
+                let next: [Float]?
+                if let d = dictation, !d.origin.isAutomatic {
+                    let short = d.samples.count >= Int(rate * 0.3) && d.samples.count <= Int(rate * 3)
+                    next = short && energy && d.heardSpeech && !d.stop.pending && !d.stop.heard && config.cfg.stopWords?.isEmpty == false
+                        ? (speechPrefix == nil ? d.samples : audioFrame) : nil
+                } else {
+                    next = listensForWake ? seg.audioForNextProbe(continuing: speechPrefix != nil) : nil
+                }
+                if let next {
+                    if speechPrefix == nil {
+                        speechPrefix = SpeechPrefix(locale: locale) { try await transcribeUnbounded($0, locale: $1) }
+                    }
+                    speechPrefix?.feed(next)
+                } else { speechPrefix = nil }
+            }
             let probeBegan = Date()
             if listensForWake, event == nil,
-               let probe = try? await seg.recognizeProbe({ try await transcribe($0, locale: Locale(identifier: config.cfg.locale ?? "ja_JP")) }) {
+               let probe = try? await seg.recognizeProbe({
+                   let prepared = speechPrefix?.take($0, locale: locale)
+                   speechPrefix = nil
+                   return try await transcribe($0, locale: locale, prepared: prepared)
+               }) {
                 guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
                 let tr = probe.transcript
                 let stt = Int(Date().timeIntervalSince(probeBegan) * 1000)
@@ -2104,13 +2150,14 @@ final class Listener {
                     ? (Array(d.samples.suffix(Int(rate) * 3)), nil, "window") : nil
                 }
                 if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords, !words.isEmpty {
-                    let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
                     let quiet = d.action?.target != nil || config.cfg.dictation?.noWakeWord?.enabled == true
                     let sessionID = d.sessionID
                     let clipped = stopAudio.kind != "utterance" && d.samples.count > stopAudio.u.count
+                    let prepared = stopAudio.heard == nil ? speechPrefix?.take(stopAudio.u, locale: locale) : nil
+                    speechPrefix = nil
                     stopCheck.submit {
                         let match = await stopWordCut(stopAudio.u, heard: stopAudio.heard, stopWords: words, locale: locale, quiet: quiet,
-                                                      kind: stopAudio.kind, clipped: clipped, sessionID: sessionID)
+                                                      kind: stopAudio.kind, clipped: clipped, sessionID: sessionID, prepared: prepared)
                         return (sessionID, generation, match)
                     }
                     d.stop.start(at: d.samples.count)
