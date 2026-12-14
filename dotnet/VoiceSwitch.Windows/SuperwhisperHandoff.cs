@@ -158,28 +158,24 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
 
             since = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 2;
             var clock = Stopwatch.StartNew();
-            // Opening a file brings Superwhisper to the front, and it skips auto-paste while it is still frontmost.
-            for (var i = 0; i < 20; i++)
-            {
-                await delay(Tick);
-                restoreFocus(audio.Target);
-            }
-
             var waitForLlm = (previousMode is not null || protect)
                 && SuperwhisperModes.UsesLanguageModel(wantedMode, ReadModes(), protect ? ReadActiveMode() : null);
-            HashSet<string>? observedFolders = protect ? [] : null;
+            HashSet<string>? observedFolders = protect || controlled || audio.Action is not null ? [] : null;
             for (var i = 0; i < 300 && text is null; i++)
             {
+                // Why: restoring focus and checking the result together avoids a fixed two-second wait.
+                if (i < 20) restoreFocus(audio.Target);
                 text = FindResult(recordingsDir, since, previousRuns, waitForLlm,
                     preserveTranscriptModeNames: preserveTranscriptModeNames, transcriptReplacements: transcriptReplacements,
                     observedFolders: observedFolders, onRetained: () => originalRetained = true);
+                if (observedFolders is { Count: > 1 }) break;
                 if (text is null)
                 {
                     await delay(Tick);
                 }
             }
 
-            if (text is null && !protect) text = FindResult(recordingsDir, since, previousRuns, acceptPending: true);
+            if (text is null && observedFolders is null) text = FindResult(recordingsDir, since, previousRuns, acceptPending: true);
 
             if (text is not null)
             {

@@ -847,7 +847,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     }
 }
 
-func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool = { true }, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
+func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
     if DictationHistory.shared.select(sessionID) != nil { return .delivered }
     let trimmedForHandoff = whisperRMS.map { Array(NoWakePolicy.whisperSamples(samples, rms: $0, padded: true)) }
         ?? Array(trimQuietTail(trimQuietHead(samples, rate: rate), rate: rate))
@@ -859,6 +859,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         log("superwhisper handoff: not dispatched, mode lock not acquired within 45 s \(sidField(sessionID))"); return .notDispatched
     }
     defer { withExtendedLifetime(ownership) {} }
+    guard stillCurrent() else { return .delivered }
     let historyGeneration = DictationHistory.shared.generation
     let recordings = Platform.expandPath(cfg.recordingsDir ?? Platform.defaultRecordingsDir)
     if (try? MacModeRestoreStore.read()) != nil, !(await awaitRunsSettled(in: recordings)) {
@@ -926,19 +927,15 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-g", "-a", "superwhisper", wav.path]
+        guard stillCurrent() else {
+            if previousMode != nil { _ = await recoverSuperwhisperMode(target: nil) }
+            return .delivered
+        }
         // Exit 0 means LaunchServices accepted the file, not that superwhisper ran; the run lines from awaitResult say that.
         p.terminationHandler = { log("superwhisper handoff: open exited status=\($0.terminationStatus) \(sidField(sessionID))") }
         log("superwhisper handoff: open audio=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(trimmedForHandoff.count) / rate))s mode=\(enteredMode ?? "active") \(sidField(sessionID))")
         try p.run()
         launched = true
-        // Opening a file brings superwhisper to the front despite -g, and it skips auto-paste when it is
-        // still frontmost at the end, so hand focus back to where the user was dictating.
-        if stickySession == nil {
-            for _ in 0 ..< 20 {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                await restoreFocusIfSuperwhisper(target)
-            }
-        }
         let protect = !protectedTranscriptModes(cfg.preserveTranscriptModeNames).isEmpty
         let waitForLLM = (previousMode != nil || protect)
             && superwhisperModeUsesLLM(enteredMode, activeMode: protect ? readSuperwhisperActiveMode() : nil,
@@ -946,6 +943,10 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         result = await awaitResult(in: recordings, since: Int(submitted.timeIntervalSince1970) - 2, excluding: previousRuns, waitForLLM: waitForLLM,
                                    preserveTranscriptModeNames: cfg.preserveTranscriptModeNames,
                                    transcriptReplacements: cfg.transcriptReplacements,
+                                   requireSingleRecording: controlled || stickySession != nil || action != nil,
+                                   restoreFocus: {
+                                       if stickySession == nil && stillCurrent() { await restoreFocusIfSuperwhisper(target) }
+                                   },
                                    onRetained: { originalRetained = true },
                                    onRun: { log("superwhisper run: \($0) after \(Int(Date().timeIntervalSince(submitted) * 1000)) ms \(sidField(sessionID))") })
     } catch {
@@ -2511,7 +2512,8 @@ final class Listener {
                 reportDelivery(.processing)
                 let outcome = await handoff(d.samples, cfg: cfg, target: NSWorkspace.shared.frontmostApplication,
                                             action: nil, origin: origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
-                                            stillCurrent: { self.localHistoryState.withLock { $0.generation == generation } }, whisperRMS: whisperRMS)
+                                            stillCurrent: { self.localHistoryState.withLock { $0.generation == generation }
+                                                && DictationHistory.shared.generation == d.historyGeneration }, whisperRMS: whisperRMS)
                 if outcome == .notDispatched { await transcribeToHistory(d, generation: generation) }
                 reportDelivery(outcome == .noResult ? .failed : .done)
             }
@@ -2557,7 +2559,9 @@ final class Listener {
             d.samples = SpeakerGate.withoutOtherSpeakers(d.samples, cfg: config.cfg)
             reportDelivery(.processing)
             let outcome = await handoff(d.samples, cfg: cfg, target: d.target,
-                                        action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy, sticky: d.sticky, whisperRMS: whisperRMS)
+                                        action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
+                                        stillCurrent: { self.localHistoryState.withLock { $0.generation == d.captureGeneration }
+                                            && DictationHistory.shared.generation == d.historyGeneration }, sticky: d.sticky, whisperRMS: whisperRMS)
             if outcome == .notDispatched { await storeLocal(d) }
             let fellBack = d.sticky?.state.phase == .fellBack
             reportDelivery(outcome == .noResult || fellBack ? .failed : .done)
