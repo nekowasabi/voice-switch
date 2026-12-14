@@ -1754,18 +1754,20 @@ final class Listener {
     /// realtime paces frames like the mic does, which matters when the consumer awaits mid-stream.
     func feed(_ samples: [Float], realtime: Bool = false, playback: [Float]? = nil) async {
         let captureGeneration = localHistoryState.withLock { $0.generation }
-        // SIMULATE_CHUNK_MS delivers frames in bursts as a real tap does (4096 samples at 16 kHz = 256 ms), paced to a
-        // deadline so sleep drift does not stretch the audio clock the latency check measures against.
-        let chunk = max(1, (Int(ProcessInfo.processInfo.environment["SIMULATE_CHUNK_MS"] ?? "") ?? 30) / 30)
+        // Why: a 100 ms tap yields 3, 3, then 4 frames. Rounding each burst to 90 ms loses that cadence.
+        let chunkMs = UInt32(ProcessInfo.processInfo.environment["SIMULATE_CHUNK_MS"] ?? "") ?? 30
+        let chunkSamples = chunkMs == 0 ? frameLen : Int(chunkMs) * Int(rate) / 1000
         let began = DispatchTime.now().uptimeNanoseconds
-        Replay.mark("begin\t\(chunk)", at: began)
-        log("simulate: feed start chunkFrames=\(chunk)")
-        for (n, i) in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen).enumerated() {
-            // A tap hands over a burst only once its last sample has been captured, so wait for the chunk's end first.
-            if realtime, n % chunk == 0 {
-                let due = began + UInt64(Double(n + chunk) * Double(frameLen) / rate * 1e9)
+        Replay.mark("begin\t\(chunkSamples / frameLen)", at: began)
+        log("simulate: feed start chunkSamples=\(chunkSamples)")
+        var captured = 0
+        for i in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen) {
+            if realtime, i + frameLen > captured {
+                captured = ((i + frameLen - 1) / chunkSamples + 1) * chunkSamples
+                let due = began + UInt64(Double(captured) / rate * 1e9)
                 let now = DispatchTime.now().uptimeNanoseconds
                 if due > now { try? await Task.sleep(nanoseconds: due - now) }
+                if chunkSamples != frameLen { Replay.mark("burst\t\(i / frameLen)") }
             }
             let chunkRange = i ..< i + frameLen
             let reference = playback.map { SystemAudioTap.Frame(samples: Array($0[chunkRange]), reset: nil) }
