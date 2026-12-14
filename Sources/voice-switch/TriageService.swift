@@ -237,7 +237,8 @@ public final class TriageService {
         let names = Set(routes.values.flatMap { $0.flatMap(self.names) }).sorted { $0.count > $1.count }
         guard let name = names.first(where: phrase.hasPrefix) else {
             // Why: Jev can recognize an instruction to someone else as an action even when its kind is clear.
-            let other = #"^[^、,。.:!?「」]+(?:さん|様|くん|君|ちゃん|先生|ボット|bot) *(?:[へに] *)?[、,。.:!?]"#
+            let other = #"^(?:[^、,。.:!?「」『』]+(?:さん|様|くん|君|ちゃん|先生|ボット|bot|チーム|チャット)|\p{Han}{2,}[部課])"#
+                + #"(?:[、,。.:!? ]|へ|に(?!ついて|関[しす]|よる|詳し|似[たて]))"#
             if !museKinds.isEmpty, phrase.range(of: other, options: .regularExpression) != nil { return .blocked }
             return .unspecified
         }
@@ -270,8 +271,14 @@ public final class TriageService {
         }
         guard indirect || !gap.isEmpty else { return .unspecified }
         guard !request.isEmpty, !Self.withdrawn(request) else { return .blocked }
-        if indirect, request.startIndex == afterName.startIndex, !Self.requestsAction(request) {
-            return request.range(of: #"^は?(?:送|頼|依頼|お願い)"#, options: .regularExpression) == nil ? .unspecified : .blocked
+        if indirect, request.startIndex == afterName.startIndex {
+            // Why: the polite ending of a query about a service does not make that service its recipient.
+            let subject = #"^(?:(?:ログイン|サインイン|アクセス|接続|登録|参加|保存|保管|投稿|追加|送信)(?:する|した|された|してある|でき)|詳しい|似た)"#
+            if request.range(of: subject, options: .regularExpression) != nil { return .unspecified }
+            if !body.hasPrefix("へ"), !Self.requestsAction(request) {
+                if !museKinds.isEmpty { return .blocked }
+                return request.range(of: #"^は?(?:送|頼|依頼|お願い)"#, options: .regularExpression) == nil ? .unspecified : .blocked
+            }
         }
         return .named(name)
     }
@@ -292,7 +299,8 @@ public final class TriageService {
 
     // Why: に alone also marks a product in a search, e.g. ミューズにログインする方法を調べて.
     private static func requestsAction(_ body: Substring) -> Bool {
-        let ending = #"(?:させて|[てで](?:ほしい|欲しい|ください|下さい|もら(?:う|って|いたい|える|えますか|えませんか))|聞いて|訊いて|頼んで|お願いして|依頼して)"#
+        let ending = #"(?:させて|[てで](?:ほしい|欲しい|ください|下さい|もら(?:う|って|いたい|える|えますか|えませんか))"#
+            + #"|聞いて|訊いて|頼んで|お願いして|依頼して|送って|伝えて|渡して|調べて|探して|教えて|確認して|まとめて)"#
             + #"(?:ください|下さい|くれる|くれますか|ほしい|欲しい|おいて|ね)?[。.!? ]*$"#
         return body.range(of: ending, options: .regularExpression) != nil
     }
@@ -301,7 +309,7 @@ public final class TriageService {
         guard let body = unquotedInstruction(String(phrase)) else { return true }
         if explicitDeliveryHold(body) { return true }
         let correction = #"じゃなく|ではなく|訂正|やっぱり|取り消し|^(?:やめて|いや[、, ]|do not\b|don['’]t\b)"#
-        let noSend = #"(?:送ら|送信せ|転送せ)ず|(?:送ら|送信し|転送し)ないで"#
+        let noSend = #"(?:送ら|送信せ|転送せ)ず|(?:送ら|送信し|転送し)ない(?:で|ことに(?:した|する|します))"#
         // Why: a negative inside a search term can be part of the request, e.g. 登録しなくていい店.
         let withdrawal = #"(?:(?:^|[、,。.!?] *)(?:キャンセル|中止)(?:して)?|(?:ないで|やめて)(?:ください|下さい|ほしい)?|なくても?(?:いい|良い|結構|大丈夫)"#
             + #"|(?:送信|転送|送る)(?:する)?(?:の|こと)? *(?:だけ)?[はをも]? *(?:(?:キャンセル|禁止|中止)(?:して(?:ください)?|で)?|やめる|取り?消す)"#
