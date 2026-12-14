@@ -48,6 +48,22 @@ for _ in 0..<10 { _ = gap.process(mic: silent, ref: silent) }
 let soft = foreground.map { $0 * 0.12 }
 precondition(gap.process(mic: soft, ref: silent).speechInput.recording == soft)
 
+let continuing = [Float](repeating: 0.006, count: size)
+var missing = primed
+missing.resetForMissingReference()
+var hardwareVoice = missing
+let sequence = (0...50).map { _ -> String in
+    let output = missing.process(mic: continuing, ref: [])
+    return output.speechInput.detection == silent && output.speechInput.recording == silent ? "1" : "0"
+}.joined()
+precondition(sequence == String(repeating: "1", count: 50) + "0", "lost reference is bounded to 1.5 seconds")
+print("A2", sequence)
+precondition(hardwareVoice.process(mic: continuing, ref: [], voice: true).speechInput.recording == continuing)
+precondition(hardwareVoice.process(mic: continuing, ref: []).speechInput.recording == continuing)
+missing = primed
+missing.reset()
+precondition(missing.process(mic: continuing, ref: []).speechInput.recording == continuing)
+
 var switched = primed
 switched.resetForOutputChange()
 var independent = switched

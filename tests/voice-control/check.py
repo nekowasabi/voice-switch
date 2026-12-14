@@ -10,7 +10,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SKILLS = ROOT / ".claude/skills"
-REQUIRED = {"AudioGate", "Trigger", "MuseRoute", "TargetDelivery", "SessionHandoff"}
+REQUIRED = {"AudioGate", "ReferenceGap", "Trigger", "MuseRoute", "TargetDelivery", "SessionHandoff"}
 
 # Each non-default configuration names the invariant it must break, or None for a full pass.
 CONFIGS = {
@@ -146,6 +146,12 @@ def audio(work):
     for _, source, signal, suppressed, vad, body in frames:
         state = dict(source=source, signal=signal, suppressed=json.loads(suppressed), vad=vad, body=body)
         observe(work, "AudioGate", "A1-" + source, [{"action": "Frame", "state": state}])
+    sequence, = [line.split()[1] for line in output.splitlines() if line.startswith("A2 ")]
+    trace = [{"action": "Match", "state": {"muted": True}}]
+    trace += [{"action": "Missing", "params": [False], "state": {"muted": bit == "1"}} for bit in sequence]
+    observe(work, "ReferenceGap", "A2-lost", trace)
+    trace[-1]["state"]["muted"] = True
+    observe(work, "ReferenceGap", "A2-overrun", trace, mismatch=len(trace))
 
 
 def target(work):
