@@ -337,7 +337,7 @@ checkClippedEnd()
 
 func checkSteadyBackground() {
     let id = UUID(), n = 6 * 16000
-    func cut(frames: Int = 9, rms: Float? = 0.006, interruption: Float = 0.02,
+    func cut(frames: Int = 9, floor: Float = 0.0062, rms: Float? = 0.006, interruption: Float = 0.02,
              canSend: Bool = false, timed: Bool = true, newWord: Bool = false) -> Int? {
         var stop = StopWordCheck()
         stop.noteSilero(0.9, threshold: 0.5, energy: true)
@@ -346,12 +346,16 @@ func checkSteadyBackground() {
         stop.receive((id, 1, candidate), session: id, generation: 1)
         for i in 0..<frames {
             stop.observeFrame(onset: newWord && i == 4, speaking: true, possibleEcho: false,
-                              at: n + i * frameLen, backgroundRMS: i == 4 ? rms : 0.0062)
+                              at: n + i * frameLen, backgroundRMS: i == 4 ? rms : floor)
             if i > 0 { stop.noteSilero(i == 4 ? interruption : 0.02, threshold: 0.5, energy: true) }
         }
         return stop.cut(sampleCount: n + frames * frameLen, energySilentFrames: 0, canSend: canSend)
     }
     check(cut() == 8000, "a quiet fan cannot hold an actual stop until the fan shuts off")
+    check(cut(floor: 0.000626, rms: 0.001825) == 8000, "weak room noise can fluctuate throughout a verified pause")
+    check(cut(floor: 0.000626, rms: 0.001825, interruption: 0.4) == nil, "possible quiet speech must reset the pause")
+    check(cut(floor: 0.001825, rms: 0.000626, newWord: true) == nil, "a quiet continuation still revokes the stop")
+    check(cut(floor: 0.000626, rms: 0.003) == nil, "a louder onset breaks the weak background")
     check(cut(frames: 8) == nil, "keep the correction interval in steady noise")
     check(cut(rms: 0.009) == nil && cut(rms: nil) == nil, "a changing level or playback breaks the noise floor")
     check(cut(interruption: 0.4) == nil, "require consecutive low speech probabilities")
