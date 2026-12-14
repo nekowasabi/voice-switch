@@ -236,7 +236,8 @@ public struct PlaybackEchoCanceller: Sendable {
             let count = frame.cleaned.count
             guard !voice, count > 0 else { self = ReferenceGap(); return false }
             quiet = frame.micRms < speechFloor ? min(4800, quiet + count) : 0
-            if frame.playbackActive && (!holding || matched) {
+            // Why: the tap can pad a stalled callback with silence. A spurious double-talk estimate then erased the last match.
+            if frame.playbackActive && (audible || frame.playbackSuppressed) && (!holding || matched) {
                 guard frame.playbackSuppressed && matched else { self = ReferenceGap(); return false }
                 if audible { peak = max(peak, frame.micRms) }
                 remaining = quiet < 4800 ? 24000 : 0
@@ -762,7 +763,7 @@ public struct PlaybackEchoCanceller: Sendable {
                 dtdHangover = min(2, config.dtdHangoverFrames)
             } else {
                 let quiet = errPow < Double(blockSize) * 0.02 * 0.02
-                dtdHangover = continuing && quiet ? config.dtdHangoverFrames * 3 : config.dtdHangoverFrames
+                dtdHangover = delayLocked && continuing && quiet ? config.dtdHangoverFrames * 3 : config.dtdHangoverFrames
             }
         } else if dtdHangover > 0 {
             dtdHangover -= 1
