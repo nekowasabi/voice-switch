@@ -247,15 +247,25 @@ func checkStopWindow() throws {
     let full = 6 * Int(rate)
     for _ in 0..<120 { _ = seg.push(voice) }
     let rolling = seg.stopWindow(for: full)
-    check(rolling.clipped && rolling.count == 48000, "a long continuous utterance retains the rolling window")
+    check(rolling.rolling && rolling.count == 48000, "a long continuous utterance retains the rolling window")
     for _ in 0..<10 { _ = seg.push(quiet) }
-    check(seg.stopWindow(for: full).clipped, "a completed utterance leaves no new prefix to feed")
+    check(seg.stopWindow(for: full).rolling, "a completed utterance leaves no new prefix to feed")
     for _ in 0..<4 { _ = seg.push(quiet) }
     for _ in 0..<20 { _ = seg.push(voice) }
     let last = seg.stopWindow(for: full)
-    check(!last.clipped && last.count == 24 * frameLen, "only the new phrase and its preroll are needed after a pause")
+    check(!last.rolling && last.count == 48000 + 24 * frameLen,
+          "a stable prefix must retain the previous three seconds with the new phrase and its preroll")
+    let quote = [Float](repeating: 0, count: full - 26 * frameLen) + voice + quiet
+    let recording = quote + [Float](repeating: 0, count: 24 * frameLen)
+    let closed = seg.stopWindow(for: full, closed: 24 * frameLen)
+    for count in [last.count, closed.count] {
+        let introduction = recording.suffix(count).contains(voice[0]) ? "例は「" : ""
+        let heard = Transcript(runs: [(introduction, 0, 0.6), ("入力ストップ", 0.6, 1.2)])
+        check(StopWordMatch(heard, words: words, sampleCount: count, window: true, clipped: true) == nil,
+              "an opening quote before the pause protects a stop word in both recognition paths")
+    }
     let short = seg.stopWindow(for: 30 * frameLen)
-    check(!short.clipped && short.count == 30 * frameLen, "short recordings preserve the whole context")
+    check(!short.rolling && short.count == 30 * frameLen, "short recordings preserve the whole context")
     check(seg.stopWindow(for: 8 * frameLen).count == 8 * frameLen, "never include samples cut with the wake word")
 }
 try checkStopWindow()
