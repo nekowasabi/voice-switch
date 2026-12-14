@@ -18,8 +18,8 @@ Init ==
     /\ enrolled = FALSE /\ speaker = "off" /\ agreed = FALSE
 
 \* SystemAudioTap.drain nil is distinct from a silent tap. The echo and double
-\* classifications include hangover. Both wake and stop use vad;
-\* body feeds the recording, preroll and rolling stop window.
+\* classifications include hangover. VAD controls segmentation;
+\* body feeds recognition, preroll, the recording and rolling stop window.
 Frame ==
     /\ phase \in Capture \cup {"idle", "opened"}
     /\ source' \in Sources /\ signal' \in Signals

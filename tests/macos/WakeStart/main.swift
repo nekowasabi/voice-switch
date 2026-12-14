@@ -35,6 +35,41 @@ func playbackCommands() {
     check(!segmenter.commandAllowed, "a new trigger cannot borrow a previous voice")
 }
 playbackCommands()
+
+// Detection trails the recording by one filter block. Switching tracks after an inline wake lost 256 samples.
+func checkInlineAudio(_ playing: Bool) {
+    var cfg = config
+    cfg.earlyWakeMs = 30
+    let seam = 30 * frameLen
+    let markers = [seam - 600, seam - 350, seam + 300]
+    var seg = Segmenter(cfg: cfg), echo = PlaybackEchoCanceller()
+    var recorded = [Float](), delivered = [Float]()
+    var seed: UInt32 = 9876543
+    for start in stride(from: 0, to: 39 * frameLen, by: frameLen) {
+        let range = start..<(start + frameLen)
+        let reference: [Float] = range.map { _ in
+            seed = seed &* 1664525 &+ 1013904223
+            return playing ? Float(Int(seed >> 16) - 32768) / 327680 : 0
+        }
+        let voice: [Float] = range.map { i in
+            markers.contains(i) ? 0.8 : Float(0.045 * sin(2 * Double.pi * 227 * Double(i) / rate))
+        }
+        let result = echo.process(mic: voice, ref: reference)
+        let audio = result.speechInput
+        recorded += audio.recording
+        if start < seam {
+            _ = seg.push(audio.detection, recording: audio.recording, playback: result.playbackActive, detectedVoice: true)
+            if let probe = seg.probe(), start + frameLen == seam { delivered = probe }
+        } else {
+            delivered += audio.recording
+        }
+    }
+    check(delivered == recorded, "an inline wake must keep the recording timeline on both sides of the boundary")
+    check(delivered.filter { $0 > 0.38 }.count == markers.count, "keep every marker across the boundary")
+}
+checkInlineAudio(false)
+checkInlineAudio(true)
+
 var probeConfig = config
 probeConfig.earlyWakeMs = 300
 probeConfig.prerollMs = 300
