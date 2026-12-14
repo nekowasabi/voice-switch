@@ -10,7 +10,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SKILLS = ROOT / ".claude/skills"
-REQUIRED = {"AudioGate", "ReferenceGap", "Trigger", "MuseRoute", "TargetDelivery", "SessionHandoff"}
+REQUIRED = {"AudioGate", "PlaybackCheck", "ReferenceGap", "Trigger", "MuseRoute", "TargetDelivery", "SessionHandoff"}
 
 # Each non-default configuration names the invariant it must break, or None for a full pass.
 CONFIGS = {

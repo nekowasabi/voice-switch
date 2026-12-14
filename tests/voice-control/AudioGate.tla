@@ -57,7 +57,7 @@ LiveSpeaker ==
     /\ UNCHANGED <<Audio, enrolled, agreed>>
 
 \* MacApp.submit rechecks even a live speaker acceptance. Only confirmed
-\* recordings skip a second word check. A recognizer error counts as agreement.
+\* recordings skip a second word check. PlaybackCheck models unavailable checks.
 Stop ==
     /\ phase \in Capture /\ phase' = "review"
     /\ speaker' = IF enrolled THEN "pending" ELSE "off"

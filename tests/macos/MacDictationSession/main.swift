@@ -176,6 +176,21 @@ func checkQuietEnding() {
     precondition(brief.count == speech.count + 1)
 }
 
+func checkPlaybackVerification() {
+    for timeline in [[false], [false, true], [true, false], [true, true, false]] {
+        for live: Bool? in [nil, false, true] {
+            var checks = AutomaticChecks()
+            checks.observe(playback: timeline[0])
+            checks.agreement = live
+            for active in timeline.dropFirst() { checks.observe(playback: active) }
+            precondition(checks.confirmedWords == (live == true), "recognizer failures cannot confirm the HUD")
+            precondition(checks.needsProbe == (live == false), "retry only a valid but inconclusive live transcript")
+            precondition(checks.canSkipFailedCheck == !timeline.contains(true), "playback requires positive evidence throughout the capture")
+        }
+    }
+}
+
+checkPlaybackVerification()
 checkQuietEnding()
 try checkFollowup()
 checkHeldPhrase()

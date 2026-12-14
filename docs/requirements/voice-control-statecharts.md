@@ -19,7 +19,7 @@ python3 -B tests/voice-control/check.py "$TMPDIR/voice-replay.jsonl"
 
 ```sh
 out=$(mktemp -d)
-for model in AudioGate Trigger MuseRoute TargetDelivery SessionHandoff
+for model in AudioGate PlaybackCheck Trigger MuseRoute TargetDelivery SessionHandoff
 do
     file="tests/voice-control/$model"
     everystate -json "$file.tla"
@@ -71,6 +71,49 @@ stateDiagram-v2
   s9 --> s0: 待ち時間終了
   s10 --> s0: 次の発話を待つ
   s11 --> s0: 次の発話を待つ
+```
+
+## A1・A2　再生を検出した自動録音の確認
+
+録音の途中で再生が止まっても、声と単語の確認を両方必要とする。認識器が応答しない場合、録音中は確認済みにせず、録音後にもう一度単語を照合する。再生を検出しなかった場合に限り、従来どおり利用できない検査を省略できる。
+
+[仕様](../../tests/voice-control/PlaybackCheck.tla)と[設定](../../tests/voice-control/PlaybackCheck.cfg)で26状態、負例2件。図では同じ表示に留まる12遷移を省略した。
+
+```mermaid
+---
+title: "再生音がある自動録音の引き渡し"
+---
+stateDiagram-v2
+  s0: 再生なし#12539;単語を照合中
+  s1: 引き渡さない
+  s2: 話者確認など残りの判定へ
+  s3: 再生なし#12539;終了時に再検査
+  s4: 再生なし#12539;単語一致
+  s5: 再生あり#12539;単語を照合中
+  s6: 再生あり#12539;終了時に再検査
+  s7: 再生あり#12539;単語一致
+  [*] --> s0
+  s0 --> s1: 不一致または再生中の検査失敗
+  s0 --> s2: 不一致なし
+  s0 --> s3: 認識器が応答しない
+  s0 --> s4: 単語一致
+  s0 --> s5: 再生音を検出
+  s1 --> s0: 次の録音
+  s2 --> s0: 次の録音
+  s3 --> s1: 不一致または再生中の検査失敗
+  s3 --> s2: 不一致なし
+  s3 --> s6: 再生音を検出
+  s4 --> s2: 不一致なし
+  s4 --> s1: 不一致または再生中の検査失敗
+  s4 --> s7: 再生音を検出
+  s5 --> s1: 不一致または再生中の検査失敗
+  s5 --> s2: 音声と単語を確認
+  s5 --> s6: 認識器が応答しない
+  s5 --> s7: 単語一致
+  s6 --> s1: 不一致または再生中の検査失敗
+  s6 --> s2: 音声と単語を確認
+  s7 --> s1: 不一致または再生中の検査失敗
+  s7 --> s2: 音声と単語を確認
 ```
 
 ## A2　動画の参照が一時的に途切れたとき
