@@ -202,6 +202,28 @@ func checkRepeatedStop() {
 }
 checkRepeatedStop()
 
+// A lone residual echo after a stop interrupted ordinary dictation even after a fresh, identical recognition.
+func checkPlaybackOnset(possibleEcho: Bool, continues: Bool) {
+    var stop = StopWordCheck()
+    let id = UUID(), time = 48 * frameLen
+    let word = Transcript(runs: [("入力ストップ", 0, 1.2)])
+    func confirm(_ n: Int) {
+        stop.start(at: n)
+        let m = StopWordMatch(word, words: words, sampleCount: n, window: false, clipped: false)
+        stop.receive((id, 1, m), session: id, generation: 1)
+    }
+    confirm(time)
+    stop.observeFrame(onset: true, speaking: true, possibleEcho: possibleEcho, at: time)
+    check(!stop.heard, "cancel the candidate immediately even if the new sound could be an echo")
+    stop.observeFrame(onset: false, speaking: continues, possibleEcho: possibleEcho, at: time + frameLen)
+    check(!stop.heard, "discarded candidates cannot reactivate without a new recognition")
+    confirm(time + 10 * frameLen)
+    check(stop.heard == (possibleEcho && !continues), "only a single unverified playback frame can be ignored")
+}
+checkPlaybackOnset(possibleEcho: false, continues: false)
+checkPlaybackOnset(possibleEcho: true, continues: false)
+checkPlaybackOnset(possibleEcho: true, continues: true)
+
 func checkCorrectionAfterStop() {
     let id = UUID(), count = 72 * frameLen
     // 1.2 s speech, 210 ms gap, 450 ms correction, 300 ms silence.
