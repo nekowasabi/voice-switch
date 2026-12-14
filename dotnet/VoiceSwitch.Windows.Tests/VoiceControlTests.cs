@@ -4,6 +4,16 @@ using VoiceSwitch.Windows.Core;
 
 internal static class VoiceControlTests
 {
+    public static bool LateCancel()
+    {
+        var keys = new DictationHotkeys();
+        keys.Begin(DictationHotkeys.Load(null));
+        if (keys.Take() is not null || !keys.OnKey(0x1B, KeyMods.None, down: true, nowMs: 1)) return false;
+        keys.OnKey(0x20, KeyMods.Control, down: true, nowMs: 2);
+        keys.RequestAction("other");
+        return keys.End() == DictationCommand.Cancel && keys.Take() is null && keys.End() is null;
+    }
+
     public static bool ProbeExcludesPreroll()
     {
         var segmenter = new Segmenter(Config with { EarlyWakeMs = 300, PrerollMs = 300 });

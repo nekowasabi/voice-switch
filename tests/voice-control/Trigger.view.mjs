@@ -36,7 +36,7 @@ export function step(action, from, to) {
     if (action === "Probe") return "起動語の早期判定を開始"
     if (action === "Preview") return "発声の候補を検出"
     if (action === "Shortcut") return "開始キーで新しい本文を待つ"
-    if (action === "FinishEmpty") return "終了キーで空の録音を破棄"
+    if (action === "FinishKey") return from.mode === "wait" ? "終了キーで空の録音を破棄" : "終了キーで録音を確定"
     if (action === "ConfirmAuto") return "自動録音を確認"
     if (action === "Escape") return "取り消しを受け付ける"
     if (action === "Silence") return "判定待ちの無音が続く"

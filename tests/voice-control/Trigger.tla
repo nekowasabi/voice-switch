@@ -54,9 +54,9 @@ Shortcut ==
     /\ mode \in Automatic \cup {"idle", "preview"} /\ ~cancel
     /\ Reset(IF Omit = "shortcut" /\ mode \in Automatic THEN "record" ELSE "wait", "shortcut")
     /\ late' = Detached
-FinishEmpty ==
-    /\ mode = "wait" /\ ~cancel /\ Reset("ended", "empty") /\ late' = Detached
-
+FinishKey ==
+    /\ mode \in Capturing \cup {"wait"} /\ (~cancel \/ Omit = "finish")
+    /\ Reset("ended", IF cancel THEN "cancel" ELSE IF mode = "wait" THEN "empty" ELSE "finish") /\ late' = Detached
 \* The first score can light the mic but never opens or confirms an automatic capture.
 Preview ==
     /\ mode = "idle" /\ probe = "none"
@@ -128,7 +128,7 @@ Restart ==
     /\ probe' = IF probe = "running" THEN "obsolete" ELSE "none"
     /\ late' = IF Detached = "none" THEN "none" ELSE "generation"
 
-Next == Probe \/ Wake \/ Preview \/ Shortcut \/ FinishEmpty \/ Speech \/ ConfirmAuto
+Next == Probe \/ Wake \/ Preview \/ Shortcut \/ FinishKey \/ Speech \/ ConfirmAuto
         \/ Submit \/ Result \/ Silence \/ Resume
         \/ Escape \/ Abort \/ Cut \/ Timeout \/ Restart
 

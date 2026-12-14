@@ -165,6 +165,7 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("dictation hotkeys load preferences with per-key fallback", () => Check(DictationHotkeysLoadPreferencesWithFallback())),
     ("config pauseShortcut loads and parses as a key chord", () => Check(ConfigPauseShortcutParses())),
     ("dictation hotkeys swallow armed presses and their key ups", () => Check(DictationHotkeysSwallowArmedPressesAndKeyUps())),
+    ("dictation hotkeys preserve a cancel between polling and submission", () => Check(VoiceControlTests.LateCancel())),
     ("dictation hotkeys armed finish-only take the toggle key and pass Escape", () => Check(DictationHotkeysFinishOnlyPassesEscape())),
     ("the toggle key ends a shown automatic dictation and pastes it", () => Check(NoWakeTests.AutomaticFinishKeyPastesOnceShown())),
     ("the toggle key passes through to Superwhisper while an automatic session is unconfirmed", () => Check(NoWakeTests.AutomaticFinishKeyPassesThroughUntilConfirmed())),
