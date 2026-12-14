@@ -57,6 +57,40 @@ for _ in 0..<24 {
 }
 precondition(!padded.process(mic: continuing, ref: [], voice: true).playbackSuppressed)
 
+// A quiet, varying near voice arrives during the last 86 ms of real delayed playback.
+var quietStart = primed
+for frame in warmup..<(warmup + 24) {
+    let range = frame * size..<(frame + 1) * size
+    let mic = range.map { 0.08 * echo($0 - 1379) + 0.22 * voice[$0] }
+    precondition(!quietStart.process(mic: mic, ref: silent).playbackSuppressed,
+                 "a stalled reference must not erase the first word")
+}
+
+// Playback resumes after the level guard expires. Only the learned acoustic paths still distinguish it.
+for delay in [280, 451, 738, 1019, 1296] {
+    func room(_ i: Int) -> Float { 0.13 * echo(i - 1629) + 0.071 * echo(i - 1629 - delay) }
+    var echoOnly = PlaybackEchoCanceller()
+    for frame in 0..<warmup {
+        let range = frame * size..<(frame + 1) * size
+        _ = echoOnly.process(mic: range.map(room), ref: Array(reference[range]))
+    }
+    for _ in 0..<14 { _ = echoOnly.process(mic: silent, ref: silent) }
+    var local = echoOnly, hardware = echoOnly, changed = echoOnly, expired = echoOnly
+    changed.resetForOutputChange()
+    for _ in 0..<50 { _ = expired.process(mic: silent, ref: silent) }
+    var muted = 0
+    for frame in (warmup + 14)..<(warmup + 34) {
+        let range = frame * size..<(frame + 1) * size
+        let returned = range.map(room)
+        if echoOnly.process(mic: returned, ref: silent).playbackSuppressed { muted += 1 }
+        precondition(!local.process(mic: Array(voice[range]), ref: silent).playbackSuppressed, "a periodic voice is not an echo")
+        precondition(!hardware.process(mic: returned, ref: silent, voice: true).playbackSuppressed)
+        precondition(!changed.process(mic: returned, ref: silent).playbackSuppressed)
+        precondition(!expired.process(mic: returned, ref: silent).playbackSuppressed)
+    }
+    precondition(muted >= 14, "two 90 ms windows must suffice to identify the returning reflection")
+}
+
 for burst in 1...2 {
     var restarting = primed
     restarting.resetForOutputChange()
