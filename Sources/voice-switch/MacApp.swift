@@ -1891,6 +1891,7 @@ final class Listener {
             let echo = reference?.samples.map { echoCanceller.process(mic: rawFrame, ref: $0) }
             let playbackActive = echo?.playbackActive == true
             let playbackSuppressed = echo?.playbackSuppressed == true
+            let halRequired = !playbackActive && voiceActivity.withLock { $0.device != 0 } && config.cfg.dictation?.echoCancellation != false
             if Replay.enabled && playbackActive {
                 replayPlayback += 1
                 if playbackSuppressed { replaySuppressed += 1 }
@@ -1901,16 +1902,14 @@ final class Listener {
             session.advance(sampleCount: rawFrame.count)
             // Set where the user ended it on purpose (stop word or superwhisper's shortcut), so the HUD confirms it.
             var endedByUser = false
+            var voiceOnset = false
             // Derived from `dictation` after every frame (defer covers each `continue`) instead of at each place that sets it.
             defer {
-                // A phrase that sounded like a voice for 300 ms, and an automatic session whose words are not confirmed yet, show
-                // the gray mic only; the recording dot waits for agreed words, so a noise that blips the detector never shows it.
-                // A phrase that cannot open a session (another app holds the mic, a recording still transcribing) shows nothing.
                 let listening = dictation == nil && config.cfg.dictation != nil
                     && !playbackSuppressed
                     && NoWakePolicy.onSpeech(config.cfg.dictation?.noWakeWord, idleSeconds: 0, inFollowupWindow: session.inFollowupWindow) != nil
                     && !session.phraseForOtherApp && (lastAutomaticBlock == nil || lastAutomaticBlock == Listener.noVoiceActivity)
-                    && session.heardVoice(halRequired: !playbackActive && voiceActivity.withLock { $0.device != 0 })
+                    && (voiceOnset || session.heardVoice(halRequired: halRequired))
                 let phase: Phase = endedByUser ? .ended
                     : dictation.map { !$0.heardSpeech || !$0.confirmed ? .waiting
                         : $0.stop.heard ? .stopping
@@ -1954,6 +1953,7 @@ final class Listener {
             if f.isEmpty { seg = Segmenter(cfg: config.cfg); silero = SileroStream(); dictation = nil; session.clearFollowup(); session.clearRecentSpeech(); Hotkeys.end(); continue }
             seg.adaptFloor = dictation == nil
             let hal = !playbackActive && capturedVoice
+            let previousEnergy = seg.lastWasEnergy
             let energyWasQuiet = seg.energySilent > 0
             let event = seg.push(f, voice: hal)
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
@@ -2158,9 +2158,12 @@ final class Listener {
             let options = config.cfg.dictation?.noWakeWord
             // Starts even while the user types or moves the mouse; input idle no longer gates it.
             // Same short-circuit order as the single condition it replaces, so each clause can name itself in the phrase line.
-            let halRequired = !playbackActive && voiceActivity.withLock { $0.device != 0 } && config.cfg.dictation?.echoCancellation != false
             let longEnough = session.readyForAutomaticStart(halRequired: halRequired, sileroAvailable: silero.isAvailable, minSpeechMs: config.cfg.minSpeechMs)
             let modeSet = !(config.cfg.dictation?.superwhisperMode ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            // Why: keep the first indication through gaps in this phrase; 30 ms frames can miss a 32 ms score.
+            let onset = previousEnergy && energy && (!halRequired || hal) && sileroProbs.contains { $0 >= SpeechGate.threshold }
+            voiceOnset = !longEnough && !playbackActive && session.hasSpeech && (onset || shown == .waiting)
+                && modeSet && options?.enabled == true && !session.inOtherSpeakerCooldown && automaticWakeBlock() == nil
             let idle = speaking && longEnough && modeSet && !session.inOtherSpeakerCooldown
                 ? (Replay.enabled ? 0 : MacInputActivity.idleSeconds()) : nil
             let origin = idle.flatMap { NoWakePolicy.onSpeech(options, idleSeconds: $0, inFollowupWindow: session.inFollowupWindow) }
