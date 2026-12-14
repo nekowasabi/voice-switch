@@ -136,6 +136,9 @@ public struct PlaybackEchoCanceller: Sendable {
     // Delay tracking
     private static let reflectionSpan = 1440  // 90 ms at 16 kHz, beyond the direct path
     private var echoLags: [Int] = []
+    private var recentEchoLags: [Int] = []
+    private var remainingEchoSamples = 0
+    private var unrelatedSamples = 0
     private var matchedDelay: Int?
     private var currentDelay = 0
     private var delayLocked = false
@@ -200,6 +203,9 @@ public struct PlaybackEchoCanceller: Sendable {
         echoSmoothPower = [Float](repeating: 0, count: halfBins)
         xHead = 0
         echoLags = []
+        recentEchoLags = []
+        remainingEchoSamples = 0
+        unrelatedSamples = 0
         matchedDelay = nil
         currentDelay = 0
         delayLocked = false
@@ -260,9 +266,21 @@ public struct PlaybackEchoCanceller: Sendable {
 
     public mutating func process(mic: [Float], ref: [Float], voice: Bool = false) -> EchoFrameResult {
         independent = false
+        remainingEchoSamples = max(0, remainingEchoSamples - mic.count)
         let frame = cancel(mic: mic, ref: ref)
-        guard gap.suppress(frame, matched: delayLocked && matchedDelay != nil,
-                           audible: frame.refRms >= config.silenceRefRms, voice: voice) else { return frame }
+        let audible = frame.refRms >= config.silenceRefRms
+        // Why: a quiet word can begin while the last playback samples are still reaching the mic.
+        // Do not use a constant input level or a prediction beyond the last real reference as evidence.
+        let overlap = frame.playbackActive && !audible && !frame.playbackSuppressed && delayLocked
+            && refHistory.suffix(matchedDelay ?? 0).contains { abs($0) > config.silenceRefRms }
+            && mic.contains { $0 > Self.speechFloor } && mic.contains { $0 < -Self.speechFloor }
+        if voice || (independent && !audible && Self.rms(frame.vadAudio) >= Self.speechFloor) {
+            remainingEchoSamples = 0
+        }
+        guard gap.suppress(frame, matched: delayLocked && matchedDelay != nil, audible: audible || overlap, voice: voice)
+                || (remainingEchoSamples > 0 && ref.count == mic.count && !frame.playbackActive && repeatedEcho(frame)) else {
+            return frame
+        }
         independent = false
         return EchoFrameResult(cleaned: frame.cleaned, vadAudio: frame.vadAudio, playbackActive: true,
                                playbackSuppressed: true, doubleTalk: false, refRms: frame.refRms,
@@ -297,6 +315,11 @@ public struct PlaybackEchoCanceller: Sendable {
             activeHangover -= 1
         }
 
+        if refRms >= config.silenceRefRms, delayLocked, matchedDelay != nil, echoLags.count > 1 {
+            recentEchoLags = echoLags
+            remainingEchoSamples = 24000 // 1.5 s at 16 kHz
+            unrelatedSamples = 0
+        }
         let window = 2400
         if refHistory.count > micHistory.count && micHistory.count - count >= config.maxDelaySamples {
             refHistory.removeFirst(refHistory.count - micHistory.count)
@@ -386,6 +409,39 @@ public struct PlaybackEchoCanceller: Sendable {
             erleDb: erle,
             delaySamples: currentDelay
         )
+    }
+
+    // Why: the timing between the direct and reflected copies can survive a stalled reference.
+    // A periodic voice also correlates at that lag. Check for a sharp peak at both one and four samples away.
+    private mutating func repeatedEcho(_ frame: EchoFrameResult) -> Bool {
+        guard frame.micRms >= Self.speechFloor, let first = recentEchoLags.first else { return false }
+        let start = micHistory.count - Self.reflectionSpan
+        func correlation(_ lag: Int) -> Float {
+            var left: Float = 0, right: Float = 0, dot: Float = 0
+            for i in start..<micHistory.count {
+                let j = i - lag
+                let x = micHistory[i] - 2 * micHistory[i - 1] + micHistory[i - 2]
+                let y = micHistory[j] - 2 * micHistory[j - 1] + micHistory[j - 2]
+                left += x * x
+                right += y * y
+                dot += x * y
+            }
+            return left * right > 1e-12 ? abs(dot) / sqrt(left * right) : 0
+        }
+        for lag in recentEchoLags.dropFirst() {
+            let offset = abs(lag - first)
+            guard offset >= 160, start >= offset + 6 else { continue } // 10 ms path separation, four neighboring and two difference samples
+            let peak = correlation(offset)
+            if peak >= 0.22,
+               peak - (correlation(offset - 4) + correlation(offset + 4)) / 2 >= 0.11,
+               peak - (correlation(offset - 1) + correlation(offset + 1)) / 2 >= 0.06 {
+                unrelatedSamples = 0
+                return true
+            }
+        }
+        unrelatedSamples += frame.cleaned.count
+        if unrelatedSamples >= 2 * Self.reflectionSpan { remainingEchoSamples = 0 }
+        return false
     }
 
     private mutating func gccLag(win: Int) -> Int? {
@@ -581,7 +637,10 @@ public struct PlaybackEchoCanceller: Sendable {
 
     private func suppressResidualEcho(_ error: inout [Float], power: Double) {
         guard delayLocked, let matchedDelay else { return }
-        removeReference(matchedDelay, from: &error, pending: refPending.count, power: power, threshold: config.dtdCorrThreshold)
+        // Why: sample clocks can drift by a fraction of a sample. The residual then straddles adjacent taps.
+        for offset in [0, -1, 1] where matchedDelay + offset >= 0 {
+            removeReference(matchedDelay + offset, from: &error, pending: refPending.count, power: power, threshold: 0.30)
+        }
         guard let direct = echoLags.first, abs(direct - matchedDelay) <= 16 else { return }
         for lag in echoLags where abs(lag - matchedDelay) >= 16 {
             removeReference(lag, from: &error, pending: refPending.count, power: power, threshold: 0.35)
