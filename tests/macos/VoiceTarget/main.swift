@@ -106,6 +106,13 @@ let body = "修正を確認しました"
 let written = "write " + body
 let sent = ["focus", written, "Meta+Enter"]
 let once = UUID()
+let silence = [Float](repeating: 0, count: 10 * frameLen)
+let syllable = [Float](repeating: 0.04, count: frameLen)
+let quietStart = [Float](repeating: 0.001, count: frameLen)
+precondition(TargetCommand.verificationAudio(silence + syllable, whisperRMS: nil) == Array(silence.suffix(frameLen)) + syllable)
+precondition(TargetCommand.verificationAudio(syllable + silence, whisperRMS: nil) == syllable + silence)
+let whispered = quietStart + silence + syllable
+precondition(TargetCommand.verificationAudio(whispered, whisperRMS: 0.0002) == whispered)
 func confirmed(_ part: String, _ whole: String, address: String = "開発用のチャットに", at time: Double? = 1) -> Bool {
     let full = Transcript(runs: [(address, 0, time), (whole, time, 4)])
     let words = [address, "別室に"]
@@ -113,6 +120,7 @@ func confirmed(_ part: String, _ whole: String, address: String = "開発用の�
 }
 precondition(confirmed(send, "、修正を確認しましたと入れて送信。"))
 precondition(confirmed("確認しましたと入れて", "確認しましたと入れて。"))
+precondition(!confirmed("3時半ですと入れて送信", "短時半ですと入れて送信"))
 precondition(!confirmed("質に昨日の修正と入れて送信。", "別室に昨日の修正と入れて送信。"))
 precondition(!confirmed(send, send, address: "音声入力"))
 precondition(!confirmed(send, send, address: "別のチャットに"))
