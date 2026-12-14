@@ -1920,17 +1920,20 @@ final class Listener {
                     if phase == .ended, !Replay.enabled { playStopSound() }
                 }
             }
-            func finishStop(_ d: inout Dictation) -> Bool {
-                guard let cut = d.stop.cut(sampleCount: d.samples.count, energySilentFrames: max(seg.energySilent, d.silentFrames)),
-                      !StopWordCheck.mayBeResuming(d.samples, threshold: seg.threshold),
-                      localHistoryState.withLock({ $0.generation == generation }) else { return false }
+            func closeForDelivery(_ d: Dictation) -> Bool {
                 dictation = nil; session.clearRecentSpeech(); seg.reset()
-                // Why: a cancel can arrive even on the audio-less wake. Check it under the lock that disarms the tap.
+                // Why: Escape can arrive after the frame poll. The last check must also disarm the tap.
                 if Hotkeys.end() == .cancel {
                     session.clearFollowup()
                     log("dictation cancelled \(sidField(d.sessionID))")
-                    return true
+                    return false
                 }
+                return localHistoryState.withLock { $0.generation == generation }
+            }
+            func finishStop(_ d: inout Dictation) -> Bool {
+                guard let cut = d.stop.cut(sampleCount: d.samples.count, energySilentFrames: max(seg.energySilent, d.silentFrames)),
+                      !StopWordCheck.mayBeResuming(d.samples, threshold: seg.threshold) else { return false }
+                guard closeForDelivery(d) else { return true }
                 d.samples.removeLast(session.stopCutCount(cut, sampleCount: d.samples.count))
                 endedByUser = true
                 log("dictation finished by stop word \(sidField(d.sessionID))")
@@ -2135,7 +2138,8 @@ final class Listener {
                 // as an idle over-cap head with no wake does; otherwise the next frame reads the same noise as speech and
                 // reopens a session at once, and the mic HUD never leaves (model: .claude/skills/verify-hud-noise).
                 if reason == "maxSeconds", d.origin.isAutomatic, !d.confirmed { rebaseFloorAfterNoWake(&seg) }
-                dictation = nil; session.clearRecentSpeech(); Hotkeys.end(); endedByUser = key == .finish
+                guard closeForDelivery(d) else { continue }
+                endedByUser = key == .finish
                 log("dictation ended by \(reason) after \(d.samples.count * 1000 / Int(rate)) ms of audio \(sidField(d.sessionID))")
                 submitAndArm(d, cfg: dc, reason: finishReasonToken(reason))
                 continue

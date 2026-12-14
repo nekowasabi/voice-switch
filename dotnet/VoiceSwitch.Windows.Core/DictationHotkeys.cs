@@ -108,13 +108,15 @@ public sealed class DictationHotkeys
         }
     }
 
-    public void End()
+    public DictationCommand? End()
     {
         lock (sync)
         {
+            var command = pending;
             armed = null;
             pending = null;
             pendingAction = null;
+            return command;
         }
     }
 

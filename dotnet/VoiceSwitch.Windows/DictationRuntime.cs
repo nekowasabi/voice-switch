@@ -1192,6 +1192,14 @@ public sealed class WindowsDictationRuntime
 
     private void Submit(DictationAudio audio)
     {
+        // Why: the hook may have swallowed Escape while the loop was finishing the audio.
+        if (hotkeys?.End() == DictationCommand.Cancel)
+        {
+            followupUntil = 0;
+            endedByUser = false;
+            Log.Info("dictation cancelled");
+            return;
+        }
         JournalNotes.Note(audio.SessionId, audio.Reason.ToString(), audio.Range.Length / Segmenter.Rate);
         Log.Info($"dictation session: end reason={audio.Reason} {audio.Wake.Fields} range={audio.Range.Start}..{audio.Range.End} seconds={audio.Range.Length / Segmenter.Rate:0.00} sid={audio.SessionId}");
         // Lifted here, on the loop and while the segmenter still holds the over-cap noise; the async discard comes too late,
