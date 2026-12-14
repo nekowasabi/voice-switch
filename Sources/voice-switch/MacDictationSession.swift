@@ -168,6 +168,7 @@ package struct StopWordMatch: Sendable {
     package let cut: Int
     fileprivate let tail: Int?
     fileprivate let standalone: Bool
+    fileprivate let clipped: Bool
 
     package init?(_ t: Transcript, words: [String], sampleCount: Int, window: Bool, clipped: Bool) {
         guard var start = stopWordStart(t, stopWords: words) else { return nil }
@@ -193,6 +194,7 @@ package struct StopWordMatch: Sendable {
         cut = sampleCount - Int((start * rate).rounded())
         guard cut > 0 else { return nil }
         standalone = start == 0 && !clipped
+        self.clipped = clipped
     }
 }
 
@@ -268,7 +270,8 @@ package struct StopWordCheck {
         let quiet = max(energySilentFrames * frameLen, sileroSilentMs * Int(rate) / 1000)
         let elapsed = min(max(0, sampleCount - checkedSamples), quiet)
         if match.standalone, energySilentFrames >= 3, sileroQuiet { return match.cut }
-        let requiredMs = sileroQuiet ? 120 : 250
+        // Why: a word stretched to the edge of a clipped window also matched before a 210 ms continuation.
+        let requiredMs = sileroQuiet && !(match.clipped && tail == 0) ? 120 : 250
         return tail + elapsed >= requiredMs * Int(rate) / 1000 ? match.cut : nil
     }
 }
