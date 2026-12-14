@@ -201,6 +201,20 @@ func checkPlaybackVerification() {
 
 checkPlaybackVerification()
 
+func checkRecordingKeys() {
+    var off = RecordingKeys()
+    precondition(!off.active && off.request(.finish) == nil && off.end() == nil)
+    var keys = RecordingKeys(wake: {})
+    precondition(keys.active && keys.request(.finish) != nil, "notify without waiting for a microphone frame")
+    precondition(keys.request(.finish) == nil, "do not post a second finish")
+    precondition(keys.request(.cancel) == nil && keys.request(.finish) == nil)
+    precondition(keys.end() == .cancel, "a cancellation after the notification still wins")
+    precondition(!keys.active && keys.end() == nil)
+    keys = RecordingKeys(wake: {})
+    precondition(keys.request(.finish) != nil && keys.end() == .finish, "a new recording starts without stale keys")
+}
+checkRecordingKeys()
+
 func checkAddressAndBody() {
     let address: [Float] = [0.25, 0.125]
     let pause = [Float](repeating: 0, count: 16 * frameLen)

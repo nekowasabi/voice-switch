@@ -7,7 +7,7 @@ CONSTANT Omit
 VARIABLES mode, hud, probe, check, late, cancel, cause, samples
 Capturing == {"pending", "auto", "record"}
 Automatic == {"pending", "auto"}
-Old == {"generation", "session", "sequence", "speech"}
+Old == {"generation", "session", "sequence", "speech", "oldKey"}
 CanCut == check \in {"running", "heard", "ready"}
 Detached == IF CanCut \/ late # "none" THEN "session" ELSE "none"
 CaptureHUD(m, c) == IF m = "pending" THEN "mic" ELSE
@@ -36,7 +36,6 @@ Init ==
 Probe ==
     /\ mode \in Automatic \cup {"idle", "preview"} /\ probe = "none"
     /\ probe' = "running" /\ UNCHANGED <<mode, hud, check, late, cancel, cause, samples>>
-
 \* A shared prefix or a predicted word while Silero still hears voice needs a gap.
 \* Speech cancels its reuse, even when the recognizer already returned the full word.
 Unsettled == {"prefix", "midword"}
@@ -49,14 +48,15 @@ Wake ==
              /\ UNCHANGED <<mode, hud, check, late, cancel, cause, samples>>
         ELSE /\ Reset(IF w = "body" THEN "record" ELSE "wait", IF probe = "obsolete" THEN "generation" ELSE w)
              /\ late' = Detached
-
 Shortcut ==
     /\ mode \in Automatic \cup {"idle", "preview"} /\ ~cancel
     /\ Reset(IF Omit = "shortcut" /\ mode \in Automatic THEN "record" ELSE "wait", "shortcut")
     /\ late' = Detached
 FinishKey ==
     /\ mode \in Capturing \cup {"wait"} /\ (~cancel \/ Omit = "finish")
-    /\ Reset("ended", IF cancel THEN "cancel" ELSE IF mode = "wait" THEN "empty" ELSE "finish") /\ late' = Detached
+    /\ \E old \in BOOLEAN : IF old /\ Omit # "oldKey"
+       THEN UNCHANGED <<mode, hud, probe, check, late, cancel, cause, samples>>
+       ELSE /\ Reset("ended", IF old THEN "oldKey" ELSE IF cancel THEN "cancel" ELSE IF mode = "wait" THEN "empty" ELSE "finish") /\ late' = Detached
 \* The first score can light the mic but never opens or confirms an automatic capture.
 Preview ==
     /\ mode = "idle" /\ probe = "none"

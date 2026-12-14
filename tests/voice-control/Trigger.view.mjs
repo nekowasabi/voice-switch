@@ -2,6 +2,7 @@ export const title = "起動語と停止語による録音と HUD の変化"
 const candidate = v => v.check === "heard" || v.check === "ready"
 
 function fault(v) {
+    if (v.cause === "oldKey") return "前の録音の終了キーで停止"
     if (v.mode === "wait" && v.hud !== "wait") return "起動語の受理を表示しない"
     if (v.cause === "shortcut" && v.mode === "record") return "開始キーより前の音を本文に使用"
     if (v.cause === "onset" && v.mode !== "preview") return "発声の候補だけで自動録音を確定"

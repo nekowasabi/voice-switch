@@ -153,7 +153,7 @@ stateDiagram-v2
 
 最新と遅延中の判定を各1件、録音の末尾を本文・停止語・後着の無音に分ける。取り消し、マイク変更、発声再開、単語の途中を検査する。図の表示はアプリからの描画要求を表す。
 
-[仕様](../../tests/voice-control/Trigger.tla)と[設定](../../tests/voice-control/Trigger.cfg)で423状態、負例13件。図では同じ表示に留まる1499遷移を省略した。
+[仕様](../../tests/voice-control/Trigger.tla)と[設定](../../tests/voice-control/Trigger.cfg)で423状態、負例14件。図では同じ表示に留まる1809遷移を省略した。
 
 ```mermaid
 ---
