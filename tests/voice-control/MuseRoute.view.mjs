@@ -9,7 +9,7 @@ export function state(v) {
     case "candidate":
       if (v.choice === "muse") return "Museが候補";
       return v.choice === "named" ? "指名した相手が候補" : "種別ごとの登録先が候補";
-    case "pending": return "送信の猶予中";
+    case "pending": return v.check === "switched" ? "本人が変更した宛先で待機" : "送信の猶予中";
     case "finished": return v.sent === "none" ? "自動送信を中止" : "候補の宛先に送信";
   }
 }
@@ -27,6 +27,7 @@ export function step(action, from, to) {
       return to.choice === "named" ? "指名が一意" : "種別ごとの登録先を使う";
     case "Check":
       return to.phase === "pending" ? "送信条件を満たす" : "種別が不明か送信条件を満たさない";
+    case "Restore": return to.check === "switched" ? "明示した変更を復元" : "以前の既定宛先は確認が必要";
     case "Finish":
       return to.sent === "none" ? "取り消しや宛先変更" : "猶予が終わり宛先も一致";
     case "Done": return "完了";

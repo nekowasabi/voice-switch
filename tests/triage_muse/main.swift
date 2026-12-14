@@ -45,9 +45,11 @@ func checkRoutes() throws {
         let row = try files.loadProposals()[id]
         checked += 1
         let sent = commands.isEmpty ? "-" : commands.joined(separator: ",")
-        if let traceCall {
-            print("J1 \(traceCall) \(row?.stage.rawValue ?? "-") \(row?.kind?.rawValue ?? "-") \(row?.routeIndex.map(String.init) ?? "-") \(sent)")
+        func trace(_ label: String, _ row: TriageProposal?) {
+            let output = commands.isEmpty ? "-" : commands.joined(separator: ",")
+            print("J1 \(label) \(row?.stage.rawValue ?? "-") \(row?.kind?.rawValue ?? "-") \(row?.routeIndex.map(String.init) ?? "-") \(output)")
         }
+        if let traceCall { trace(traceCall, row) }
         if row?.stage != stage || commands != sends || row?.routeName != candidate || (stage == .review && row?.deadline != nil) {
             failures += 1
             print("FAIL \(checked) \(text) stage=\(row?.stage.rawValue ?? "-") route=\(row?.routeName ?? "-") sent=\(commands) reasons=\(row?.reasons ?? [])")
@@ -66,6 +68,7 @@ func checkRoutes() throws {
             try files.append(oldDefault)
             let restored = start()
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            trace("oldDefault", try files.loadProposals()[oldDefault.id])
             guard restored.pending.first?.id == id, restored.pending.first?.routeIndex == 1,
                   Set(restored.review.map(\.id)) == [old.id, oldDefault.id],
                   restored.review.allSatisfy({ $0.deadline == nil }), commands.isEmpty else {
@@ -76,6 +79,7 @@ func checkRoutes() throws {
             restored.switchDestination(id, to: 0)
             restored.togglePause()
             let switched = start()
+            trace("switched", try files.loadProposals()[id])
             guard switched.pending.first?.id == id, switched.pending.first?.routeIndex == 0, commands.isEmpty else {
                 failures += 1
                 print("FAIL restore: honor a manual destination change")

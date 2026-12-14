@@ -53,6 +53,13 @@ Check ==
                 THEN "pending" ELSE "review"
     /\ UNCHANGED <<speech, keep, call, catalog, saved, choice, timer, sent>>
 
+\* On restore, the old default and an explicit switch can identify the same non-Muse route.
+Restore ==
+    /\ phase = "pending" /\ choice = "muse" /\ call = "none"
+    /\ check' \in {"oldDefault", "switched"} /\ choice' = "other"
+    /\ phase' = IF check' = "switched" \/ Fault = "restore" THEN "pending" ELSE "review"
+    /\ UNCHANGED <<speech, keep, call, catalog, saved, timer, sent>>
+
 \* TriageService.armTimer / execute invalidate the old deadline on cancellation or target change.
 Finish ==
     /\ phase = "pending" /\ timer' \in {"expired", "cancelled", "changed"}
@@ -61,14 +68,14 @@ Finish ==
     /\ UNCHANGED <<speech, keep, call, catalog, saved, choice, check>>
 
 Done == /\ phase \in {"filed", "review", "finished"} /\ UNCHANGED vars
-Next == Classify \/ Select \/ Check \/ Finish \/ Done
+Next == Classify \/ Select \/ Check \/ Restore \/ Finish \/ Done
 
 TypeOK ==
     /\ speech \in Speech \cup {"unread"} /\ keep \in {0, 6, 7, 8} /\ call \in Calls
     /\ catalog \in Catalogs \cup {"unknown"} /\ saved \in BOOLEAN
     /\ phase \in {"said", "filed", "route", "candidate", "review", "pending", "finished"}
     /\ choice \in Targets /\ sent \in Targets
-    /\ check \in {"waiting", "passed", "failed", "exception"}
+    /\ check \in {"waiting", "passed", "failed", "exception", "oldDefault", "switched"}
     /\ timer \in {"waiting", "expired", "cancelled", "changed"}
 
 ClearMemo ==
@@ -86,13 +93,14 @@ MuseFirst ==
     /\ (speech \in Requests /\ call \in {"none", "named"} /\ ~saved /\ catalog = "unknown")
        => phase = "route"
     /\ (catalog \in {"muse", "other"} /\ call = "none") =>
-         IF speech \in {"taskRoute", "autoTaskRoute"} /\ keep >= (IF speech = "taskRoute" THEN 7 ELSE 8)
+         IF check \in {"oldDefault", "switched"} THEN choice = "other"
+         ELSE IF speech \in {"taskRoute", "autoTaskRoute"} /\ keep >= (IF speech = "taskRoute" THEN 7 ELSE 8)
          THEN choice = "dedicated" ELSE choice = catalog
 
 PermissionRequired ==
     /\ choice # "none" => (speech \in Requests /\ ~saved)
     /\ phase \in {"pending", "finished"} <=>
-         (check = "passed" /\ choice # "none" /\ (speech = "request" \/
+         (check \in {"passed", "switched"} /\ choice # "none" /\ (speech = "request" \/
            (speech \in {"taskRoute", "autoTaskRoute"} /\ choice = "dedicated" /\ call = "none")))
     /\ sent # "none" => (timer = "expired" /\ sent = choice /\ phase = "finished")
     /\ (phase = "finished" /\ timer = "expired") => sent # "none"

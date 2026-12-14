@@ -117,6 +117,15 @@ def muse(work):
                  "choice": {"0": "named", "1": "muse"}[index], "sent": {"assistant": "muse", "search": "named"}[command]}
         trace.write_text(json.dumps([{"action": "Finish", "state": state}]))
         conform(trace, HERE / "MuseRoute.tla", HERE / "MuseRoute.cfg", hidden=3)
+    for check in ("oldDefault", "switched"):
+        trace = work / f"J1-{check}.json"
+        stage, kind, index, command = rows[check]
+        if kind != "look_up" or index != "0" or command != "-":
+            sys.exit(f"FAIL J1 {check}: {rows[check]}")
+        state = {"speech": "request", "call": "none", "catalog": "muse", "choice": "other",
+                 "phase": stage, "check": check, "timer": "waiting", "sent": "none"}
+        trace.write_text(json.dumps([{"action": "Restore", "state": state}]))
+        conform(trace, HERE / "MuseRoute.tla", HERE / "MuseRoute.cfg", hidden=3)
 
 
 if __name__ == "__main__":
