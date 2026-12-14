@@ -86,6 +86,17 @@ class ReplayTests(unittest.TestCase):
         click, = trial(*onset, (590, "phase\tidle\t570"), case="auto-clicks")
         self.assertFalse(click["correct"])
 
+    def test_auto_preview_is_not_the_wake_acknowledgement(self):
+        before = [(100, "phase\tlistening\t90"), (200, "auto-open"), (550, "recognition\t音声入力")]
+        wake, _ = trial(*before, (570, "phase\twaiting\t540"), (580, "show\twaiting"),
+                        (586, "draw\twaiting"), (930, "phase\trecording\t900"), case="auto-wake")
+        self.assertTrue(wake["correct"])
+        self.assertEqual((wake["confirmed_ms"], wake["draw_ms"]), (570, 586))
+        missing, _ = trial(*before, (900, "phase\trecording\t900"), case="auto-wake")
+        self.assertFalse(missing["correct"])
+        video, = trial((90, "phase\tlistening\t90"), (1200, "playback\t18\t12"), case="auto-video")
+        self.assertEqual(video["false_wakes"], 1)
+
     def test_an_early_full_match_is_neither_a_miss_nor_a_latency_sample(self):
         wake, _ = trial((420, "recognition\t音声入力"), (430, "phase\twaiting\t390"))
         self.assertTrue(wake["correct"])

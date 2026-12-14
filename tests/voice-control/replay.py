@@ -39,6 +39,7 @@ CASES = {
     "video-gap": ("", 0, "", 0, ""),
     "overlap": (WAKE, 600, BODY, 450, STOP),
     "auto": ("", 0, BODY, 0, ""),
+    "auto-wake": (WAKE, 600, BODY, 450, STOP),
     "auto-video": ("", 0, "", 0, ""),
     "auto-gap": ("", 0, "", 0, ""),
     "auto-room": ("", 0, "", 0, ""),
@@ -167,7 +168,8 @@ def grade(case, anchors, duration, output):
     if case in WITH_PLAYBACK and active == 0:
         complete = False
     openings = [p for i, p in enumerate(phases) if p["phase"] in ("waiting", "recording")
-                and (not i or phases[i - 1]["phase"] in ("idle", "ended"))]
+                and (not i or phases[i - 1]["phase"] in ("idle", "ended", "listening", "autoRecording"))]
+    listening = [p for p in phases if p["phase"] == "listening"]
     ends = [p for p in phases if p["phase"] == "ended"]
     previews = [p for p in phases if p["phase"] == "stopping"]
     early_previews = sum(p["decision_ms"] < anchors.get("stop", 0) for p in previews)
@@ -189,12 +191,16 @@ def grade(case, anchors, duration, output):
             correct = correct and text.startswith(cue)
         else:
             correct = correct and state["phase"] == "waiting" and text == cue
+        if kind == "wake" and case == "auto-wake":
+            correct = (correct and len(captures) == len(listening) == 1
+                       and listening[0]["decision_ms"] <= captures[0] < state["decision_ms"])
         rows.append(dict(kind=kind, correct=correct if complete else None, anchor_ms=anchor,
                          last_recognition_ms=recognized, last_recognition=text,
                          confirmed_ms=state.get("decision_ms") if complete and correct and not early else None,
                          decision_ms=state.get("decision_ms"), audio_ms=state.get("audio_ms"),
                          phase=state.get("phase"), draw_ms=state.get("draw_ms"), premature=early))
     if case == "auto":
+        openings = listening + openings
         verified = [p for p in phases if p["phase"] == "autoRecording"]
         correct = len(openings) == len(captures) == len(verified) == 1 and not errors and not ends
         rows.append(dict(kind="auto", correct=correct if complete else None, anchor_ms=anchors["auto"],
@@ -202,8 +208,8 @@ def grade(case, anchors, duration, output):
                          draw_ms=openings[0]["draw_ms"] if openings else None,
                          confirmed_ms=verified[0]["decision_ms"] if complete and correct else None))
     elif not wake or (body and not stop):
-        unexpected = max(len(captures), len(openings) - int(bool(wake)))
-        correct = len(openings) == int(bool(wake)) and not captures and not ends and not errors
+        unexpected = max(len(captures), len(listening), len(openings) - int(bool(wake)))
+        correct = len(openings) == int(bool(wake)) and not listening and not captures and not ends and not errors
         rows.append(dict(kind="none", correct=correct if complete else None, exposure_ms=duration if complete else None,
                          false_wakes=unexpected if complete else None, false_stops=len(ends) if complete else None))
     if wake or case == "auto":
@@ -234,6 +240,9 @@ def main():
         with tempfile.TemporaryDirectory(dir=folder) as home:
             config = Path(home) / "config.json"
             settings = dict(CONFIG, dictation={"echoCancellation": case in WITH_PLAYBACK})
+            if case == "auto-wake":
+                # Exercise the same gap probes as actions without a periodic wake check.
+                settings.update(earlyWakeMs=60000, whisperMode=True)
             if case == "auto" or case.startswith("auto-"):
                 settings["dictation"].update(noWakeWord={"autoIdle": True}, superwhisperMode="replay")
                 link = Path(home) / WHISPER

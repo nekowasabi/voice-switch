@@ -4,7 +4,8 @@ A 64x40 HUD at the top center of the focused display shows the dictation from th
 
 ## Sub-features
 
-- `waiting` (microphone): the wake word was heard, speak now.
+- `listening` は灰色の波形。声を検出し、自動入力の条件を確認している。
+- `waiting` は白いマイク。起動語や開始キーを受け取り、本文を待っている。
 - `recording` (red dot with a pulse ring): recording is confirmed, or superwhisper holds the mic after its own toggle key.
 - `autoRecording` (blue dot with a pulse ring): an automatic (no wake word) recording is confirmed (`Ink.blue`; `MacApp.swift` shows `origin.isAutomatic ? .autoRecording : .recording`). The blue is read from source, not from a screenshot.
 - `stopping` (amber square inside a ring) acknowledges a possible stop. Recording continues and the live dot returns if speech resumes.
@@ -17,7 +18,7 @@ A 64x40 HUD at the top center of the focused display shows the dictation from th
 
 Acceptance, checked by `$V hud`:
 
-1. The 11 glyphs are distinct, each is centered in the 64x40 HUD, and none is larger than the HUD.
+1. The 12 glyphs are distinct, each is centered in the 64x40 HUD, and none is larger than the HUD.
 2. Sequences on the real HUD hold: `ended-then-done`, `failed-hides`, `new-dictation-wins`, `saved-survives-done`, `dropped-ended-hides`, `notice-then-phase`.
 3. `direct=polished|heard-nothing|esc-deleted|esc-empty ok`, each within 2.5 s: `awaitDirectRun` waits on superwhisper's placeholder meta.json and ends on the judged one (done, failed), and treats a run folder that is deleted or stays empty 1.5 s after the mic closes as Esc (cancelled, HUD closes without the failed glyph). Measured on real superwhisper 2026-10-17: a stop writes meta.json within 0.2 s of the mic closing; Esc deletes the folder at the same moment, and once left it empty.
 4. The Mac `HUDLabel` names equal the Windows `HudGlyph` names (`parity.diff` is empty), so neither platform can grow a state the other lacks.

@@ -2,6 +2,7 @@ export const title = "起動語と停止語による録音と HUD の変化"
 const candidate = v => v.check === "heard" || v.check === "ready"
 
 function fault(v) {
+    if (v.mode === "wait" && v.hud !== "wait") return "起動語の受理を表示しない"
     if (v.cause === "shortcut" && v.mode === "record") return "開始キーより前の音を本文に使用"
     if (v.cause === "onset" && v.mode !== "preview") return "発声の候補だけで自動録音を確定"
     if (v.cause === "generation") return "古いマイクの判定を使用"
@@ -23,8 +24,8 @@ export function state(v) {
         if (v.probe === "obsolete") return "マイク切替前の判定待ち"
         return "起動語を待ち受け"
     }
-    if (v.mode === "wait") return "本文待ちのマイク"
-    if (v.mode === "preview") return "声を検出して灰色のマイクを表示"
+    if (v.mode === "wait") return "起動して白いマイクで本文待ち"
+    if (v.mode === "preview") return "声を検出して灰色の波形を表示"
     if (v.mode === "pending") return "自動録音中で単語と話者の確認待ち"
     if (v.mode === "ended") return "停止確定で処理中の表示"
     if (v.hud === "stopping") return "停止候補を橙の四角で示して録音継続"

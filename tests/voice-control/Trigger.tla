@@ -21,7 +21,7 @@ Drop == 1 + (IF Omit = "tail" THEN 0 ELSE samples - AtCheck)
 Show(next, why) ==
     /\ mode' = next /\ cause' = why
     /\ hud' = CASE next = "idle" -> "hidden"
-                [] next \in {"wait", "pending", "preview"} -> "mic"
+                [] next \in {"pending", "preview"} \/ (next = "wait" /\ Omit = "ack") -> "mic"
                 [] next = "ended" -> "processing"
                 [] OTHER -> next
 Reset(next, why) ==
@@ -141,7 +141,7 @@ CancelWins == mode = "ended" => cause # "cancel"
 BodyIntact == mode = "ended" /\ cause = "ready" => samples = 1
 RecordingHUD ==
     /\ (cause = "onset" => mode = "preview")
-    /\ (mode \in {"wait", "pending", "preview"} <=> hud = "mic")
+    /\ (mode \in {"pending", "preview"} <=> hud = "mic") /\ (mode = "wait" <=> hud = "wait")
     /\ (mode = "idle" <=> hud = "hidden")
     /\ (mode = "ended" <=> hud = "processing")
     /\ (mode \in {"auto", "record"} /\ check \in {"heard", "ready"} <=> hud = "stopping")

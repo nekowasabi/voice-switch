@@ -178,7 +178,7 @@ def target(work):
 
 
 def replay(work, path):
-    glyph = {"idle": "hidden", "waiting": "mic", "recording": "record", "autoRecording": "auto",
+    glyph = {"idle": "hidden", "listening": "mic", "waiting": "wait", "recording": "record", "autoRecording": "auto",
              "stopping": "stopping", "ended": "processing"}
     observed = set()
     for line in path.read_text().splitlines():
