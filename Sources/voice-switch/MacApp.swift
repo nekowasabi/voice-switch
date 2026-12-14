@@ -2083,6 +2083,7 @@ final class Listener {
                 session = MacDictationSession(); Hotkeys.end()
                 continue
             }
+            if dictation == nil, playbackSuppressed { session.discardUnverifiedPlayback(&seg) }
             seg.adaptFloor = dictation == nil
             let hal = !playbackActive && capturedVoice
             let previousEnergy = seg.lastWasEnergy

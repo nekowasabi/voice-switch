@@ -226,6 +226,13 @@ package struct MacDictationSession {
         clearSpeech()
     }
 
+    package mutating func discardUnverifiedPlayback(_ segmenter: inout Segmenter) {
+        // Why: waiting for the full hangover can join a video-only wake to a new voice after a short gap.
+        guard !segmenter.sourceReady else { return }
+        clearRecentSpeech()
+        segmenter.reset()
+    }
+
     package mutating func appendRecent(_ samples: [Float], prerollMs: Int?, sourceReady: Bool = true) {
         recent += samples
         // A live phrase is kept so an automatic session that starts late still records it from the beginning.
