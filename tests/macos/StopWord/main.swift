@@ -100,6 +100,7 @@ func checkTiming() {
     check(!stop.shouldProbe(sampleCount: n + 3000, energySilentFrames: 1, sileroWasQuiet: false, skipping: true), "no overlapping probes")
     check(stop.pending && !stop.shouldEnd(silent: true, atLimit: true), "pending recognition holds the end")
     receive(match(body))
+    check(stop.heard, "matching speech can be acknowledged while the cut is still provisional")
     check(!stop.pending && !stop.shouldEnd(silent: true, atLimit: false), "the candidate holds an early silence timeout after recognition")
     check(!stop.shouldProbe(sampleCount: n + 3000, energySilentFrames: 4, sileroWasQuiet: false, skipping: false), "do not recognize the same quiet candidate again")
     func cut(_ frames: Int, _ voiceSilentMs: Int) -> Int? {
@@ -113,6 +114,7 @@ func checkTiming() {
     check(cut(3, 96) == 8480, "silence during recognition completes the 120 ms guard")
     check(cut(7, 0) == nil && cut(8, 0) == 8480, "250 ms without Silero")
     stop.resumeSpeech()
+    check(!stop.heard, "speech resumes without a stop signal")
     check(stop.shouldEnd(silent: true, atLimit: false) && cut(8, 96) == nil, "resuming speech cancels the candidate")
     stop.start(at: n)
     stop.resumeSpeech()

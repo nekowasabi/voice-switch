@@ -22,7 +22,7 @@ class ReplayTests(unittest.TestCase):
                            (590, "show\twaiting"), (620, "draw\twaiting"),
                            (800, "phase\trecording\t780"), (810, "show\trecording"),
                            (3020, "recognition\t入力ストップ"), (3040, "phase\tstopping\t3030"),
-                           (3060, "show\tstopping"), (3080, "draw\tprocessing"),
+                           (3060, "show\tstopping"), (3080, "draw\tstopping"),
                            (3240, "phase\tended\t3210"), (3270, "show\tended"),
                            (3290, "draw\tprocessing"), (3300, "draw\tprocessing"))
         self.assertEqual((wake["audio_ms"], wake["confirmed_ms"], wake["draw_ms"]), (510, 560, 620))

@@ -10,6 +10,8 @@ Automatic == {"pending", "auto"}
 Old == {"generation", "session", "sequence", "speech"}
 CanCut == check \in {"running", "heard", "ready"}
 Detached == IF CanCut \/ late # "none" THEN "session" ELSE "none"
+CaptureHUD(m, c) == IF m = "pending" THEN "mic" ELSE
+    IF c \in {"heard", "ready"} THEN "stopping" ELSE m
 
 \* Track only the checked suffix: one unit of body and one stop word.
 \* A third unit represents any silence arriving while recognition runs.
@@ -56,14 +58,16 @@ Speech ==
     /\ UNCHANGED <<probe, check, late, cancel, samples>>
 
 ConfirmAuto ==
-    /\ mode = "pending" /\ Show("auto", "agreed")
+    /\ mode = "pending" /\ mode' = "auto" /\ cause' = "agreed"
+    /\ hud' = CaptureHUD("auto", check)
     /\ UNCHANGED <<probe, check, late, cancel, samples>>
 
 \* A closed utterance can supersede a window check even before the latter returns.
 Submit ==
     /\ mode \in Capturing /\ probe = "none" /\ samples' = AtCheck
     /\ check' = "running" /\ late' = IF CanCut THEN "sequence" ELSE late
-    /\ UNCHANGED <<mode, hud, probe, cancel, cause>>
+    /\ hud' = CaptureHUD(mode, "running")
+    /\ UNCHANGED <<mode, probe, cancel, cause>>
 
 \* "quoted" has more words after the stop phrase. Recognition failure is "none".
 \* "heard" is a candidate with known timing but too little silence to confirm it.
@@ -71,7 +75,8 @@ Result ==
     /\ check = "running"
     /\ check' \in {"none", "quoted", "heard", "ready"}
     /\ samples' = IF check' \in {"none", "quoted"} THEN 0 ELSE samples
-    /\ hud' = IF check' = "heard" /\ mode # "pending" /\ Omit = "provisional" THEN "processing" ELSE hud
+    /\ hud' = IF check' = "heard" /\ mode # "pending" /\ Omit = "provisional"
+              THEN "processing" ELSE CaptureHUD(mode, check')
     /\ UNCHANGED <<mode, probe, late, cancel, cause>>
 
 Silence ==
@@ -81,7 +86,8 @@ Silence ==
 
 Resume ==
     /\ CanCut /\ check' = "none" /\ late' = "speech" /\ samples' = 0
-    /\ UNCHANGED <<mode, hud, probe, cancel, cause>>
+    /\ hud' = CaptureHUD(mode, "none")
+    /\ UNCHANGED <<mode, probe, cancel, cause>>
 
 \* Escape is captured only in a requested session. It can race a queued result.
 Escape ==
@@ -128,6 +134,7 @@ RecordingHUD ==
     /\ (mode \in {"wait", "pending"} <=> hud = "mic")
     /\ (mode = "idle" <=> hud = "hidden")
     /\ (mode = "ended" <=> hud = "processing")
-    /\ (mode \in {"auto", "record"} => hud = mode)
+    /\ (mode \in {"auto", "record"} /\ check \in {"heard", "ready"} <=> hud = "stopping")
+    /\ (mode \in {"auto", "record"} /\ check \notin {"heard", "ready"} => hud = mode)
     /\ (check # "none" => mode \in Capturing)
 ====

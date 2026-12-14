@@ -23,7 +23,7 @@ export function state(v) {
     }
     if (v.mode === "wait") return "本文待ちのマイク"
     if (v.mode === "ended") return "停止確定で処理中の表示"
-    if (candidate(v)) return "停止候補でも録音と表示を維持"
+    if (v.hud === "stopping") return "停止候補を橙の四角で示して録音継続"
     return v.mode === "record" ? "音声入力の赤い点" : "自動録音は確認後に青い点"
 }
 

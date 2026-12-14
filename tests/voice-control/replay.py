@@ -101,7 +101,7 @@ def grade(case, anchors, duration, output):
             if showing:
                 showing["show_ms"] = ms
         elif event == "draw" and showing and showing["draw_ms"] is None:
-            glyph = "processing" if showing["phase"] in ("stopping", "ended") else showing["phase"]
+            glyph = "processing" if showing["phase"] == "ended" else showing["phase"]
             if args[0] == glyph:
                 showing["draw_ms"] = ms
         elif event == "drained":
