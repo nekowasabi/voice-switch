@@ -9,6 +9,32 @@ let config = try JSONDecoder().decode(Config.self, from: Data(#"""
 {"wakeWords":["音声入力"],"command":"true","macOS":{"actions":[{"name":"short","wakeWords":["音声"],"command":"true"}]}}
 """#.utf8))
 let sets = wakeSets(config)
+func playbackCommands() {
+    let sound = [Float](repeating: 0.1, count: frameLen)
+    let quiet = [Float](repeating: 0, count: frameLen)
+    var segmenter = Segmenter(cfg: config)
+    func phrase(_ windows: Set<Int>, playing: Bool, allowed: Bool) {
+        var probed = false, closed = false
+        for frame in 0..<40 {
+            let event = segmenter.push(frame < 30 ? sound : quiet, playback: playing && frame < 30,
+                                       detectedVoice: windows.contains(frame))
+            if segmenter.probe() != nil { probed = true }
+            if case .utterance? = event {
+                closed = true
+                check(segmenter.commandAllowed == allowed, "whole playback phrase has the same guard as a probe")
+            }
+        }
+        check(closed && probed == allowed, "playback probe with voice scores at \(windows.sorted())")
+    }
+    phrase([1, 2, 25], playing: true, allowed: false)
+    phrase([1, 3, 5], playing: true, allowed: true)
+    phrase([], playing: true, allowed: false)
+    phrase([], playing: false, allowed: true)
+    segmenter.reset()
+    _ = segmenter.push(sound, playback: true)
+    check(!segmenter.commandAllowed, "a new trigger cannot borrow a previous voice")
+}
+playbackCommands()
 var probeConfig = config
 probeConfig.earlyWakeMs = 300
 probeConfig.prerollMs = 300
