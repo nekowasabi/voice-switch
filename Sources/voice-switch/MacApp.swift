@@ -1386,9 +1386,10 @@ final class Listener {
     let config: ConfigFile
     private var engine = AVAudioEngine()
     private let localHistoryState = OSAllocatedUnfairLock(initialState: (busy: false, generation: 0))
-    private typealias CaptureFrame = (samples: [Float], generation: Int)
-    /// Generation of a frame that carries no audio and only wakes consume() to take a finished stop check; real ones are never negative.
-    private static let stopWake = -1
+    private enum CaptureFrame {
+        case audio([Float], generation: Int)
+        case stopResult(Int)
+    }
     private let cont: AsyncStream<CaptureFrame>.Continuation
     /// The icon rides with .waiting only: the action the wake word chose, so the HUD shows which mode opened.
     private let phaseCont: AsyncStream<(phase: Phase, icon: String?)>.Continuation
@@ -1650,7 +1651,7 @@ final class Listener {
             guard let out = convert(buf, with: conv, flush: false) else { return }
             pending += UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength))
             while pending.count >= frameLen {
-                cont.yield((Array(pending.prefix(frameLen)), captureGeneration))
+                cont.yield(.audio(Array(pending.prefix(frameLen)), generation: captureGeneration))
                 pending.removeFirst(frameLen)
             }
         }
@@ -1750,7 +1751,7 @@ final class Listener {
                 let now = DispatchTime.now().uptimeNanoseconds
                 if due > now { try? await Task.sleep(nanoseconds: due - now) }
             }
-            cont.yield((Array(samples[i ..< i + frameLen]), captureGeneration))
+            cont.yield(.audio(Array(samples[i ..< i + frameLen]), generation: captureGeneration))
         }
         if Replay.enabled { cont.finish() }
     }
@@ -1766,7 +1767,7 @@ final class Listener {
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         running = false
-        cont.yield(([], generation)) // tells consume() to drop any half-collected utterance
+        cont.yield(.audio([], generation: generation)) // tells consume() to drop any half-collected utterance
         log("paused")
     }
 
@@ -1835,9 +1836,8 @@ final class Listener {
             log(session.phraseLog(outcome: outcome, threshold: seg.threshold))
             session.phraseOutcome = ""
         }
-        // The wake is queued behind the audio captured during recognition. Judge the result only then.
         let wakeCont = cont
-        let stopCheck = LatestRecognition<StopWordCheck.Result>(onResult: { wakeCont.yield(([], Self.stopWake)) })
+        let stopCheck = LatestRecognition<StopWordCheck.Result>(onSequence: { wakeCont.yield(.stopResult($0)) })
         let wordCheck = LatestRecognition<(session: UUID, agreed: Bool)>()
         let speakerCheck = LatestRecognition<(session: UUID, verdict: SpeakerGate.Verdict)>()
         var replaySamples = 0
@@ -1863,12 +1863,20 @@ final class Listener {
                 shownIcon = nil
                 phaseCont.yield((.idle, nil))
             }
-            let wake = frame.generation == Self.stopWake
-            guard frame.generation == currentGeneration || wake else { continue }
-            let rawFrame = frame.samples
+            let rawFrame: [Float]
+            let stopSequence: Int?
+            switch frame {
+            case let .audio(samples, captured):
+                guard captured == currentGeneration else { continue }
+                rawFrame = samples
+                stopSequence = nil
+            case let .stopResult(sequence):
+                rawFrame = []
+                stopSequence = sequence
+            }
             if Replay.enabled { replaySamples += rawFrame.count }
             let generation = currentGeneration
-            let reference = (!wake && !rawFrame.isEmpty && config.cfg.dictation?.echoCancellation != false)
+            let reference = (!rawFrame.isEmpty && config.cfg.dictation?.echoCancellation != false)
                 ? systemAudioTap.drain(count: rawFrame.count)
                 : nil
             if echoResetNeeded.withLock({ let v = $0; $0 = false; return v }) { echoCanceller.reset() }
@@ -1922,8 +1930,8 @@ final class Listener {
                 if d.heardSpeech, !d.samples.isEmpty { submitAndArm(d, cfg: config.cfg.dictation ?? DictationConfig(), reason: finishReasonToken("stop word")) }
                 return true
             }
-            if wake {
-                if let result = stopCheck.take(), var d = dictation {
+            if let stopSequence {
+                if let result = stopCheck.take(sequence: stopSequence), var d = dictation {
                     d.stop.receive(result, session: d.sessionID, generation: generation)
                     if !finishStop(&d) { dictation = d }
                 }

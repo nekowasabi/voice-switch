@@ -12,9 +12,10 @@ public final class LatestRecognition<Value: Sendable>: @unchecked Sendable {
 
     private let state = OSAllocatedUnfairLock(initialState: State())
     /// Called off the lock once the newest job's result can be taken, so a loop that takes it need not wait for its next tick.
-    private let onResult: (@Sendable () -> Void)?
+    private let onSequence: @Sendable (Int) -> Void
 
-    public init(onResult: (@Sendable () -> Void)? = nil) { self.onResult = onResult }
+    public init(onResult: (@Sendable () -> Void)? = nil) { onSequence = { _ in onResult?() } }
+    public init(onSequence: @escaping @Sendable (Int) -> Void) { self.onSequence = onSequence }
 
     /// True while the newest job runs or its result has not been taken yet.
     public var pending: Bool { state.withLock { $0.task != nil || $0.finished != nil } }
@@ -33,8 +34,10 @@ public final class LatestRecognition<Value: Sendable>: @unchecked Sendable {
     }
 
     /// The newest job's result, handed over once. Nil while it runs, or after a newer job replaced it.
-    public func take() -> Value? {
+    public func take(sequence: Int? = nil) -> Value? {
         state.withLock { st in
+            // Why: a queued notification can outlive its result. Leave the replacement for its own turn.
+            if let sequence, sequence != st.seq { return nil }
             defer { st.finished = nil }
             return st.finished
         }
@@ -47,6 +50,6 @@ public final class LatestRecognition<Value: Sendable>: @unchecked Sendable {
             st.finished = value
             return true
         }
-        if newest { onResult?() }
+        if newest { onSequence(seq) }
     }
 }
