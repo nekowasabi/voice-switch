@@ -183,6 +183,18 @@ func runCases() {
         expect("nine Noul answers", r, id, stage: .done, sends: 1)
         expectStarts(r, ["timer"])
     }
+    if let r = run("confirmed-after-failure") {
+        serve(body(nine))
+        r.sends.succeeds = false
+        let id = r.say()
+        r.settle(id)
+        expect("missing delivery response", r, id, stage: .failed, sends: 1)
+        r.service.confirmDone(id.uuidString.lowercased())
+        r.service.retry(id.uuidString.lowercased())
+        r.settle(id)
+        expect("receipt confirmed without a second send", r, id, stage: .done, sends: 1)
+        expectStarts(r, ["timer"])
+    }
     if let r = run("retry-after-timer") {
         serve(body(nine))
         r.sends.succeeds = false
