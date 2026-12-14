@@ -115,9 +115,9 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         if (!await RecoverOwnedAsync(root, audio.Target) || !await RecoverFromAsync(sharedRoot, audio.Target))
             return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "mode recovery is unresolved");
         var actionMode = string.IsNullOrWhiteSpace(audio.Action?.SuperwhisperMode) ? null : audio.Action.SuperwhisperMode.Trim();
-        // An action's text goes only to its URL, so it also needs the no-auto-paste mode unless the action names its own.
-        var wantedMode = controlled ? superwhisperMode : audio.Action is null ? null : actionMode ?? superwhisperMode;
-        if (controlled && !SuperwhisperModes.HasAutoPasteDisabled(wantedMode, ReadModes()))
+        var wantedMode = controlled ? superwhisperMode : audio.Action is null ? null : actionMode ?? superwhisperMode ?? ReadActiveMode();
+        var exclusive = controlled || audio.Action is not null;
+        if (exclusive && !SuperwhisperModes.HasAutoPasteDisabled(wantedMode, ReadModes()))
             return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "no verified no-auto-paste mode; local history required");
         var (modeRequested, previousMode) = await EnterModeAsync(wantedMode, audio.Target);
         string? text = null;
@@ -127,7 +127,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
         var since = 0L;
         try
         {
-            if (controlled && (!modeRequested || !SuperwhisperModes.HasAutoPasteDisabled(wantedMode, ReadModes())))
+            if (exclusive && (!modeRequested || !SuperwhisperModes.HasAutoPasteDisabled(wantedMode, ReadModes())))
                 return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "controlled mode not confirmed; local history required");
             if (controlled || protect)
             {
@@ -160,7 +160,7 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
             var clock = Stopwatch.StartNew();
             var waitForLlm = (previousMode is not null || protect)
                 && SuperwhisperModes.UsesLanguageModel(wantedMode, ReadModes(), protect ? ReadActiveMode() : null);
-            HashSet<string>? observedFolders = protect || controlled || audio.Action is not null ? [] : null;
+            HashSet<string>? observedFolders = protect || exclusive ? [] : null;
             for (var i = 0; i < 300 && text is null; i++)
             {
                 // Why: restoring focus and checking the result together avoids a fixed two-second wait.

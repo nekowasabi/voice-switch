@@ -874,18 +874,15 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     let wav = dir.appendingPathComponent("\(UUID().uuidString).wav")
     defer { try? FileManager.default.removeItem(at: wav) }
     let submitted = Date()
-    // Nobody asked for an automatic recording, so it may only enter a mode verified not to paste.
+    // Why: an action can send to keypipe while Superwhisper pastes the same words into the foreground app.
     let controlled = origin.isAutomatic
     let stickySession = sticky
-    let wantedMode = controlled ? cfg.superwhisperMode : action == nil ? nil : action?.superwhisperMode ?? cfg.superwhisperMode
+    let wantedMode = controlled ? cfg.superwhisperMode : action == nil ? nil : action?.superwhisperMode ?? cfg.superwhisperMode ?? readSuperwhisperActiveMode()
     let enteredMode = stickySession != nil ? cfg.superwhisperMode : wantedMode
-    if stickySession != nil {
+    let exclusive = controlled || stickySession != nil || action != nil
+    if exclusive {
         guard superwhisperAutoPasteDisabled(enteredMode, modeJsons: readSuperwhisperModeJsons()) else {
-            log("superwhisper handoff: not dispatched, sticky mode \(enteredMode ?? "-") missing or has auto-paste on \(sidField(sessionID))"); return .notDispatched
-        }
-    } else if controlled {
-        guard superwhisperAutoPasteDisabled(wantedMode, modeJsons: readSuperwhisperModeJsons()) else {
-            log("superwhisper handoff: not dispatched, mode \(wantedMode ?? "-") missing or has auto-paste on \(sidField(sessionID))"); return .notDispatched
+            log("superwhisper handoff: not dispatched, mode \(enteredMode ?? "-") missing or has auto-paste on \(sidField(sessionID))"); return .notDispatched
         }
     }
     if stickySession == nil, !controlled, action == nil, let mode = cfg.pasteMode { await selectPasteMode(mode) }
@@ -896,15 +893,9 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         entered = await enterSuperwhisperMode(enteredMode, target: target)
     }
     let (modeRequested, previousMode) = entered
-    if stickySession != nil {
+    if exclusive {
         guard modeRequested, superwhisperAutoPasteDisabled(enteredMode, modeJsons: readSuperwhisperModeJsons()) else {
-            log("superwhisper handoff: not dispatched, sticky mode \(enteredMode ?? "-") not entered (requested=\(modeRequested)) or has auto-paste on \(sidField(sessionID))")
-            _ = await recoverSuperwhisperMode(target: target)
-            return .notDispatched
-        }
-    } else if controlled {
-        guard modeRequested, superwhisperAutoPasteDisabled(wantedMode, modeJsons: readSuperwhisperModeJsons()) else {
-            log("superwhisper handoff: not dispatched, mode \(wantedMode ?? "-") not entered (requested=\(modeRequested)) or has auto-paste on \(sidField(sessionID))")
+            log("superwhisper handoff: not dispatched, mode \(enteredMode ?? "-") not entered (requested=\(modeRequested)) or has auto-paste on \(sidField(sessionID))")
             _ = await recoverSuperwhisperMode(target: target)
             return .notDispatched
         }
@@ -943,7 +934,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         result = await awaitResult(in: recordings, since: Int(submitted.timeIntervalSince1970) - 2, excluding: previousRuns, waitForLLM: waitForLLM,
                                    preserveTranscriptModeNames: cfg.preserveTranscriptModeNames,
                                    transcriptReplacements: cfg.transcriptReplacements,
-                                   requireSingleRecording: controlled || stickySession != nil || action != nil,
+                                   requireSingleRecording: exclusive,
                                    restoreFocus: {
                                        if stickySession == nil && stillCurrent() { await restoreFocusIfSuperwhisper(target) }
                                    },
@@ -2441,7 +2432,8 @@ final class Listener {
             log("dictation recognition: complete id=\(takeRecognitionId()) \(d.origin.fields) \(sidField(d.sessionID))")
             let text = transcript.runs.map(\.text).joined()
             if d.origin.isAutomatic || d.action != nil {
-                DictationJournal.note(d.sessionID, delivery: .history)
+                // Why: an unverified action may be recovered locally, never redirected to another recipient.
+                DictationJournal.note(d.sessionID, delivery: d.action == nil ? .history : .action)
                 DictationHistory.shared.add(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy)
                 return
             }
@@ -2564,7 +2556,8 @@ final class Listener {
                                             && DictationHistory.shared.generation == d.historyGeneration }, sticky: d.sticky, whisperRMS: whisperRMS)
             if outcome == .notDispatched { await storeLocal(d) }
             let fellBack = d.sticky?.state.phase == .fellBack
-            reportDelivery(outcome == .noResult || fellBack ? .failed : .done)
+            let withheldAction = d.action != nil && outcome == .notDispatched
+            reportDelivery(outcome == .noResult || fellBack || withheldAction ? .failed : .done)
         }
     }
 
