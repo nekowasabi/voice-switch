@@ -3,7 +3,7 @@
 set -eu
 dir=$(cd "$(dirname "$0")" && pwd)
 fail=0
-for pair in "BreakFront:NeverWrongPaste" "BreakFocus:NeverWrongPaste" "BreakEnter:EnterOnlyAllowed"; do
+for pair in "BreakFront:NeverWrongPaste" "BreakFocus:NeverWrongPaste" "BreakEnter:EnterOnlyAllowed" "BreakStale:NoStaleReturn"; do
   cfg=${pair%%:*}; inv=${pair#*:}
   out=$(mktemp)
   if sh "$dir/check.sh" "$dir/$cfg.cfg" >"$out" 2>&1; then

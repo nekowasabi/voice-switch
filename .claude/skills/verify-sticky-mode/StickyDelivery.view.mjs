@@ -5,11 +5,12 @@ const states = {
     tmuxPaste: "記録したペインを確認", tmuxEnter: "ペインに貼り付け済み",
     activate: "記録したアプリを前面へ", wait: "入力欄のフォーカスを確認",
     post: "貼り付け直前に再確認", enter: "入力欄に貼り付け済み",
-    done: "完了", fallback: "貼り付けを見送り本文を保持",
+    done: "完了", withheld: "貼り付け後の送信を中止", fallback: "貼り付けを見送り本文を保持",
 }
 
 export const state = v => states[v.pc]
 export function step(action, from, to) {
+    if (to.pc === "withheld") return "送信の撤回または録音の無効化"
     if (to.pc === "fallback") {
         if (action === "Check") return "保護された欄またはペインを特定できない"
         if (action === "TmuxPaste") return "対象が閉じた"

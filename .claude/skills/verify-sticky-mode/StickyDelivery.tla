@@ -6,11 +6,11 @@
 \* (a native app with text fields f1, f2 and a secure field "sec"). The user may switch app, pane, or field,
 \* or close a pane, at any step after the wake word.
 EXTENDS Naturals
-
 CONSTANTS
   MISS,         \* Missing or ambiguous pane lookups always occur. TRUE restores the unsafe field fallback.
   CHECK_FRONT,  \* stickyFrontIs and the frontmost-pid half of stillTarget. FALSE only in BreakFront.cfg.
   CHECK_FOCUS,  \* stickyFocusIs in the guard and in stillTarget. FALSE only in BreakFocus.cfg.
+  RECHECK,      \* Recheck generation and spoken withdrawal at the actual send.
   ENTER_GATE,   \* session.enter (macOS.stickyEnterApps) gates Return. FALSE only in BreakEnter.cfg.
   ENTER_APPS    \* the apps listed in macOS.stickyEnterApps
 
@@ -106,8 +106,8 @@ TmuxPaste ==
 \* send-keys -t <captured pane> Enter, only when session.enter.
 TmuxEnter ==
   /\ pc = "tmuxEnter"
-  /\ entered' = IF ~ENTER_GATE \/ cap.app \in ENTER_APPS THEN entered \cup {Loc("term", "ta", cap.pane)} ELSE entered
-  /\ pc' = "done"
+  /\ pc' \in {"done", "withheld"}
+  /\ entered' = IF (~RECHECK \/ pc' = "done") /\ (~ENTER_GATE \/ cap.app \in ENTER_APPS) THEN entered \cup {Loc("term", "ta", cap.pane)} ELSE entered
   /\ UNCHANGED <<front, notesFocus, pane, closed, kind, cap, intent, pastes, landed>>
 
 \* target.activate(): it may or may not bring the app to the front.
@@ -137,11 +137,11 @@ Post ==
 \* if !session.enter { no key } else if stillTarget(), postKey(0x24) { Return } else { enterFail }
 Enter ==
   /\ pc = "enter"
-  /\ entered' = IF (~ENTER_GATE \/ cap.app \in ENTER_APPS) /\ StillTarget THEN entered \cup {Here} ELSE entered
-  /\ pc' = "done"
+  /\ pc' \in {"done", "withheld"}
+  /\ entered' = IF (~RECHECK \/ pc' = "done") /\ (~ENTER_GATE \/ cap.app \in ENTER_APPS) /\ StillTarget THEN entered \cup {Here} ELSE entered
   /\ UNCHANGED <<front, notesFocus, pane, closed, kind, cap, intent, pastes, landed>>
 
-Finished == pc \in {"done", "fallback"} /\ UNCHANGED vars
+Finished == pc \in {"done", "withheld", "fallback"} /\ UNCHANGED vars
 
 Next ==
   \/ SwitchApp \/ FocusField \/ SwitchPane \/ ClosePane
@@ -156,5 +156,6 @@ NeverSecurePaste == \A l \in landed : l.el # "sec"
 \* Return goes only where the text went, and only in an app listed in macOS.stickyEnterApps.
 EnterOnlyAllowed == entered \subseteq landed /\ \A l \in entered : l.app \in ENTER_APPS
 \* One dictation pastes at most once.
+NoStaleReturn == pc = "withheld" => entered = {}
 AtMostOnePaste == pastes <= 1
 ====

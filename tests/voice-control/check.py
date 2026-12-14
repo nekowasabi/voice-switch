@@ -21,6 +21,7 @@ CONFIGS = {
     "MicPortWindows": {"Design": None, "Current": "SameMicAsMac"},
     "StickyDelivery": {"StickyDelivery": None, "BreakEnter": "EnterOnlyAllowed",
                        "BreakFront": "NeverWrongPaste", "BreakFocus": "NeverWrongPaste",
+                       "BreakStale": "NoStaleReturn",
                        "FindingTmuxMiss": "NeverWrongPaste"},
     "TriageExec": {"design": None, "risk": "StrictNoWrongExecution"},
 }

@@ -18,6 +18,20 @@ history.journal = DictationJournal.open(journalPath, log: { print("journal: \($0
 var triaged: Set<UUID> = []
 history.onTriageEntry = { entry, _, _, _ in triaged.insert(entry.id) }
 
+for denied in ["送信保留", "送信はしません", "送りません", "転送を見送ります", "送らないで", "「閉じていない"] {
+    precondition(deliveryInstruction(denied) == nil)
+}
+precondition(deliveryInstruction("「送信は保留」と書いて") != nil)
+precondition(deliveryInstruction("「本文の『取り消し』は引用」と書いて") != nil)
+
+let cancelled = UUID()
+let withdrawn = await deliverThenJournal(id: cancelled, text: "取り消し済み", origin: wake,
+                                         expectedGeneration: history.generation, policy: .disabled, history: history) { nil }
+precondition(withdrawn == nil && history.select(cancelled) == nil && !triaged.contains(cancelled))
+precondition(history.beginDelivery(id: cancelled, text: "再確認", origin: wake,
+                                   expectedGeneration: history.generation, policy: .disabled))
+history.cancelDelivery(cancelled)
+
 @MainActor func deliver(_ id: UUID, _ text: String, generation: Int? = nil) async -> RouteResult? {
     await deliverWakeDictation(id: id, text: text, origin: wake, expectedGeneration: generation ?? history.generation,
                                policy: .disabled, history: history)

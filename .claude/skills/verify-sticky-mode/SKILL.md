@@ -17,13 +17,14 @@ The previous model (StickyMode.tla, removed) checked only `stickyStep`. Its wron
 | `NeverSecurePaste` | A secure field never receives the text. | A password field gets the dictation. |
 | `EnterOnlyAllowed` | Return goes only where the text went, and only in an app listed in `macOS.stickyEnterApps`. | A chat sends a message, or a shell runs a line, the user did not mean to submit. |
 | `AtMostOnePaste` | One dictation pastes at most once. | The sentence appears twice. |
+| `NoStaleReturn` | Withdrawing a send or changing the recording generation prevents Return. | A paused session can submit pasted text. |
 
 ## Check items, in this order
 
 1. **Observe on the real Mac (a person does this).** Build and run the app (`make relaunch`), then: in a Ghostty or WezTerm tmux pane say a sticky wake word and a sentence, say the stop word, switch to another tmux pane. Expected: the text appears in the first pane, and the log (`make logs`) has `sticky: captured kind=tmux app=<bundle> pane=%N` then `sticky: tmux chars=… enter=…`. If the log says `kind=field` for a terminal, the capture fell back silently (finding F1) and the result of the next items does not describe this run. Repeat once in a native app (Notes): speak, switch to another app, expect the text in Notes or on the clipboard, never in the other app. Until a person has done this on the current commit, report the change as model-checked only.
 2. **Anchors.** `sh .claude/skills/verify-sticky-mode/anchors.sh` prints `ok` for every line of `anchors.tsv`. Each line is one guard in `Sources/voice-switch/MacApp.swift` or `PaneRoute.swift` that a model step stands for. A FAIL means the code no longer matches the model: read the change, update the model action and the anchor together, or treat the removed guard as a bug.
 3. **Model.** `sh .claude/skills/verify-sticky-mode/check.sh` exhausts the state graph, including missing and ambiguous panes.
-4. **The model can fail.** `sh .claude/skills/verify-sticky-mode/break.sh` prints `ok` three times: without the frontmost-app check (`BreakFront.cfg`) and without the focused-element check (`BreakFocus.cfg`) TLC finds a wrong paste; without the `stickyEnterApps` gate (`BreakEnter.cfg`) it finds a Return in a non-listed app.
+4. **The model can fail.** Run `sh .claude/skills/verify-sticky-mode/break.sh`. Removing a frontmost-app or focus check violates `NeverWrongPaste`, removing the app allowlist violates `EnterOnlyAllowed`, and skipping the last approval check violates `NoStaleReturn`.
 5. **F1 regression.** `sh .claude/skills/verify-sticky-mode/finding.sh` must reproduce `NeverWrongPaste` with the unsafe field fallback explicitly restored.
 6. **PATH of the running app.** `sh .claude/skills/verify-sticky-mode/verify.sh path` prints `ok` when the running app can run tmux or `WARN` when known terminals will fall back to the clipboard.
 7. **stickyStep logic.** The Swift harness `tests/macos/StickyMode/main.swift` prints `PASS sticky logic 300 states`. It covers the pure state machine in `StickyMode.swift`, not where the text lands.
@@ -45,7 +46,7 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 | `Activate` | `_ = target.activate()` (may or may not bring the app forward) |
 | `Wait` | `guard await stickyFrontIs(session.pid), stickyFocusIs(session.pid, element)` |
 | `Post` | `guard stillTarget(), postKey(0x09, flags: .maskCommand)` |
-| `Enter` | `if !session.enter { no key } else if stillTarget(), postKey(0x24, flags: [])` |
+| `Enter` | The same approval and a fresh `stillTarget()` check after the paste, immediately before Return |
 | `Here` | CGEvent goes to `.cghidEventTap`, so it lands in the frontmost app's focused element, and in a terminal in the active tmux pane |
 
 ## Assumptions and scope
