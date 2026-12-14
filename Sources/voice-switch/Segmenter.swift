@@ -235,6 +235,14 @@ public struct Segmenter {
     /// Frames of silence at the tail of the open utterance (0 while speech continues).
     public var tailSilentFrames: Int { silent }
 
+    package mutating func discardUnverifiedPlayback() {
+        // Why: a muted frame can bisect the first syllable. A complete utterance must never become the next wake's preroll.
+        let limit = frames(ms: min(300, cfg.minSpeechMs ?? 300))
+        let lead = levelCount < limit ? Array(utt.suffix(min(limit, frames(ms: cfg.prerollMs ?? 300)))) : []
+        reset()
+        ring = lead
+    }
+
     /// Drop the open utterance after an early wake fired, so the hangover does not report it a second time.
     public mutating func reset() {
         addressLead = nil

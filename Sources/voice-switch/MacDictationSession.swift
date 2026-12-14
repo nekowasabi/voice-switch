@@ -230,7 +230,7 @@ package struct MacDictationSession {
         // Why: waiting for the full hangover can join a video-only wake to a new voice after a short gap.
         guard !segmenter.sourceReady else { return }
         clearRecentSpeech()
-        segmenter.reset()
+        segmenter.discardUnverifiedPlayback()
     }
 
     package mutating func appendRecent(_ samples: [Float], prerollMs: Int?, sourceReady: Bool = true) {
