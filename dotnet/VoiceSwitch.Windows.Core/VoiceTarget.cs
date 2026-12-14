@@ -57,16 +57,17 @@ public sealed record VoiceTargetCommand(string Body, bool Send)
         var voiced = new List<(int Frame, double Hz)>();
         for (int end = count, frame = 0; end >= 200; end -= 40, frame++)
         {
-            if (voiced.Count >= 5 && frame >= voiced[4].Frame + 18) break;
+            if (voiced.Count >= 6 && frame >= voiced[5].Frame + 18) break;
             if (Pitch(audio.AsSpan(end - 200, 200)) is { } hz) voiced.Add((frame, hz));
         }
-        for (var i = 0; i <= Math.Min(4, voiced.Count - 5); i++)
+        var semitone = Math.Pow(2, 1.0 / 12);
+        for (var i = 0; i <= Math.Min(5, voiced.Count - 5); i++)
         {
             var recent = voiced.Skip(i).Take(5).Select(p => p.Hz).Order().ElementAt(2);
-            var earlier = voiced.Where(p => p.Frame - voiced[i].Frame is >= 8 and < 18).Select(p => p.Hz).Order().ToArray();
+            var earlier = voiced.Where(p => p.Frame - voiced[i].Frame is >= 8 and < 18 && p.Hz * 1.7 > recent)
+                .Select(p => p.Hz).Order().ToArray();
             if (earlier.Length == 0) continue;
-            var ratio = recent / earlier[(earlier.Length - 1) / 3];
-            if (ratio is > 1.08 and < 2) return true;
+            if (recent > semitone * earlier[(earlier.Length - 1) / 3]) return true;
         }
         return false;
     }

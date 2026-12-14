@@ -75,17 +75,18 @@ struct TargetCommand: Equatable {
         // At 4 kHz, use 50 ms windows every 10 ms. Skip unvoiced endings and trailing silence.
         var voiced: [(frame: Int, hz: Double)] = []
         for (frame, end) in stride(from: count, through: 200, by: -40).enumerated() {
-            if voiced.count >= 5 && frame >= voiced[4].frame + 18 { break }
+            if voiced.count >= 6 && frame >= voiced[5].frame + 18 { break }
             if let hz = pitch(audio[(end - 200)..<end]) { voiced.append((frame, hz)) }
         }
         guard voiced.count >= 5 else { return false }
         // Why: the final vowel can trail off. Compare nearby medians to an earlier low pitch and ignore octave jumps.
-        for i in 0...min(4, voiced.count - 5) {
+        let semitone = pow(2.0, 1.0 / 12.0)
+        for i in 0...min(5, voiced.count - 5) {
             let recent = voiced[i..<(i + 5)].map(\.hz).sorted()[2]
-            let earlier = voiced.filter { (8..<18).contains($0.frame - voiced[i].frame) }.map(\.hz).sorted()
+            let earlier = voiced.filter { (8..<18).contains($0.frame - voiced[i].frame) && $0.hz * 1.7 > recent }
+                .map(\.hz).sorted()
             guard !earlier.isEmpty else { continue }
-            let ratio = recent / earlier[(earlier.count - 1) / 3]
-            if ratio > 1.08 && ratio < 2 { return true }
+            if recent > semitone * earlier[(earlier.count - 1) / 3] { return true }
         }
         return false
     }
