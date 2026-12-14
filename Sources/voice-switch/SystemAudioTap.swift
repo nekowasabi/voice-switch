@@ -6,16 +6,20 @@ import os
 struct VoiceActivitySubscriptions {
     private var devices = Set<AudioDeviceID>()
 
-    mutating func watch(_ id: AudioDeviceID, refresh: @escaping @Sendable () -> Void) -> OSStatus {
+    mutating func watch(_ id: AudioDeviceID, refresh: @escaping @Sendable () -> Bool) -> OSStatus {
+        let snapshot: @Sendable () -> Void = {
+            // Why: a missed read may never get another edge. Retry once after one microphone frame.
+            if !refresh() { DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(30)) { _ = refresh() } }
+        }
         if !devices.contains(id) {
             var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVoiceActivityDetectionState,
                                                       mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
-            let result = AudioObjectAddPropertyListenerBlock(id, &address, .main) { _, _ in refresh() }
+            let result = AudioObjectAddPropertyListenerBlock(id, &address, .main) { _, _ in snapshot() }
             guard result == noErr else { return result }
             devices.insert(id)
         }
         // Why: notifications only report transitions. Speech may have started before registration or while paused.
-        refresh()
+        snapshot()
         return noErr
     }
 }

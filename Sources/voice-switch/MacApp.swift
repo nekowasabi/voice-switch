@@ -1695,10 +1695,16 @@ final class Listener {
         }
         voiceActivity.withLock { $0.device = id }
         let status = voiceActivitySubscriptions.watch(id) { [weak self] in
-            guard let self, let on = audioProperty(id, kAudioDevicePropertyVoiceActivityDetectionState, UInt32(0),
-                                                    scope: kAudioDevicePropertyScopeInput) else { return }
-            self.voiceActivity.withLock { state in
-                guard state.device == id else { return }
+            guard let self, self.voiceActivity.withLock({ $0.device == id }) else { return true }
+            let on = audioProperty(id, kAudioDevicePropertyVoiceActivityDetectionState, UInt32(0),
+                                   scope: kAudioDevicePropertyScopeInput)
+            return self.voiceActivity.withLock { state in
+                guard state.device == id else { return true }
+                guard let on else {
+                    state.onSince = nil
+                    state.lastVoiceEnd = .distantPast
+                    return false
+                }
                 let now = Date()
                 if on != 0 {
                     if state.onSince == nil { state.onSince = now }
@@ -1706,6 +1712,7 @@ final class Listener {
                     if let since = state.onSince, now.timeIntervalSince(since) >= Listener.minVoiceSeconds { state.lastVoiceEnd = now }
                     state.onSince = nil
                 }
+                return true
             }
         }
         if status != noErr {
