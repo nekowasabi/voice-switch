@@ -147,6 +147,7 @@ func checkRoutes() throws {
     try check("確認して。キャンセル", lookup, .review, [])
     try check("明日の予定を確認。送信しない", lookup, .review, [])
     for denial in ["送信はやめる", "送信を中止", "転送は禁止", "送るのをやめる", "送信はキャンセル", "送信を取り消して",
+                   "送信の方は保留", "転送のほうは一旦保留", "送らないことにした", "送信は止めて", "送信をお待ちください",
                    "送信しなくていい。本文だけ残す", "送信を中止してください", "送信を取り消す", "送信は保留で"] {
         try check("明日の予定を確認して。" + denial, lookup, .review, [])
     }
@@ -161,10 +162,18 @@ func checkRoutes() throws {
     try check("Search Bot、確認をお願い", [:], .review, [], candidate: "Search Bot（調査）")
     try check("ミューズ、明日の天気は", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
     try check("Search Botに明日の天気を調べてもらって", lookup, .done, ["search"], candidate: "Search Bot（調査）")
-    for request in ["Search Botに天気を調べてほしい", "Search Botへ、明日の天気を調べて", "Search Botに、週末の情報を探して"] {
+    for request in ["Search Botに天気を調べてほしい", "Search Botへ、明日の天気を調べて", "Search Botに、週末の情報を探して",
+                    "Search Botに「明日の予定を調べて」と送って", "Search Botへ明日の予定を調べて",
+                    "Search Botに明日の予定を調べて", "Search Botに『見積もりをください』と伝えて"] {
         try check(request, lookup, .done, ["search"], candidate: "Search Bot（調査）")
+        try check(request, lookup, .done, ["search"], candidate: "Search Bot（調査）", automatic: true, verification: 0.95)
     }
     try check("Search Botにログインする方法を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
+    for topic in ["Search Botにログインする方法を調べてください", "Search Botにログインする方法を調べてほしい",
+                  "Search Botに登録する方法を探してください", "Search Botに詳しい人を探してください",
+                  "Search Botに保管した資料を探してください", "田中さんについて教えて", "送信を止める方法を調べて"] {
+        try check(topic, lookup, .done, ["assistant"], candidate: "Muse（依頼）", automatic: true, verification: 0.95)
+    }
     try check("Search Botへ、やっぱり送信は保留", lookup, .review, [])
     try check("Search Botの料金を調べて", lookup, .done, ["assistant"], candidate: "Muse（依頼）")
     try check("後で決める", ["keep_note": 0.9], .listed, ["memo"], using: searchOnly, automatic: true)
@@ -174,7 +183,10 @@ func checkRoutes() throws {
     try check("今週の予報は", lookup, .done, ["assistant"], candidate: "Muse（依頼）", memo: false)
     try check("田中さん、予定を調べて", lookup, .review, [], automatic: true, verification: 0.95)
     try check("Other Bot、予定を調べて", lookup, .review, [])
-    for called in ["田中さんへ、明日の天気を調べて", "Other Botに、今日の予定を調べて"] {
+    for called in ["田中さんへ、明日の天気を調べて", "Other Botに、今日の予定を調べて", "田中さんに明日の予定を調べてもらって",
+                   "田中さん 明日の予定を調べて", "総務部へ、明日の予定を調べて", "開発用のチャットに、明日の予定を調べてと入れて",
+                   "佐藤さんに「明日の予定を調べて」と送って", "開発チームに「変更を確認しました」と伝えて",
+                   "Other Botに明日の予定を調べてもらって"] {
         try check(called, lookup, .review, [], automatic: true, verification: 0.95)
     }
     let onlyBots = #""look_up":[\#(search),\#(muse)]"#
