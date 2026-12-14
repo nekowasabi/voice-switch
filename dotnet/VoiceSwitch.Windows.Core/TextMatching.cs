@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace VoiceSwitch.Windows.Core;
 
@@ -6,6 +7,11 @@ public static class TextMatching
 {
     private static readonly HashSet<char> Punctuation = new("、。,.!?！？「」");
     internal const string TrailingPunctuation = " 、。,.!?！？\t\n\r　";
+
+    internal static bool WithdrawsDelivery(string instruction) =>
+        Regex.IsMatch(Regex.Replace(instruction, @"\s+", ""),
+            "(?:送ら|貼ら|入れ|貼り付け)(?:な[いく]|ず)|(?:送信|転送|入力|貼り付け)(?:は|を)?(?:しな[いく]|せず|するな|禁止|不要)"
+            + "|送るな|貼るな|入れるな|キャンセル|取り?消|やめ[てる]|中止|やっぱり|(?:じゃ|では)な[いく]|訂正");
 
     public static string Normalize(string value)
     {

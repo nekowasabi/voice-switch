@@ -99,11 +99,9 @@ public static class PaneRoute
             }
         }
 
-        const string blocked = "(?:送ら|貼ら|入れ|貼り付け)(?:な[いく]|ず)|(?:送信|転送|入力|貼り付け)(?:は|を)?(?:しな[いく]|せず|するな|禁止|不要)"
-            + "|送るな|貼るな|入れるな|キャンセル|取り?消[しす]|やめて|やっぱり|(?:じゃ|では)な[いく]|訂正"
-            + "|(?:^|[、。])メモ|メモ(?:$|[、。.!?！？]|だけ|として|して|する|に(?:残|保存))";
+        const string memo = "(?:^|[、。])メモ|メモ(?:$|[、。.!?！？]|だけ|として|して|する|に(?:残|保存))";
         var folded = instruction.ToString().ToLowerInvariant();
-        if (quotes.Count != 0 || Regex.IsMatch(Regex.Replace(folded, @"\s+", ""), blocked))
+        if (quotes.Count != 0 || TextMatching.WithdrawsDelivery(folded) || Regex.IsMatch(Regex.Replace(folded, @"\s+", ""), memo))
         {
             return [];
         }

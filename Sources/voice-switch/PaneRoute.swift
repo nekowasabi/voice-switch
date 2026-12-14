@@ -65,10 +65,9 @@ func matchingPanes(_ utterance: String, _ panes: [PaneLabel], agents: [String: [
             instruction.append(ch)
         }
     }
-    let blocked = #"(?:送ら|貼ら|入れ|貼り付け)(?:な[いく]|ず)|(?:送信|転送|入力|貼り付け)(?:は|を)?(?:しな[いく]|せず|するな|禁止|不要)"#
-        + #"|送るな|貼るな|入れるな|キャンセル|取り?消[しす]|やめて|やっぱり|(?:じゃ|では)な[いく]|訂正"#
-        + #"|(?:^|[、。])メモ|メモ(?:$|[、。.!?！？]|だけ|として|して|する|に(?:残|保存))"#
-    guard quotes.isEmpty, instruction.filter({ !$0.isWhitespace }).range(of: blocked, options: .regularExpression) == nil else { return [] }
+    let memo = #"(?:^|[、。])メモ|メモ(?:$|[、。.!?！？]|だけ|として|して|する|に(?:残|保存))"#
+    guard quotes.isEmpty, !withdrawsDelivery(instruction),
+          instruction.filter({ !$0.isWhitespace }).range(of: memo, options: .regularExpression) == nil else { return [] }
     let folded = instruction.lowercased()
     return panes.filter { pane in
         var labels = [pane.title, pane.window, pane.command]

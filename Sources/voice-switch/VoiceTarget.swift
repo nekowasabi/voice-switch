@@ -22,7 +22,7 @@ struct TargetCommand {
             body = text[..<split.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
             // Why: an unquoted second destination or denial may be a correction.
             let plain = normalize(body)
-            guard !(negatives + ["取消", "取り消", "キャンセル", "やっぱり", "じゃなく", "ではなく"]).contains(where: plain.contains),
+            guard !withdrawsDelivery(plain),
                   !targetWords.contains(where: { plain.contains(normalize($0)) }) else { return nil }
             rest = text[split.lowerBound...]
         }

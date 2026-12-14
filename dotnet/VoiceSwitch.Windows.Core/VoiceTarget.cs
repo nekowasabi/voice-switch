@@ -39,8 +39,7 @@ public sealed record VoiceTargetCommand(string Body, bool Send)
         if (end == 0)
         {
             var plain = TextMatching.Normalize(body);
-            if (body.IndexOfAny(['「', '」', '『', '』', '"']) >= 0 || Denials.Any(plain.Contains)
-                || new[] { "取消", "取り消", "キャンセル" }.Any(plain.Contains)
+            if (body.IndexOfAny(['「', '」', '『', '』', '"']) >= 0 || TextMatching.WithdrawsDelivery(plain)
                 || targetWords?.Any(word => plain.Contains(TextMatching.Normalize(word), StringComparison.Ordinal)) == true) return null;
         }
 

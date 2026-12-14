@@ -8,6 +8,13 @@ public func normalize(_ s: String) -> String {
     String(s.filter { !$0.isWhitespace && !punctuation.contains($0) }).lowercased()
 }
 
+/// Inspect only unquoted instructions. A quoted denial can be the literal message.
+public func withdrawsDelivery(_ instruction: String) -> Bool {
+    let pattern = #"(?:送ら|貼ら|入れ|貼り付け)(?:な[いく]|ず)|(?:送信|転送|入力|貼り付け)(?:は|を)?(?:しな[いく]|せず|するな|禁止|不要)"#
+        + #"|送るな|貼るな|入れるな|キャンセル|取り?消|やめ[てる]|中止|やっぱり|(?:じゃ|では)な[いく]|訂正"#
+    return instruction.filter { !$0.isWhitespace }.range(of: pattern, options: .regularExpression) != nil
+}
+
 /// Normalizes text for stop-word matching by folding full-width Katakana (ァ..ヶ) to Hiragana (ぁ..ゖ).
 private func normalizeStop(_ s: String) -> String {
     let base = normalize(s)
