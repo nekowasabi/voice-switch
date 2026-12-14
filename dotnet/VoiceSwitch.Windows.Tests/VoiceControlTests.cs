@@ -194,10 +194,13 @@ internal static class VoiceControlTests
             hotkeys: hotkeys, readShortcuts: () => null, inputIdleSeconds: () => 0, wakeReading: value => value,
             voicedWindows: _ => 5);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        return runtime.RunAsync(timeout.Token).GetAwaiter().GetResult() == 0 && active.Task.IsCompleted
-            && observer.Phases.Contains(DictationPhase.Waiting) && handoff.Submissions is [var sent]
-            && sent.Action == action && !sent.Wake.IsAutomatic
-            && sent.Samples.Contains((short)7000) && !sent.Samples.Contains((short)9000);
+        var code = runtime.RunAsync(timeout.Token).GetAwaiter().GetResult();
+        if (code != 0 || !active.Task.IsCompleted || !observer.Phases.Contains(DictationPhase.Waiting)
+            || handoff.Submissions is not [var sent]) return false;
+        // The runtime attaches phonetic readings to the configured action.
+        return sent.Action is { } selected && selected with { WakeReadings = null } == action
+            && !sent.Wake.IsAutomatic && sent.Range.Start >= 16 * Segmenter.FrameLength
+            && sent.Samples.Contains((short)7000) && sent.Samples.All(x => x is 0 or 7000 or -7000);
     }
 
     public static bool EarlyAutomaticWake()
