@@ -181,8 +181,8 @@ func checkRoutes() throws {
     for phrase in ["明日の天気を調べて", "Muse、明日の天気を調べて", "ミューズ、今日の天気を調べて"] {
         try check(phrase, lookup, .done, ["assistant"], candidate: "Muse（依頼）", using: onlyBots, memo: false)
     }
-    try check("Search Botへ、週末の天気を調べて", lookup, .done, ["search"], using: onlyBots, memo: false)
-    try check("何時に開くか調べて", lookup, .done, ["search"], using: searchOnly, memo: false)
+    try check("Search Botへ、週末の天気を調べて", lookup, .done, ["search"], candidate: "Search Bot（調査）", using: onlyBots, memo: false)
+    try check("何時に開くか調べて", lookup, .done, ["search"], candidate: "Search Bot（調査）", using: searchOnly, memo: false)
     print("J1: \(checked) cases, \(failures) failures")
     if failures != 0 { exit(1) }
 }
