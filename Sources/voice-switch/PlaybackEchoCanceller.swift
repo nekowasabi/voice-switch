@@ -759,7 +759,7 @@ public struct PlaybackEchoCanceller: Sendable {
         let rawDt = nearEnd || (evidence == .mixed && !echoOnly && (strongNearEnd || mixedVoice))
         if rawDt {
             // Why: an isolated reflection needs one short hold. Only a continuing voice can extend a quiet syllable.
-            if !continuing && matchedDelay != nil {
+            if !continuing && (matchedDelay != nil || refHistory.count > micHistory.count) {
                 dtdHangover = min(2, config.dtdHangoverFrames)
             } else {
                 let quiet = errPow < Double(blockSize) * 0.02 * 0.02
