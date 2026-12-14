@@ -728,12 +728,12 @@ func checkCallNames() throws {
     try check(request, using: #""look_up":\#(grok),"delegate":\#(muse)"#, stage: .review, index: nil,
               reason: "送り先の確認が必要")
     try check(request, answers: ["needs_local": 0.9], stage: .listed, index: nil)
-    try check(request, answers: ["kind_delegate": 0.95], stage: .review, index: nil)
+    try check(request, kind: "delegate", answers: ["kind_look_up": 0.95], stage: .review, index: 0, reason: "種類が複数")
     try check(request, answers: ["verify_route": 0.49], automatic: true, stage: .review, index: 1,
               reason: "自動録音の依頼で確認不足", verify: "Muse（依頼）")
     let heavy = muse.replacingOccurrences(of: "false", with: "true")
     let guarded = #""look_up":[\#(grok),\#(heavy)]"#
-    try check(request, using: guarded, answers: ["kind_delegate": 0.60], stage: .review, index: nil, reason: "判定に迷い")
+    try check(request, using: guarded, answers: ["kind_delegate": 0.60], stage: .review, index: 1, reason: "判定に迷い")
     try check(request, using: guarded, answers: ["verify_route": 0.69], stage: .review, index: 1,
               reason: "重い送り先の確認不足", verify: "Muse（依頼）")
     try check(request, using: guarded, stage: .review, index: 1, reason: "送り先の最初の5件", verify: "Muse（依頼）")
