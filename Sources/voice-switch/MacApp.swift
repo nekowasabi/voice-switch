@@ -1170,14 +1170,13 @@ func trimmed(_ samples: [Float], cutAt: Double) -> [Float] {
 
 /// superwhisper's own record/cancel shortcuts, borrowed while a dictation records. Outside that window the
 /// tap passes every event through, so superwhisper's shortcuts behave as if voice-switch were not there.
-/// The consumer owns the dictation; the tap only leaves a command here for it to pick up on the next frame.
+/// The tap notifies the recording's own input stream, even when microphone callbacks have stopped.
 enum Hotkeys {
-    enum Command { case finish, cancel }
+    typealias Command = RecordingKeys.Command
     struct Shortcut: Equatable { var keyCode: Int64; var flags: CGEventFlags.RawValue }
     struct State {
-        var active = false
+        var keys = RecordingKeys()
         var shortcuts: [(Shortcut, Command)] = []
-        var pending: Command?
         var swallowUp: Set<Int64> = [] // keyUps of swallowed presses, so superwhisper never sees half a press
         var loggedMissing: Set<String> = []
     }
@@ -1189,7 +1188,7 @@ enum Hotkeys {
     nonisolated(unsafe) static var triedTap = false
 
     /// Called when a dictation starts: re-read the shortcuts (the user may have changed them) and arm the tap.
-    static func begin(finishOnly: Bool = false) {
+    static func begin(finishOnly: Bool = false, notify: @escaping @Sendable () -> Void) {
         guard !Replay.enabled else { return }
         let defaults = UserDefaults(suiteName: "com.superduper.superwhisper")
         let keys = [("KeyboardShortcuts_toggleRecording", Command.finish), ("KeyboardShortcuts_cancelRecording", .cancel)]
@@ -1200,7 +1199,8 @@ enum Hotkeys {
         let shortcuts = read.compactMap { r in r.shortcut.map { ($0, r.command) } }
         let missing = read.filter { $0.shortcut == nil }.map(\.key)
         let newlyMissing = state.withLock { st in
-            st.shortcuts = shortcuts; st.pending = nil; st.active = true
+            st.shortcuts = shortcuts
+            st.keys = RecordingKeys(wake: notify)
             defer { st.loggedMissing.formUnion(missing) }
             return missing.filter { !st.loggedMissing.contains($0) }
         }
@@ -1210,16 +1210,14 @@ enum Hotkeys {
 
     @discardableResult
     static func end() -> Command? {
-        state.withLock { st in
-            defer { st.active = false; st.pending = nil }
-            return st.pending
-        }
+        state.withLock { $0.keys.end() }
     }
 
-    static func take() -> Command? {
+    static func disarmForReplacement() -> Bool {
         state.withLock { st in
-            defer { st.pending = nil }
-            return st.pending
+            guard !st.keys.requested else { return false }
+            _ = st.keys.end()
+            return true
         }
     }
 
@@ -1264,13 +1262,16 @@ enum Hotkeys {
         }
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         let pressed = Shortcut(keyCode: code, flags: event.flags.intersection(relevantFlags).rawValue)
-        let swallow = state.withLock { st -> Bool in
-            if type == .keyUp { return st.swallowUp.remove(code) != nil }
-            guard st.active, type == .keyDown, let (_, command) = st.shortcuts.first(where: { $0.0 == pressed }) else { return false }
-            if st.pending != .cancel { st.pending = command }
+        let (swallow, notify) = state.withLock { st -> (Bool, (@Sendable () -> Void)?) in
+            if type == .keyUp { return (st.swallowUp.remove(code) != nil, nil) }
+            // Why: a held finish key belongs to the original recording until key-up, even if a new one opens.
+            if st.swallowUp.contains(code), event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return (true, nil) }
+            guard st.keys.active, type == .keyDown,
+                  let (_, command) = st.shortcuts.first(where: { $0.0 == pressed }) else { return (false, nil) }
             st.swallowUp.insert(code)
-            return true
+            return (true, st.keys.request(command))
         }
+        notify?()
         return swallow ? nil : Unmanaged.passUnretained(event)
     }
 }
@@ -1397,6 +1398,7 @@ final class Listener {
     private enum CaptureFrame {
         case audio([Float], generation: Int, playback: SystemAudioTap.Frame? = nil, voice: Bool = false)
         case stopResult(Int)
+        case command(UUID)
         case shortcut(String?, generation: Int)
     }
     private let cont: AsyncStream<CaptureFrame>.Continuation
@@ -1855,6 +1857,11 @@ final class Listener {
             session.phraseOutcome = ""
         }
         let wakeCont = cont
+        func armRecordingKeys() {
+            guard let d = dictation else { return }
+            let sessionID = d.sessionID
+            Hotkeys.begin(finishOnly: d.origin.isAutomatic) { wakeCont.yield(.command(sessionID)) }
+        }
         let stopCheck = LatestRecognition<StopWordCheck.Result>(onSequence: { wakeCont.yield(.stopResult($0)) })
         let wordCheck = LatestRecognition<(session: UUID, agreed: Bool?)>()
         let speakerCheck = LatestRecognition<(session: UUID, verdict: SpeakerGate.Verdict)>()
@@ -1908,8 +1915,9 @@ final class Listener {
                 reference = nil
                 capturedVoice = false
                 stopSequence = sequence
-            case let .shortcut(_, captured):
-                guard captured == currentGeneration else { continue }
+            case .command, .shortcut:
+                if case let .shortcut(_, captured) = frame, captured != currentGeneration { continue }
+                if case let .command(id) = frame, id != dictation?.sessionID { continue }
                 rawFrame = []
                 reference = nil
                 capturedVoice = false
@@ -1966,7 +1974,7 @@ final class Listener {
             }
             func closeForDelivery(_ d: Dictation) -> Bool {
                 dictation = nil; session.clearRecentSpeech(); seg.reset()
-                // Why: Escape can arrive after the frame poll. The last check must also disarm the tap.
+                // Why: Escape can arrive while a stop result is queued. The last check must also disarm the tap.
                 if Hotkeys.end() == .cancel {
                     session.clearFollowup()
                     log("dictation cancelled \(sidField(d.sessionID))")
@@ -1983,6 +1991,18 @@ final class Listener {
                 log("dictation finished by stop word \(sidField(d.sessionID))")
                 if d.heardSpeech, !d.samples.isEmpty { submitAndArm(d, cfg: config.cfg.dictation ?? DictationConfig(), reason: finishReasonToken("stop word")) }
                 return true
+            }
+            if case .command = frame, var d = dictation {
+                speechPrefix = nil
+                guard closeForDelivery(d) else { continue }
+                endedByUser = true
+                guard d.heardSpeech else {
+                    log("dictation cancelled: nothing said after the wake word \(sidField(d.sessionID))")
+                    continue
+                }
+                MacDictationSession.trimSilence(&d.samples, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
+                submitAndArm(d, cfg: config.cfg.dictation ?? DictationConfig(), reason: finishReasonToken("hotkey"))
+                continue
             }
             if case let .shortcut(name, _) = frame {
                 speechPrefix = nil
@@ -2008,7 +2028,7 @@ final class Listener {
                     next.deafFrames = frames(ms: 600)
                 }
                 dictation = next
-                Hotkeys.begin()
+                armRecordingKeys()
                 DictationJournal.note(next.sessionID, manual: true)
                 let label = action.map { "action-hotkey \($0.name)" } ?? "manual-hotkey \(next.origin.fields)"
                 log("dictation session: \(label) \(sidField(next.sessionID))")
@@ -2027,7 +2047,6 @@ final class Listener {
                 session = MacDictationSession(); Hotkeys.end()
                 continue
             }
-            let key = dictation == nil ? nil : Hotkeys.take()
             seg.adaptFloor = dictation == nil
             let hal = !playbackActive && capturedVoice
             let previousEnergy = seg.lastWasEnergy
@@ -2036,7 +2055,7 @@ final class Listener {
             let sileroProbs = silero.push(f)
             let detectedVoice = silero.isAvailable ? sileroProbs.contains { $0 >= SpeechGate.threshold } : capturedVoice
             let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive, detectedVoice: detectedVoice)
-            let listensForWake = key == nil && dictation?.origin.isAutomatic != false && !playbackSuppressed
+            let listensForWake = dictation?.origin.isAutomatic != false && !playbackSuppressed
             if listensForWake {
                 for p in sileroProbs { seg.noteVoice(p) }
             }
@@ -2083,7 +2102,7 @@ final class Listener {
             }
             var heardDuringAutomatic: Transcript?
             var automaticBegan: Date?
-            if key == nil, dictation?.origin.isAutomatic == true {
+            if dictation?.origin.isAutomatic == true {
                 let audio: (samples: [Float], closed: Bool)? = switch event {
                 case let .utterance(u)?: (u, true)
                 case let .head(u)?: (u, false)
@@ -2099,18 +2118,14 @@ final class Listener {
                     }
                 }
                 if replaceAutomatic {
-                    dictation = nil; session.clearSpeech(); Hotkeys.end()
+                    guard Hotkeys.disarmForReplacement() else { continue }
+                    dictation = nil; session.clearSpeech()
                     log("dictation session: automatic replaced by wake word")
                 }
             }
             if var d = dictation {
                 if session.hasSpeech, !session.phraseOutcome.isEmpty { endPhrase("dictation opened \(d.origin.fields) \(sidField(d.sessionID))") }
                 let dc = config.cfg.dictation ?? DictationConfig()
-                if key == .cancel {
-                    dictation = nil; session.clearRecentSpeech(); seg.reset(); Hotkeys.end()
-                    session.clearFollowup()
-                    log("dictation cancelled \(sidField(d.sessionID))"); continue
-                }
                 if (energy && energyWasQuiet) || (speaking && d.silentFrames > 0) {
                     d.stop.resumeSpeech(at: d.heardSpeech ? d.samples.count : 0)
                 }
@@ -2194,9 +2209,8 @@ final class Listener {
                 }
                 dictation = d
                 if !d.heardSpeech {
-                    if key == .finish || d.silentFrames * frameLen * 1000 / Int(rate) >= dc.startTimeoutMs ?? 3000 {
+                    if d.silentFrames * frameLen * 1000 / Int(rate) >= dc.startTimeoutMs ?? 3000 {
                         dictation = nil; session.clearRecentSpeech(); seg.reset(); Hotkeys.end()
-                        endedByUser = key == .finish
                         log("dictation cancelled: nothing said after the wake word \(sidField(d.sessionID))")
                     }
                     continue
@@ -2205,15 +2219,14 @@ final class Listener {
                 let silenceMs = d.silentFrames * frameLen * 1000 / Int(rate)
                 let endSilence = (d.origin.isAutomatic ? dc.noWakeWord?.endSilenceMs : nil) ?? dc.endSilenceMs ?? 1200
                 let atLimit = d.samples.count > Int((dc.maxSeconds ?? 60) * rate)
-                guard key == .finish || d.stop.shouldEnd(silent: silenceMs >= endSilence, atLimit: atLimit) else { continue }
-                let reason = key == .finish ? "hotkey" : atLimit ? "maxSeconds" : "\(silenceMs) ms silence"
+                guard d.stop.shouldEnd(silent: silenceMs >= endSilence, atLimit: atLimit) else { continue }
+                let reason = atLimit ? "maxSeconds" : "\(silenceMs) ms silence"
                 MacDictationSession.trimSilence(&d.samples, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
                 // A whole maxSeconds with no word Apple Speech and Whisper agreed on was the room, not a voice. Lift the floor
                 // as an idle over-cap head with no wake does; otherwise the next frame reads the same noise as speech and
                 // reopens a session at once, and the mic HUD never leaves (model: .claude/skills/verify-hud-noise).
                 if reason == "maxSeconds", d.origin.isAutomatic, !d.confirmed { rebaseFloorAfterNoWake(&seg) }
                 guard closeForDelivery(d) else { continue }
-                endedByUser = key == .finish
                 log("dictation ended by \(reason) after \(d.samples.count * 1000 / Int(rate)) ms of audio \(sidField(d.sessionID))")
                 submitAndArm(d, cfg: dc, reason: finishReasonToken(reason))
                 continue
@@ -2265,7 +2278,7 @@ final class Listener {
                         dictation = Dictation(samples: samples, generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, origin: origin)
                         dictation?.checks.observe(playback: playbackActive || seg.mixedWithPlayback)
                         if Replay.enabled { Replay.mark("auto-open") }
-                        Hotkeys.begin(finishOnly: true)
+                        armRecordingKeys()
                         log("dictation session: automatic \(origin.fields) \(sidField(dictation?.sessionID))")
                         endPhrase("session opened \(sidField(dictation?.sessionID))")
                         continue
@@ -2291,7 +2304,7 @@ final class Listener {
                 if let start {
                     dictation = Dictation(samples: trimmed(buf, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, action: earlyAction, wakeAudio: buf, sticky: stickyCapture)
                     log("dictation started early (cut at \(Int(start.cutAt * 1000)) ms)\(earlyAction.map { " action=\($0.name)" } ?? "")")
-                    Hotkeys.begin()
+                    armRecordingKeys()
                 } else if config.cfg.dictation != nil || earlyAction != nil {
                     dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: earlyAction, wakeAudio: buf, sticky: stickyCapture)
                     dictation?.awaitingWakeRelease = awaitingWakeRelease
@@ -2300,7 +2313,7 @@ final class Listener {
                         dictation?.deafFrames = frames(ms: 600)
                     }
                     log("dictation started early (waiting for text)\(earlyAction.map { " action=\($0.name)" } ?? "")")
-                    Hotkeys.begin()
+                    armRecordingKeys()
                 } else {
                     Macrowhisper.prepare(config.cfg.macrowhisper)
                     Platform.runMacAction(config.cfg)
@@ -2382,13 +2395,13 @@ final class Listener {
                     }
                     log("dictation started (waiting for text) -> action \(action.name)")
                 }
-                Hotkeys.begin()
+                armRecordingKeys()
                 continue
             }
             if !hit && start == nil && relaxed, recognitionOrigin.inputIdleSeconds != nil,
                automaticWakeAllowed(playbackActive: playbackActive, playbackSuppressed: playbackSuppressed) {
                 dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, origin: recognitionOrigin)
-                Hotkeys.begin()
+                armRecordingKeys()
                 log("dictation session: wake-only \(recognitionOrigin.fields) \(sidField(dictation?.sessionID))")
                 continue
             }
@@ -2428,7 +2441,7 @@ final class Listener {
                 }
                 log("dictation started (waiting for text)")
             }
-            Hotkeys.begin()
+            armRecordingKeys()
         }
         if Replay.enabled {
             guard !stopCheck.pending, dictation == nil else { log("replay: unfinished dictation or stop check"); exit(1) }

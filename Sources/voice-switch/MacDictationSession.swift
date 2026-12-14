@@ -1,5 +1,28 @@
 import Foundation
 
+package struct RecordingKeys {
+    package enum Command: Sendable { case finish, cancel }
+    private var wake: (@Sendable () -> Void)?
+    private var pending: Command?
+    package var active: Bool { wake != nil }
+    package var requested: Bool { pending != nil }
+
+    package init(wake: (@Sendable () -> Void)? = nil) { self.wake = wake }
+
+    // Why: the first key wakes the listener. A later cancellation can still win until end() disarms the tap.
+    package mutating func request(_ command: Command) -> (@Sendable () -> Void)? {
+        guard let wake else { return nil }
+        let first = pending == nil
+        if pending != .cancel { pending = command }
+        return first ? wake : nil
+    }
+
+    package mutating func end() -> Command? {
+        defer { self = RecordingKeys() }
+        return pending
+    }
+}
+
 /// The listener owns the input until one wake or stop probe takes the job.
 package final class SpeechPrefix {
     private let locale: Locale

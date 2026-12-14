@@ -188,13 +188,11 @@ if mode == "--enroll-speaker" {
     }
     dispatchMain()
 } else if mode == "--hotkey-test" {
-    Hotkeys.begin()
-    let armedUntil = Date() + 8
-    while Date() < armedUntil {
-        RunLoop.main.run(until: Date() + 0.03)
-        if let c = Hotkeys.take() { log("hotkey-test: dictation \(c == .finish ? "finished" : "cancelled") by hotkey"); break }
+    Hotkeys.begin { CFRunLoopStop(CFRunLoopGetMain()) }
+    CFRunLoopRunInMode(.defaultMode, 8, false)
+    if let c = Hotkeys.end() {
+        log("hotkey-test: dictation \(c == .finish ? "finished" : "cancelled") by hotkey")
     }
-    Hotkeys.end()
     log("hotkey-test: tap idle, keys pass through")
     RunLoop.main.run(until: Date() + 8)
     exit(0)
