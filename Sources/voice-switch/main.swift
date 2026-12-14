@@ -194,7 +194,7 @@ if mode == "--enroll-speaker" {
     exit(0)
 } else if mode == "--simulate" {
     guard args.count == 1 || Replay.enabled || (args.count == 3 && args[1] == "--triage-fixture") else {
-        log("usage: --simulate <audio> [replay|--triage-fixture <fixture.json>]")
+        log("usage: --simulate <audio> [replay [--reference <audio>]|--triage-fixture <fixture.json>]")
         exit(1)
     }
     let fixture = try args.count == 3 ? JSONDecoder().decode(TriageService.Simulation.self,
@@ -218,6 +218,7 @@ if mode == "--enroll-speaker" {
         // The simulation only accepts plain dictation. Actions, auto-recording and miss capture have external effects.
         guard let dc = config.cfg.dictation, dc.noWakeWord == nil, dc.missCaptureDir == nil, dc.superwhisperMode == nil,
               dc.triage == nil, config.cfg.macOS == nil, config.cfg.macrowhisper == nil,
+              SpeakerGate.evaluator(config.cfg) == nil,
               config.cfg.skipWhileMicInUseBy?.isEmpty != false else {
             log("replay: expected plain wake-word dictation"); exit(1)
         }
@@ -249,8 +250,15 @@ if mode == "--enroll-speaker" {
         Task {
             do {
                 if !Replay.enabled { try await ensureModel(Locale(identifier: listener.config.cfg.locale ?? "ja_JP")) }
-                await listener.feed(try loadSamples(args[0]) + [Float](repeating: 0, count: Int(rate) * 5),
-                                    realtime: Replay.enabled || ProcessInfo.processInfo.environment["SIMULATE_REALTIME"] != nil)
+                let samples = try loadSamples(args[0]) + [Float](repeating: 0, count: Int(rate) * 5)
+                var playback: [Float]?
+                if Replay.enabled, args.count == 4 {
+                    let source = try loadSamples(args[3])
+                    guard source.count <= samples.count else { log("replay: reference longer than input"); exit(1) }
+                    playback = source + [Float](repeating: 0, count: samples.count - source.count)
+                }
+                await listener.feed(samples, realtime: Replay.enabled || ProcessInfo.processInfo.environment["SIMULATE_REALTIME"] != nil,
+                                    playback: playback)
             } catch { log("fatal: \(error)"); exit(1) }
         }
     }

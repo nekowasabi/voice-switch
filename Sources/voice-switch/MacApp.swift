@@ -13,7 +13,8 @@ let work = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, chan
 
 enum Replay {
     // Why: older binaries reject this argument, so a verification run cannot silently start a real handoff.
-    static let enabled = CommandLine.arguments.count == 4
+    static let enabled = (CommandLine.arguments.count == 4
+        || (CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--reference"))
         && CommandLine.arguments[1] == "--simulate" && CommandLine.arguments[3] == "replay"
 
     static func mark(_ event: @autoclosure () -> String, at time: UInt64 = DispatchTime.now().uptimeNanoseconds) {
@@ -1732,7 +1733,7 @@ final class Listener {
     }
 
     /// realtime paces frames like the mic does, which matters when the consumer awaits mid-stream.
-    func feed(_ samples: [Float], realtime: Bool = false) async {
+    func feed(_ samples: [Float], realtime: Bool = false, playback: [Float]? = nil) async {
         let captureGeneration = localHistoryState.withLock { $0.generation }
         // SIMULATE_CHUNK_MS delivers frames in bursts as a real tap does (4096 samples at 16 kHz = 256 ms), paced to a
         // deadline so sleep drift does not stretch the audio clock the latency check measures against.
@@ -1747,7 +1748,9 @@ final class Listener {
                 let now = DispatchTime.now().uptimeNanoseconds
                 if due > now { try? await Task.sleep(nanoseconds: due - now) }
             }
-            cont.yield(.audio(Array(samples[i ..< i + frameLen]), generation: captureGeneration))
+            let chunkRange = i ..< i + frameLen
+            let reference = playback.map { SystemAudioTap.Frame(samples: Array($0[chunkRange]), reset: false) }
+            cont.yield(.audio(Array(samples[chunkRange]), generation: captureGeneration, playback: reference))
         }
         if Replay.enabled { cont.finish() }
     }
@@ -1838,6 +1841,7 @@ final class Listener {
         let speakerCheck = LatestRecognition<(session: UUID, verdict: SpeakerGate.Verdict)>()
         var replaySamples = 0
         var replayBody: [Float]?
+        var replayPlayback = 0, replaySuppressed = 0
         func submitAndArm(_ d: Dictation, cfg: DictationConfig, reason: String) {
             session.armFollowup(isAutomatic: d.origin.isAutomatic, hasAction: d.action != nil, options: cfg.noWakeWord)
             session.clearRecentSpeech()
@@ -1882,6 +1886,10 @@ final class Listener {
             let echo = reference?.samples.map { echoCanceller.process(mic: rawFrame, ref: $0) }
             let playbackActive = echo?.playbackActive == true
             let playbackSuppressed = echo?.playbackSuppressed == true
+            if Replay.enabled && playbackActive {
+                replayPlayback += 1
+                if playbackSuppressed { replaySuppressed += 1 }
+            }
             let input = echo?.speechInput
             let f = input?.detection ?? rawFrame
             let audioFrame = input?.recording ?? rawFrame
@@ -2332,6 +2340,7 @@ final class Listener {
         if Replay.enabled {
             guard !stopCheck.pending, dictation == nil else { log("replay: unfinished dictation or stop check"); exit(1) }
             Replay.mark("drained")
+            Replay.mark("playback\t\(replayPlayback)\t\(replaySuppressed)")
             // Transcribe the cut body after the timed run, without invoking any delivery or history code.
             if let replayBody, !replayBody.isEmpty {
                 let body = try? await transcribe(replayBody, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
