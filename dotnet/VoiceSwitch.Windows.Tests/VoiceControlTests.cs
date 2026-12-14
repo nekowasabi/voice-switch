@@ -1,0 +1,171 @@
+using System.Collections.Immutable;
+using VoiceSwitch.Windows;
+using VoiceSwitch.Windows.Core;
+
+internal static class VoiceControlTests
+{
+    private static readonly VoiceSwitchConfig Config = new(["音声入力"], "ja-JP", "wake",
+        StopWords: ["ストップ", "入力ストップ"], StopCommand: "stop", Dictation: new());
+
+    private static RecognizedUtterance Heard(params string[] words) =>
+        new(1, RecognitionExtent.ClosedUtterance, new(0, 20000), string.Concat(words),
+            words.Select((word, i) => new LexicalRun(word, new(i * 2000, (i + 1) * 2000))).ToImmutableArray());
+
+    public static bool FirstBodyStop()
+    {
+        var store = new SampleStore();
+        store.Append(0, Enumerable.Range(0, 20000).Select(n => (short)n).ToArray());
+        var breath = new DictationSession(Config);
+        var first = breath.Apply(Heard("音声入力", "本文", "入力", "ストップ。"), store.Copy);
+        var waiting = new DictationSession(Config);
+        waiting.StartManual(0, null);
+        var next = waiting.Apply(Heard("本文", "入力", "ストップ"), store.Copy);
+        var empty = new DictationSession(Config);
+        var none = empty.Apply(Heard("音声入力", "入力", "ストップ"), store.Copy);
+        return first is { Reason: FinishReason.StandaloneStop, Range.Start: 2000, Range.End: 4000 }
+            && first.Samples[0] == 2000 && first.Samples[^1] == 3999
+            && next is { Reason: FinishReason.StandaloneStop, Range.Start: 0, Range.End: 2000 }
+            && none is null && empty.IsTerminal;
+    }
+
+    public static bool QuotedAndEmbeddedWords()
+    {
+        var sets = DictationBoundaries.WakeSets(Config);
+        var continued = Heard("本文", "入力", "ストップ", "という言葉を消して") with
+        {
+            TailStop = true, TailStopConfidence = 0.96, TailStopWord = "入力ストップ",
+            TailStopStart = 2000, TailStopEnd = 6000
+        };
+        var quoted = Heard("本文", "「", "入力", "ストップ", "」。");
+        var literal = Heard("「入力ストップ」");
+        var actual = Heard("「本文」", "入力", "ストップ");
+        return DictationBoundaries.Verdict(Heard("「音声入力」", "と書く"), sets) is null
+            && TextMatching.Decide("「音声入力」", Config).Kind == "ignore"
+            && TextMatching.Decide("「入力ストップ」", Config).Kind == "ignore"
+            && DictationBoundaries.TrailingStopRange(Heard("agre", "ed."), ["ed"]) is null
+            && DictationBoundaries.TrailingStopRange(Heard("text ", "ed."), ["ed"]) is not null
+            && DictationBoundaries.TrailingStopRange(actual, Config.StopWords!) == new SampleRange(2000, 6000)
+            && new[] { continued, quoted, literal, Heard("本文", "「入力", "ストップ") }
+                .All(heard => Enum.GetValues<RecognitionExtent>().All(extent =>
+                    DictationBoundaries.FindStop(heard with { Extent = extent }, Config.StopWords!, true, true) is null));
+    }
+
+    public static bool ShortWakePause()
+    {
+        string[] words = ["音声", "音声入力"];
+        var partial = Heard("音声入力") with { Extent = RecognitionExtent.Probe, HadRejectedSpeech = true, TailSilenceSamples = 960 };
+        return DictationBoundaries.LeadingWake(Heard("音声", "、", "本文"), words) is { BodyStart: 2000 }
+            && DictationBoundaries.LeadingWake(Heard("音声、", "本文"), words) is { BodyStart: 2000 }
+            && DictationBoundaries.LeadingWake(Heard("音声", "、本文"), words) is { BodyStart: 2000 }
+            && DictationBoundaries.LeadingWake(Heard("音声", "認識。"), words) is null
+            && DictationBoundaries.Verdict(partial, DictationBoundaries.WakeSets(Config)) is null;
+    }
+
+    public static bool PlaybackChange()
+    {
+        var device = "headset";
+        var applied = new List<string>();
+        var reference = new EchoCancelledCapture.PlaybackReference(() => device, id =>
+        {
+            if (id == "offline") throw new InvalidOperationException("synthetic render endpoint unavailable");
+            applied.Add(id);
+        });
+        reference.Refresh(0);
+        device = "speakers";
+        for (var ms = 10; ms <= 100; ms += 10) reference.Refresh(ms);
+        if (reference.Id != "speakers") return false;
+        device = "offline";
+        reference.Refresh(200);
+        if (reference.Id != "speakers") return false;
+        device = "headset";
+        reference.Refresh(300);
+        return applied.SequenceEqual(["headset", "speakers", "headset"]);
+    }
+
+    public static bool ResumedAfterWindow() => DelayedWindow(resume: true) && DelayedWindow(resume: false);
+
+    private static bool DelayedWindow(bool resume)
+    {
+        var frames = new List<PcmFrame>();
+        TestFrames.AddSquare(frames, 4, 0);
+        TestFrames.AddSquare(frames, 12, 9000);
+        TestFrames.AddSquare(frames, 12, 0);
+        TestFrames.AddSquare(frames, 27, 9000);
+        if (resume)
+        {
+            TestFrames.AddSquare(frames, 3, 0);
+            TestFrames.AddSquare(frames, 10, 7000);
+        }
+        TestFrames.AddSquare(frames, 12, 0);
+        var config = Config with { MaxSeconds = 0.5, MinSpeechMs = 90, PrerollMs = 60, Dictation = new(MaxSeconds: 60) };
+        var observer = new WindowObserver();
+        var capture = new FixturePcmCapture(frames, delayAfterFrame: 26) { WaitAfterFrame = observer.Recording.Task.WaitAsync };
+        var recognizer = new ScriptedDictationRecognizer(async request =>
+        {
+            if (request.Id == 1)
+                return new(1, request.Extent, request.Range, "音声入力本文",
+                    [new("音声入力", new(1920, 3840)), new("本文", new(3840, 7680))]);
+            if (request.Extent != RecognitionExtent.PrefixHead)
+                return new(request.Id, request.Extent, request.Range, resume ? "という言葉" : "", []);
+            await observer.Closed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            var stopEnd = resume ? request.Range.Start + 2400 : request.Range.End;
+            return new(request.Id, request.Extent, request.Range, "入力ストップ",
+                [new("入力ストップ", new(stopEnd - 1920, stopEnd))]);
+        });
+        var handoff = new RecordingDictationHandoff();
+        var runtime = new WindowsDictationRuntime(config, capture, recognizer, handoff, dryRun: true, observer, wakeReading: value => value);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        return runtime.RunAsync(timeout.Token).GetAwaiter().GetResult() == 0
+            && observer.Closed.Task.IsCompleted && recognizer.Requests.Any(r => r.Extent == RecognitionExtent.PrefixHead)
+            && handoff.Submissions is [var audio]
+            && (resume ? audio.Reason == FinishReason.Silence && audio.Samples.Contains((short)7000)
+                : audio.Reason == FinishReason.StandaloneStop && audio.Range.End == 24480);
+    }
+
+    private sealed class WindowObserver : IDictationRuntimeObserver
+    {
+        public readonly TaskCompletionSource Recording = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void PhaseChanged(DictationPhase phase)
+        {
+            if (phase == DictationPhase.Recording) Recording.TrySetResult();
+        }
+        public void RecognitionQueued(RecognitionRequest request, int pending, long retainedStart, long retainedEnd)
+        {
+            if (request.Id > 1 && request.Extent == RecognitionExtent.ClosedUtterance) Closed.TrySetResult();
+        }
+    }
+
+    public static bool EarlyAutomaticWake()
+    {
+        var frames = new List<PcmFrame>();
+        TestFrames.AddSquare(frames, 4, 0);
+        TestFrames.AddSquare(frames, 12, 9000);
+        TestFrames.AddSquare(frames, 20, 0);
+        var config = Config with
+        {
+            MinSpeechMs = 90, PrerollMs = 60, EarlyWakeMs = 10000,
+            Dictation = new(NoWakeWord: new(AutoIdle: true))
+        };
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var beforeClose = false;
+        var capture = new FixturePcmCapture(frames, delayAfterFrame: 17)
+        {
+            WaitAfterFrame = async token =>
+            {
+                await Task.WhenAny(waiting.Task, Task.Delay(1500, token));
+                beforeClose = waiting.Task.IsCompleted;
+            }
+        };
+        var observer = new PhaseRecorder(phase => { if (phase == DictationPhase.Waiting) waiting.TrySetResult(); });
+        var recognizer = new ScriptedDictationRecognizer(request => Task.FromResult(
+            new RecognizedUtterance(request.Id, request.Extent, request.Range, "音声入力",
+                [new LexicalRun("音声入力", new(1920, 7680))], TailSilenceSamples: request.TailSilenceSamples)));
+        var handoff = new RecordingDictationHandoff();
+        var runtime = new WindowsDictationRuntime(config, capture, recognizer, handoff, dryRun: true, observer,
+            inputIdleSeconds: () => 0, wakeReading: value => value, agreedCharacters: _ => Task.FromResult(0));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        return runtime.RunAsync(timeout.Token).GetAwaiter().GetResult() == 0 && beforeClose
+            && !observer.Phases.Contains(DictationPhase.Recording) && handoff.Submissions.Count == 0;
+    }
+}

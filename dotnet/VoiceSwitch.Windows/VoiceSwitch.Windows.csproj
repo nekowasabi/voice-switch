@@ -7,6 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
     <ProjectReference Include="..\VoiceSwitch.Windows.Core\VoiceSwitch.Windows.Core.csproj" />
     <!-- The keys the Windows port intentionally ignores; UnknownConfigKeys reads them instead of keeping its own list. -->
     <EmbeddedResource Include="..\..\tests\parity\contracts\platform_parity.json" LogicalName="platform_parity.json" />

@@ -35,11 +35,10 @@ public sealed class EchoCancelledCapture : IPcmCapture
     private volatile bool stop;
     private IAudioClient client = null!;
     private IAudioCaptureClient capture = null!;
-    private IAcousticEchoCancellationControl aec = null!;
     private IMMDeviceEnumerator enumerator = null!;
     private int rate, channels;
     private bool isFloat;
-    private string? reference;
+    private PlaybackReference reference = null!;
 
     private EchoCancelledCapture() => thread = new Thread(Run) { IsBackground = true, Name = "mic-aec" };
 
@@ -95,13 +94,14 @@ public sealed class EchoCancelledCapture : IPcmCapture
         client = (IAudioClient)client2;
         var aecIid = typeof(IAcousticEchoCancellationControl).GUID;
         // E_NOINTERFACE here means this endpoint has no controllable AEC; the caller falls back to the raw WinMM input.
-        aec = (IAcousticEchoCancellationControl)client.GetService(ref aecIid);
-        PointAtDefaultPlayback();
+        var aec = (IAcousticEchoCancellationControl)client.GetService(ref aecIid);
+        reference = new PlaybackReference(DefaultPlaybackId, aec.SetEchoCancellationRenderEndpoint);
+        reference.Refresh(Environment.TickCount64);
         var captureIid = typeof(IAudioCaptureClient).GUID;
         capture = (IAudioCaptureClient)client.GetService(ref captureIid);
         client.Start();
         WinMmCapture.CurrentDevice = name;
-        Log.Info($"dictation capture: {name ?? "-"}{(pinned is null ? " (system default)" : "")} echo-cancelled {rate} Hz {channels}ch reference={reference}");
+        Log.Info($"dictation capture: {name ?? "-"}{(pinned is null ? " (system default)" : "")} echo-cancelled {rate} Hz {channels}ch reference={reference.Id}");
     }
 
     public async IAsyncEnumerable<PcmFrame> ReadFramesAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
@@ -118,15 +118,41 @@ public sealed class EchoCancelledCapture : IPcmCapture
         return ValueTask.CompletedTask;
     }
 
-    // The reference follows the default playback device.
-    private void PointAtDefaultPlayback()
+    private string DefaultPlaybackId()
     {
         enumerator.GetDefaultAudioEndpoint(RenderFlow, 0, out var render);
         render.GetId(out var id);
-        if (id == reference) return;
-        aec.SetEchoCancellationRenderEndpoint(id);
-        if (reference is not null) Log.Info($"dictation capture: echo reference follows playback device {id}");
-        reference = id;
+        return id;
+    }
+
+    internal sealed class PlaybackReference(Func<string> readDefault, Action<string> select)
+    {
+        private long nextCheck;
+        private bool warned;
+        public string? Id { get; private set; }
+
+        public void Refresh(long now)
+        {
+            if (now < nextCheck) return;
+            // Why: Two seconds on the old reference can contain an entire wake phrase. Recheck within three 30 ms frames.
+            nextCheck = now + 90;
+            try
+            {
+                var id = readDefault();
+                if (id != Id)
+                {
+                    select(id);
+                    if (Id is not null) Log.Info($"dictation capture: echo reference follows playback device {id}");
+                    Id = id;
+                }
+                warned = false;
+            }
+            catch (Exception ex) when (Id is not null)
+            {
+                if (!warned) Log.Info($"dictation capture: echo reference not moved: {ex.GetType().Name} {ex.Message}");
+                warned = true;
+            }
+        }
     }
 
     private void Run()
@@ -147,12 +173,12 @@ public sealed class EchoCancelledCapture : IPcmCapture
         var raw = new float[rate * channels];
         var shorts = new short[rate * channels];
         long next = 0;
-        var checkedPlayback = Environment.TickCount64;
         try
         {
             while (!stop)
             {
                 Thread.Sleep(10);
+                reference.Refresh(Environment.TickCount64);
                 while (true)
                 {
                     capture.GetNextPacketSize(out var size);
@@ -172,14 +198,6 @@ public sealed class EchoCancelledCapture : IPcmCapture
                         frames.Writer.TryWrite(new PcmFrame(next, frame));
                         next += Segmenter.FrameLength;
                     }
-                }
-
-                if (Environment.TickCount64 - checkedPlayback > 2000)
-                {
-                    checkedPlayback = Environment.TickCount64;
-                    // A failed re-point keeps the old reference; losing the microphone over it would be worse.
-                    try { PointAtDefaultPlayback(); }
-                    catch (Exception ex) { Log.Info($"dictation capture: echo reference not moved: {ex.GetType().Name} {ex.Message}"); }
                 }
             }
 

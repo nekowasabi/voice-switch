@@ -89,6 +89,8 @@ public sealed class RegisteredSuperwhisperHandoff : IDictationHandoff
             return new HandoffResult(HandoffStatus.DryRunSuppressed, audio.SessionId, null, "dry-run kept audio in memory only");
         }
 
+        if (audio.Action?.Target is not null)
+            return new HandoffResult(HandoffStatus.FailedBeforeDispatch, audio.SessionId, null, "target actions require local recognition");
         if (DictationHistory.Shared.Select(audio.SessionId) is not null)
             return new HandoffResult(HandoffStatus.RecordedLocally, audio.SessionId, null, "duplicate session already retained");
         var wav = HandoffWav(audio);

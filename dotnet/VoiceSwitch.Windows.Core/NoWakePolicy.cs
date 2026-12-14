@@ -259,7 +259,8 @@ public static class NoWakePolicy
     public static WakePrefix? RelaxedWake(RecognizedUtterance recognition, IReadOnlyList<WakeWord> wakes)
     {
         if (recognition.Extent != RecognitionExtent.ClosedUtterance || recognition.HadRejectedSpeech
-            || recognition.FromStopGrammar || string.IsNullOrWhiteSpace(recognition.Text)) return null;
+            || recognition.FromStopGrammar || string.IsNullOrWhiteSpace(recognition.Text)
+            || TextMatching.StartsQuoted(recognition.Text)) return null;
         var reading = string.Concat(recognition.Lexemes.Select(run =>
             TextMatching.NormalizeReading(string.IsNullOrEmpty(run.Reading) ? run.Text : run.Reading)));
         if (!KanaOnly(reading)) return null;

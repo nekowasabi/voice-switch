@@ -1,0 +1,123 @@
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+namespace VoiceSwitch.Windows.Core;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record VoiceTarget(string ExecutablePath, string WindowTitle, string FieldIdentifier, string? SendButtonIdentifier = null)
+{
+    internal void Validate(string field)
+    {
+        static bool Invalid(string? value) => string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl);
+        if (Invalid(ExecutablePath) || ExecutablePath is not [var drive, ':', '\\', ..] || !char.IsAsciiLetter(drive)
+            || !ExecutablePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            || ExecutablePath[3..].Split('\\').Any(part => part is "" or "." or ".." || part.IndexOfAny(['/', ':', '*', '?', '"', '<', '>', '|']) >= 0))
+            throw new InvalidDataException($"{field}.target.executablePath needs an absolute Windows executable path.");
+        if (Invalid(WindowTitle) || Invalid(FieldIdentifier)
+            || SendButtonIdentifier is not null && (Invalid(SendButtonIdentifier) || SendButtonIdentifier == FieldIdentifier))
+            throw new InvalidDataException($"{field}.target needs an exact window title and distinct nonempty control identifiers.");
+    }
+}
+
+public sealed record VoiceTargetCommand(string Body, bool Send)
+{
+    private static readonly Regex Verb = new(@"[とを][\s、,]*(?:入れて|入力して)");
+    private static readonly string[] Denials = ["送らないで", "送信しないで", "送信はしないで"];
+    private static bool Separator(char c) => char.IsWhiteSpace(c) || "、。,.！!".Contains(c);
+
+    public static VoiceTargetCommand? Parse(string text, string[]? targetWords = null)
+    {
+        text = text.Trim().TrimStart('、', ',').TrimStart();
+        if (text.Length == 0) return null;
+        var close = text[0] switch { '「' => '」', '『' => '』', _ => '\0' };
+        var end = close == '\0' ? 0 : text.IndexOf(close);
+        if (end < 0) return null;
+        var verb = Verb.Match(text, end);
+        if (!verb.Success || end > 0 && !text[(end + 1)..verb.Index].All(Separator)) return null;
+        var body = end > 0 ? text[1..end] : text[..verb.Index].Trim();
+        if (string.IsNullOrWhiteSpace(body)) return null;
+        if (end == 0)
+        {
+            var plain = TextMatching.Normalize(body);
+            if (body.IndexOfAny(['「', '」', '『', '』', '"']) >= 0 || Denials.Any(plain.Contains)
+                || new[] { "取消", "取り消", "キャンセル" }.Any(plain.Contains)
+                || targetWords?.Any(word => plain.Contains(TextMatching.Normalize(word), StringComparison.Ordinal)) == true) return null;
+        }
+
+        var tail = string.Concat(text[(verb.Index + verb.Length)..].Where(c => !Separator(c)));
+        if (tail == "ください" || tail.EndsWith("てください", StringComparison.Ordinal) || tail.EndsWith("でください", StringComparison.Ordinal))
+            tail = tail[..^"ください".Length];
+        if (tail is "送信" or "送信して" or "送って") return new(body, true);
+        if (tail.Length == 0) return new(body, false);
+        foreach (var denial in Denials)
+        {
+            if (!tail.EndsWith(denial, StringComparison.Ordinal)) continue;
+            var prefix = tail[..^denial.Length];
+            if (prefix.EndsWith("やっぱり", StringComparison.Ordinal)) prefix = prefix[..^"やっぱり".Length];
+            if (prefix is "" or "送信" or "送信して" or "送って") return new(body, false);
+        }
+        return null;
+    }
+}
+
+public sealed record VoiceTargetField((int Process, nint Window, string Field, string? Button, uint Input) Identity,
+    bool Focused, string Value, Action Focus, Action<string> Write, Action? Send)
+{
+    public static bool CanWrite(bool? password, bool enabled, bool focusable, bool offscreen, bool readOnly) =>
+        password == false && enabled && focusable && !offscreen && !readOnly;
+}
+
+public sealed class VoiceTargetHandoff(
+    IDictationHandoff standard,
+    Func<DictationAudio, CancellationToken, Task<RecognizedUtterance>> recognize,
+    Func<VoiceTarget, Func<bool>, VoiceTargetField?> resolve,
+    DictationHistory? history = null) : IDictationHandoff
+{
+    private readonly DictationHistory history = history ?? DictationHistory.Shared;
+    private readonly HashSet<Guid> attempted = [];
+
+    public async Task<HandoffResult> SubmitAsync(DictationAudio audio, CancellationToken cancellation)
+    {
+        if (audio.Action?.Target is not { } target) return await standard.SubmitAsync(audio, cancellation);
+        var id = audio.SessionId;
+        if (audio.Wake.IsAutomatic || !audio.TargetSpeakerAccepted || audio.Reason == FinishReason.CancelCommand)
+            return new HandoffResult(HandoffStatus.NoResult, id, null, "target action not authorized");
+        var retained = new HandoffResult(HandoffStatus.RecordedLocally, id, null, "target action skipped");
+        // Why: the user can clear history while an invocation has an unknown outcome.
+        lock (attempted) if (!attempted.Add(id)) return retained;
+        var generation = history.Generation;
+        var speech = await recognize(audio, cancellation);
+        cancellation.ThrowIfCancellationRequested();
+        var command = VoiceTargetCommand.Parse(speech.Text, audio.TargetWords);
+        JournalNotes.Note(id, delivery: JournalDelivery.Action);
+        if (!history.Add(id, command?.Body ?? speech.Text, audio.Wake, generation, audio.TranscriptPolicy)
+            || command is null || speech.HadRejectedSpeech || speech.RejectedText is not null || speech.FromStopGrammar
+            || audio.Reason is not (FinishReason.Silence or FinishReason.StandaloneStop or FinishReason.FinishCommand)
+            || command.Send && target.SendButtonIdentifier is null) return retained;
+
+        bool Current() => !cancellation.IsCancellationRequested && history.Generation == generation && history.Select(id) == command.Body;
+        if (!command.Send) target = target with { SendButtonIdentifier = null };
+        try
+        {
+            if (!Current() || audio.TargetInputTick is not { } tick || resolve(target, Current) is not { Value.Length: 0 } first
+                || first.Identity.Input != tick || !Current()) return retained;
+            if (command.Send && !first.Focused) first.Focus();
+            if (resolve(target, Current) is not { Value.Length: 0 } ready || ready.Identity != first.Identity
+                || ready.Focused != (command.Send || first.Focused) || !Current()) return retained;
+            ready.Write(command.Body);
+            if (!Current() || resolve(target, Current) is not { } written || written.Identity != first.Identity
+                || written.Focused != ready.Focused || written.Value != command.Body || !Current()) return retained;
+            if (command.Send)
+            {
+                if (written.Send is null) return retained;
+                written.Send();
+            }
+            return new HandoffResult(HandoffStatus.Transcribed, id, null, command.Send ? "target send invoked" : "target text entered");
+        }
+        catch (Exception ex)
+        {
+            // Why: a provider can fail after dispatch. Keep the text without retrying or logging the provider's contents.
+            return retained with { Message = $"target action stopped: {ex.GetType().Name}" };
+        }
+    }
+}

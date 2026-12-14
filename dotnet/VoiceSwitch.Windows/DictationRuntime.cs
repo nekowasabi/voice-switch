@@ -79,6 +79,7 @@ public sealed class WindowsDictationRuntime
     private readonly Func<string, string?>? wakeReading;
     private readonly Func<IReadOnlyCollection<string>, string?> automaticMicInUseBy;
     private readonly Func<double?> inputIdleSeconds;
+    private readonly Func<uint?> lastInputTick;
     private readonly Func<ImmutableArray<short>, int> voicedWindows;
     // Characters two recognizers share for a recording (WordAgreement.CountAsync); null skips the check, as an unavailable recognizer does.
     private readonly Func<ImmutableArray<short>, Task<int>>? agreedCharacters;
@@ -106,8 +107,6 @@ public sealed class WindowsDictationRuntime
     private string? lastSilenceDiagnosticKey;
     private DictationPhase shownPhase;
     private bool endedByUser;
-    // A probe ended in a stop word: the HUD shows the end before the closed utterance decides it.
-    private bool provisionalStop;
     private nint target;
     private string? lastAutomaticSkip;
     private long nextAutomaticMicCheck;
@@ -134,12 +133,14 @@ public sealed class WindowsDictationRuntime
         Func<string, string?>? wakeReading = null,
         Func<double?>? inputIdleSeconds = null,
         Func<ImmutableArray<short>, int>? voicedWindows = null,
-        Func<ImmutableArray<short>, Task<int>>? agreedCharacters = null)
+        Func<ImmutableArray<short>, Task<int>>? agreedCharacters = null,
+        Func<uint?>? lastInputTick = null)
     {
         this.voicedWindows = voicedWindows ?? SpeechGate.VoicedWindows;
         this.agreedCharacters = agreedCharacters;
         this.wakeReading = wakeReading;
         this.inputIdleSeconds = inputIdleSeconds ?? InputActivity.IdleSeconds;
+        this.lastInputTick = lastInputTick ?? InputActivity.LastInputTick;
         config = WithWakeReadings(config);
         this.config = config;
         this.capture = capture;
@@ -187,7 +188,7 @@ public sealed class WindowsDictationRuntime
             SingleWriter = true
         });
 
-        var captureTask = PumpCaptureAsync(frames.Writer, linked.Token);
+        var captureTask = Task.CompletedTask;
         var recognitionTask = PumpRecognitionAsync(requests.Reader, recognitions.Writer, linked.Token);
         var pending = new Dictionary<long, RecognitionWork>();
         var lastLiveSpeechEnd = 0L;
@@ -203,6 +204,8 @@ public sealed class WindowsDictationRuntime
 
             var session = new DictationSession(config);
             var captureDone = false;
+            // Why: Cold log initialization can outlast the gap before the body and batch the first two HUD phases.
+            captureTask = PumpCaptureAsync(frames.Writer, linked.Token);
             while (!linked.IsCancellationRequested)
             {
                 var frameReady = captureDone
@@ -320,6 +323,10 @@ public sealed class WindowsDictationRuntime
                 {
                     while (recognitions.Reader.TryRead(out var outcome))
                     {
+                        if (outcome.Recognition is { Extent: RecognitionExtent.PrefixHead } window && lastLiveSpeechEnd <= window.Source.End)
+                        {
+                            outcome = outcome with { Recognition = window with { TailSilenceSamples = analysisStore.Next - window.Source.End } };
+                        }
                         var pendingBefore = pending.Count;
                         var wakeOrigin = outcome.Recognition is { } candidate ? RecognitionOrigin(session, candidate) : session.Origin;
                         // Queued for audio a reset session owned: a stop window or probe from the dictation a hotkey just ended.
@@ -338,6 +345,7 @@ public sealed class WindowsDictationRuntime
                             // The tail of an over-cap body is body text too and stays private like its head, and so does a
                             // stale one: the session that owned its audio is gone by the time it completes.
                             var heard = config.Dictation?.NoWakeWord?.Enabled == true || outcome.Work.BodyTail
+                                || config.Windows?.Actions?.Any(item => item.Target is not null) == true
                                 || (session.IsActive || session.IsAwaitingBody || stale) && observed.Extent != RecognitionExtent.ClosedUtterance
                                 ? $" textLen={TranscriptShape.Length(observed.Text)} filler={(TranscriptShape.IsFiller(observed.Text) ? 1 : 0)} conf={(observed.Confidence is double shapeConf ? shapeConf.ToString("0.00", CultureInfo.InvariantCulture) : "-")} rejectedLen={(observed.RejectedText is { } rejectedShape ? TranscriptShape.Length(rejectedShape) : 0)}"
                                 : $" text=\"{observed.Text}\" conf={(observed.Confidence is double conf ? conf.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : "-")}{(observed.RejectedText is { } rejectedText ? $" rejectedText=\"{rejectedText}\"" : "")} grammar={(observed.FromStopGrammar ? "stop" : "dictation")} reading=\"{string.Join(' ', observed.Lexemes.Where(lexeme => lexeme.Reading is not null).Select(lexeme => lexeme.Reading))}\"{(observed.Alternates.IsDefaultOrEmpty ? "" : $" alts=\"{string.Join('|', observed.Alternates.Select(alternate => $"{alternate.Text}/{alternate.Reading}"))}\"")}";
@@ -388,7 +396,7 @@ public sealed class WindowsDictationRuntime
 
                         // The automatic session opens on voice activity before the recognizer can see a wake word, so a spoken
                         // wake word replaces it with the dictation the user asked for.
-                        if (session.Origin.IsAutomatic && session.IsActive && outcome.Work.Request.Extent != RecognitionExtent.Probe
+                        if (session.Origin.IsAutomatic && session.IsActive
                             && DictationBoundaries.Verdict(outcome.Recognition!, DictationBoundaries.WakeSets(config)) is not null)
                         {
                             Log.Info($"dictation session: automatic replaced by wake word id={outcome.Work.Request.Id} {Sid(session)}");
@@ -400,15 +408,8 @@ public sealed class WindowsDictationRuntime
                         var wasActive = session.IsActive;
                         var wasAwaiting = session.IsAwaitingBody;
                         var wasIdle = !wasActive && !wasAwaiting;
-                        var audio = session.Apply(outcome.Recognition!, originalStore.Copy, analysisStore.Next, wakeOrigin);
-                        var verdict = session.LastStop;
-                        var effectiveStop = verdict is { Ends: true } ? verdict : null;
-                        // Mac StopVerdict.heard: a probe ending in a stop word only shows the end; the closed utterance still
-                        // decides it, and any later recognition that is not such a probe takes the provisional end back.
-                        if (wasActive && session.IsActive)
-                        {
-                            provisionalStop = verdict is { Kind: StopKind.Heard };
-                        }
+                        var audio = session.Apply(outcome.Recognition!, originalStore.Copy, analysisStore.Next, wakeOrigin, speechOnsets.LastOrDefault());
+                        var effectiveStop = session.LastStop is { Ends: true } verdict ? verdict : null;
 
                         if (wasIdle && !session.IsActive && !session.IsAwaitingBody && outcome.Work.Request.Extent == RecognitionExtent.PrefixHead)
                         {
@@ -646,7 +647,6 @@ public sealed class WindowsDictationRuntime
         {
             // Idle or recording, and at most two probes in flight: the serial SAPI queue (8) exits the runtime when it overflows,
             // yet the 150 ms probe must not be dropped while the 60 ms one is still decoding (prefix wakes fire only from it).
-            // Mac 6c30bf3: while recording, a probe lets the HUD show a stop word before the hangover closes the utterance.
             if (!session.IsAwaitingBody
                 && pending.Values.Count(work => work.Request.Extent == RecognitionExtent.Probe) < MaxPendingProbes
                 && segmenter.Probe() is { } probe)
@@ -818,7 +818,6 @@ public sealed class WindowsDictationRuntime
         lastSilenceDiagnosticKey = null;
         target = 0;
         heardAfterWake = false;
-        provisionalStop = false;
         checkedSamples = 0;
         hotkeys?.End();
         return new DictationSession(config);
@@ -1023,7 +1022,7 @@ public sealed class WindowsDictationRuntime
     private void PublishPhase(DictationSession session, long lastLiveSpeechEnd)
     {
         PublishPhase(endedByUser ? DictationPhase.Ended
-            : session.IsActive ? (Confirmed(session) ? (provisionalStop ? DictationPhase.Ended : DictationPhase.Recording) : DictationPhase.Idle)
+            : session.IsActive ? (Confirmed(session) ? DictationPhase.Recording : DictationPhase.Idle)
             : session.IsAwaitingBody ? (HeardAfterWake(session, lastLiveSpeechEnd) ? DictationPhase.Recording : DictationPhase.Waiting)
             : config.Dictation?.NoWakeWord?.Followup == true && analysisStore.Next < followupUntil ? DictationPhase.Followup
             : DictationPhase.Idle, session.Action);
@@ -1088,16 +1087,16 @@ public sealed class WindowsDictationRuntime
             return;
         }
 
+        shownPhase = phase;
+        observer?.ActionIcon(phase is DictationPhase.Waiting or DictationPhase.Recording ? action : null);
+        observer?.PhaseChanged(phase);
+        Log.Info($"dictation phase: {phase}");
+
         // Only a lone wake word: in a one-breath dictation the user is already talking and the sound would be recorded.
         if (phase == DictationPhase.Waiting && observer?.PlayWakeSound(action is not null) == true)
         {
             deafUntil = analysisStore.Next + MsToSamples(600);
         }
-
-        shownPhase = phase;
-        Log.Info($"dictation phase: {phase}");
-        observer?.ActionIcon(phase is DictationPhase.Waiting or DictationPhase.Recording ? action : null);
-        observer?.PhaseChanged(phase);
     }
 
     private bool TryFinishSilence(DictationSession session, Dictionary<long, RecognitionWork> pending)
@@ -1194,7 +1193,8 @@ public sealed class WindowsDictationRuntime
         // and the next frame reopens.
         if (RanOverRoomNoise(audio)) RebaseFloor($"sid={audio.SessionId}");
         var stopped = audio.Reason is FinishReason.StandaloneStop or FinishReason.FinishCommand;
-        endedByUser |= stopped;
+        // Why: Ended disarms the keyboard hook. Publish it only on confirmation, before even a synchronous delivery.
+        if (stopped) PublishPhase(DictationPhase.Ended);
         // The user wants to know the recording is over, so ring before Superwhisper is launched, automatic sessions included.
         if (stopped && observer?.PlayStopSound() == true)
         {
@@ -1280,9 +1280,15 @@ public sealed class WindowsDictationRuntime
             }
             catch (Exception ex) { Log.Info($"word agreement failed; handing off anyway: {ErrorDetail(ex, wake)} sid={audio.SessionId}"); }
         }
-        // Without an enrollment the gate returns the samples as they are; hopping threads anyway left the handoff in flight
-        // long enough that the next dictation was dropped as overlapping.
-        if (config.SpeakerEnrollment is not null)
+        // Why: dropping segments from a target command could remove a retraction.
+        if (audio.Action?.Target is not null)
+            audio = audio with
+            {
+                TargetInputTick = lastInputTick(),
+                TargetWords = (config.Windows?.Actions ?? []).Where(item => item.Target is not null).SelectMany(item => item.WakeWords).ToArray(),
+                TargetSpeakerAccepted = !wake.IsAutomatic && await Task.Run(() => SpeakerGate.Accepts(audio.Samples, config, Log.Info))
+            };
+        else if (config.SpeakerEnrollment is not null)
             audio = audio with { Samples = await Task.Run(() => SpeakerGate.WithoutOtherSpeakers(audio.Samples, config, Log.Info)) };
         // Ending it with the stop word or the finish key shows the user meant to dictate into the window in front, so it is handed
         // off like a wake-word dictation and Superwhisper pastes it. One that ended on silence or maxSeconds stays history-only.
@@ -1293,7 +1299,7 @@ public sealed class WindowsDictationRuntime
         }
         try
         {
-            var result = await handoff.SubmitAsync(audio, wake.IsAutomatic ? localCancellation : CancellationToken.None);
+            var result = await handoff.SubmitAsync(audio, wake.IsAutomatic || audio.Action?.Target is not null ? localCancellation : CancellationToken.None);
             Log.Info($"dictation handoff: {result.Status} sid={result.Id} wav={result.Path ?? "-"} reason={audio.Reason} range={audio.Range.Start}..{audio.Range.End} {(config.Dictation?.NoWakeWord?.Enabled == true || wake.IsAutomatic ? "details suppressed" : result.Message)}");
             return result.Status switch
             {

@@ -26,12 +26,19 @@ public sealed class LocalHistoryHandoff(
             retained ? "local transcript added to history" : "local transcript discarded");
     }
 
-    public static IDictationHandoff Wrap(IDictationHandoff manual, VoiceSwitchConfig config, Func<string, nint, bool>? pasteManualFallback = null) =>
-        new LocalHistoryHandoff(manual, async (audio, cancellation) =>
+    public static IDictationHandoff Wrap(IDictationHandoff manual, VoiceSwitchConfig config, Func<string, nint, bool>? pasteManualFallback = null,
+        Func<VoiceTarget, Func<bool>, VoiceTargetField?>? resolveTarget = null)
+    {
+        async Task<RecognizedUtterance> Recognize(DictationAudio audio, CancellationToken cancellation)
         {
             await using var recognizer = new SpeechPowerShellDictationRecognizer(config);
-            var result = await recognizer.RecognizeAsync(new RecognitionRequest(1, RecognitionExtent.ClosedUtterance,
+            return await recognizer.RecognizeAsync(new RecognitionRequest(1, RecognitionExtent.ClosedUtterance,
                 new SampleRange(0, audio.Samples.Length), audio.Samples), cancellation);
-            return result.Text;
-        }, pasteManualFallback: pasteManualFallback);
+        }
+
+        var standard = new LocalHistoryHandoff(manual, async (audio, cancellation) => (await Recognize(audio, cancellation)).Text,
+            pasteManualFallback: pasteManualFallback);
+        // Why: Superwhisper could paste into the foreground app before we can check the configured field.
+        return new VoiceTargetHandoff(standard, Recognize, resolveTarget ?? ((_, _) => null));
+    }
 }

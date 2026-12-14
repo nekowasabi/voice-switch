@@ -5,12 +5,25 @@ namespace VoiceSwitch.Windows.Core;
 public static class TextMatching
 {
     private static readonly HashSet<char> Punctuation = new("、。,.!?！？「」");
+    internal const string TrailingPunctuation = " 、。,.!?！？\t\n\r　";
 
     public static string Normalize(string value)
     {
         // Recognizers capitalize Latin words ("ST") while configs are typed in lowercase.
         var chars = value.Where(c => !char.IsWhiteSpace(c) && !Punctuation.Contains(c)).Select(char.ToLowerInvariant);
         return new string(chars.ToArray());
+    }
+
+    // Why: Normalization removes Japanese quotation marks, so inspect the original command boundary first.
+    internal static bool StartsQuoted(string text) =>
+        "「『“\"".Contains(text.TrimStart().FirstOrDefault());
+
+    internal static bool EndsQuoted(string text)
+    {
+        var trimmed = text.AsSpan().TrimEnd(TrailingPunctuation);
+        return !trimmed.IsEmpty && ("」』”\"".Contains(trimmed[^1])
+            || trimmed.LastIndexOfAny("「『“") > trimmed.LastIndexOfAny("」』”")
+            || trimmed.Count("\"".AsSpan()) % 2 != 0);
     }
 
     // ー (U+30FC) is outside the folded range on purpose: MS-IME and SAPI both keep it in readings.
@@ -40,7 +53,7 @@ public static class TextMatching
     public static RuntimeDecision Decide(string recognizedText, VoiceSwitchConfig config)
     {
         var text = Normalize(recognizedText);
-        if (text.Length == 0)
+        if (text.Length == 0 || StartsQuoted(recognizedText) || EndsQuoted(recognizedText))
         {
             return RuntimeDecision.Ignore(text);
         }

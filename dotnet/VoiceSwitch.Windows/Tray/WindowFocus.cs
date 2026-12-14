@@ -12,6 +12,15 @@ public static class WindowFocus
 {
     public static nint Foreground() => OperatingSystem.IsWindows() ? GetForegroundWindow() : 0;
 
+    internal static bool BelongsTo(nint window, int processId) =>
+        window != 0 && GetWindowThreadProcessId(window, out var owner) != 0 && owner == processId;
+
+    internal static bool Activate(nint target)
+    {
+        var foreground = GetForegroundWindow();
+        return foreground != 0 && (foreground == target || ForceForeground(GetWindowThreadProcessId(foreground, out _), target).Restored);
+    }
+
     // UI thread (it owns a message queue, which AttachThreadInput needs on our side).
     public static void RestoreIfSuperwhisperForeground(nint target)
     {
@@ -61,9 +70,7 @@ public static class WindowFocus
             {
                 var input = InputActivity.LastInputTick();
                 if (input is null || InputActivity.IdleSeconds() is not >= 1) return;
-                var foreground = GetForegroundWindow();
-                if (foreground == 0) return;
-                if (foreground != target && !ForceForeground(GetWindowThreadProcessId(foreground, out _), target).Restored) return;
+                if (!Activate(target)) return;
                 var data = Clipboard.GetDataObject();
                 var formats = data?.GetFormats(false) ?? [];
                 var restorable = formats.All(format => format is "UnicodeText" or "Text" or "System.String" or "Locale" or "OEMText");

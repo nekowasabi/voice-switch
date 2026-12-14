@@ -46,7 +46,7 @@ public sealed class ProductionRuntimeFactory(string configPath, TrayRuntimeHooks
         IPcmCapture capture = source.WavPath is null
             ? MicCapture.Open(hooks.MicDevice?.Invoke(), config)
             : new WavPcmCapture(source.WavPath, paced: true);
-        if (source.RecordOnlyDir is null) handoff = LocalHistoryHandoff.Wrap(handoff, config, WindowFocus.Paste);
+        if (source.RecordOnlyDir is null) handoff = LocalHistoryHandoff.Wrap(handoff, config, WindowFocus.Paste, WindowsVoiceTarget.Resolve);
         var observer = new TrayRuntimeObserver(hooks);
         var recognizer = new SpeechPowerShellDictationRecognizer(config, observer.RecordSapiTiming);
         var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
