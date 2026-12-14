@@ -361,19 +361,18 @@ package struct StopWordCheck {
         guard frame.count == frameLen,
               let first = frame.firstIndex(where: { abs($0) > threshold }), first > 0,
               let last = frame.lastIndex(where: { abs($0) > threshold }), last < frameLen - 1 else { return false }
-        return last - first < Int(rate) / 200 // 5 ms
+        return last - first < Int(rate) * 5 / 1000
     }
 
     package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int,
                                        possibleClick: Bool = false, backgroundRMS: Float? = nil) {
-        // Why: a click can arrive before recognition finishes. Cancel that result but let a fresh check confirm the word.
         if let start = unverifiedOnset {
             unverifiedOnset = nil
             if speaking { resumeSpeech(at: start) }
         }
         if onset {
-            let transient = (possibleEcho && heard) || (possibleClick && (pending || heard))
-            unverifiedOnset = transient ? sample : nil
+            let requiresFreshRecognition = (possibleEcho && heard) || (possibleClick && (pending || heard))
+            unverifiedOnset = requiresFreshRecognition ? sample : nil
             resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
         }
         if let rms = backgroundRMS, rms > 0, rms <= 0.01 {
@@ -405,7 +404,7 @@ package struct StopWordCheck {
     }
 
     package func shouldRecheckClosed(_ count: Int, at sampleCount: Int, energySilentFrames: Int) -> Bool {
-        // Why: a short hangover can close before confirmation. Recheck new speech or wider quote context only.
+        // Why: a second pass over the same quiet ending can lose a stop while we wait for a correction.
         !heard || count > Segmenter.stopWindowLimit || sampleCount - checkedSamples > energySilentFrames * frameLen
     }
 
@@ -415,6 +414,7 @@ package struct StopWordCheck {
         guard !pending, match == nil || !quiet else { return false }
         // HAL can stay high for hundreds of milliseconds. Begin recognition on the first quiet energy frame.
         return energySilentFrames == 1 || (sileroQuiet && !sileroWasQuiet)
+            || (sampleCount <= Segmenter.stopWindowLimit && energySilentFrames == 3 && sampleCount - checkedSamples >= 2 * frameLen)
             || ((skipping || quiet || fading) && sampleCount - checkedSamples >= Int(rate) / 10)
     }
 
@@ -453,7 +453,7 @@ package struct StopWordCheck {
         // Why: a settled word timestamp and Silero silence preceded a correction by 210 ms, including after a long body.
         let pause = Int(rate) / 4
         if canSend || sampleCount > Segmenter.stopWindowLimit, energySilentFrames * frameLen < pause {
-            // Why: a steady fan can keep energy high indefinitely. Never use this exception to authorize a send.
+            // Why: a steady fan can keep energy above the speech threshold indefinitely.
             guard !canSend, let tail = match.tail, let background, background.quietMs >= 250,
                   sampleCount - max(checkedSamples - tail, background.since) >= pause else { return nil }
         }
