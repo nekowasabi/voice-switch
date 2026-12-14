@@ -11,7 +11,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 SKILLS = ROOT / ".claude/skills"
 REQUIRED = {"AudioGate", "EchoTail", "PlaybackCheck", "ReferenceGap", "Trigger", "MuseRoute", "TargetPreparation",
-            "TargetDelivery", "SessionHandoff"}
+            "TargetDelivery", "TargetPlayback", "SessionHandoff"}
 
 # Each non-default configuration names the invariant it must break, or None for a full pass.
 CONFIGS = {
@@ -158,6 +158,13 @@ def audio(work):
 
 def target(work):
     output = subprocess.check_output(["sh", "tests/macos/VoiceTarget/run.sh"], text=True, cwd=ROOT)
+    frames = [line.split() for line in output.splitlines() if line.startswith("T2 ")]
+    if [r[1] for r in frames] != ["Render", "Silence", "Gap", "Render"]:
+        sys.exit("FAIL missing playback observations")
+    audio = [{"action": action, "state": {"phase": "body", "source": source}} for _, action, source in frames]
+    observe(work, "TargetPlayback", "T2-gap", audio)
+    audio[-1]["state"]["source"] = "playing"
+    observe(work, "TargetPlayback", "T2-restored", audio, mismatch=4)
     attempts = [line.split() for line in output.splitlines() if line.startswith("T1 ")]
     if len(attempts) != 2:
         sys.exit("FAIL missing voice target or duplicate observation")

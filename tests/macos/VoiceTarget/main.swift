@@ -222,6 +222,16 @@ for text in ["送って", "と入れて送信", "「」と入れて送信", "「
 }
 await check(send, [], success: false, verified: false)
 await check(send, [], success: false, saved: body, complete: false)
+var playback = TargetPlayback.clear
+playback.observe(playing: true, audible: true, speaking: true, onset: true)
+print("T2 Render", playback)
+playback.observe(playing: false, audible: false, speaking: false, onset: false)
+print("T2 Silence", playback)
+playback.observe(playing: false, audible: false, speaking: true, onset: true)
+print("T2 Gap", playback)
+playback.observe(playing: true, audible: true, speaking: true, onset: false)
+print("T2 Render", playback)
+await check(send, [], success: false, saved: body, complete: playback != .unverified)
 await check(send, [], success: false, origin: WakeOrigin(rule: .autoB, inputIdleSeconds: nil))
 print("PASS strict intent, quoted body, denial, cancellation, replay and speaker")
 await check(send, [], success: false, saved: body) { $0.ids = [nil] }
