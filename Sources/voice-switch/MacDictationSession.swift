@@ -200,8 +200,10 @@ package struct StopWordMatch: Sendable {
             }
         }
         if window {
-            guard let end = t.runs.last(where: { !normalize($0.text).isEmpty })?.end,
+            guard let last = t.runs.last(where: { !normalize($0.text).isEmpty }), let end = last.end,
                   end > start, end <= Double(sampleCount) / rate else { return nil }
+            // Why: in a sentence, Speech predicted プ with zero duration in the gap after ッ.
+            if start > 0, let onset = last.start, onset >= end { return nil }
             tail = sampleCount - Int((end * rate).rounded())
         } else {
             tail = nil
@@ -264,12 +266,32 @@ package struct StopWordCheck {
         !pending && (atLimit || (silent && match == nil))
     }
 
-    package func shouldProbe(sampleCount: Int, energySilentFrames: Int, sileroWasQuiet: Bool, skipping: Bool) -> Bool {
+    package func shouldPreview(quietFrames: Int) -> Bool {
+        heard && (quietFrames >= 2 || sileroQuiet)
+    }
+
+    package func shouldProbe(sampleCount: Int, energySilentFrames: Int, sileroWasQuiet: Bool,
+                             skipping: Bool, fading: Bool = false) -> Bool {
         let quiet = energySilentFrames > 0 || sileroQuiet
         guard !pending, match == nil || !quiet else { return false }
         // HAL can stay high for hundreds of milliseconds. Begin recognition on the first quiet energy frame.
         return energySilentFrames == 1 || (sileroQuiet && !sileroWasQuiet)
-            || ((skipping || quiet) && sampleCount - checkedSamples >= Int(rate) / 10)
+            || ((skipping || quiet || fading) && sampleCount - checkedSamples >= Int(rate) / 10)
+    }
+
+    // Why: start recognition one frame earlier only if energy falls across two 10 ms spans
+    // and the final 5 ms are quiet at less than a third of the initial RMS.
+    package static func mayBeEnding(_ frame: [Float], threshold: Float) -> Bool {
+        guard frame.count == frameLen else { return false }
+        let n = frameLen / 6
+        func power(_ part: ArraySlice<Float>) -> Float {
+            part.reduce(0) { $0 + $1 * $1 } / Float(part.count)
+        }
+        let tail = power(frame.suffix(n))
+        guard tail <= threshold * threshold else { return false }
+        let first = power(frame.prefix(2 * n))
+        let middle = power(frame[(2 * n)..<(4 * n)])
+        return first > middle && middle > tail && first > 9 * tail
     }
 
     // Why: a new syllable in the last milliseconds can be below threshold over the whole frame.
@@ -283,7 +305,9 @@ package struct StopWordCheck {
         guard let match else { return nil }
         guard let tail = match.tail else { return match.cut }
         // Why: continue counting observed silence during recognition rather than recognizing the same word again.
-        let quiet = max(energySilentFrames * frameLen, sileroSilentMs * Int(rate) / 1000)
+        // Why: a release probe may precede the first full quiet frame. A clipped window never probes early.
+        let complete = max(0, energySilentFrames - (match.clipped ? 0 : 1))
+        let quiet = max(complete * frameLen, sileroSilentMs * Int(rate) / 1000)
         let elapsed = min(max(0, sampleCount - checkedSamples), quiet)
         if match.standalone, energySilentFrames >= 3, sileroQuiet { return match.cut }
         // Why: a word stretched to the edge of a clipped window also matched before a 210 ms continuation.

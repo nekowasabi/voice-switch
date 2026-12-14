@@ -1915,7 +1915,7 @@ final class Listener {
                 let phase: Phase = endedByUser ? .ended
                     : dictation.map { !$0.confirmed ? .listening
                         : !$0.heardSpeech ? .waiting
-                        : $0.stop.heard ? .stopping
+                        : $0.stop.shouldPreview(quietFrames: max(seg.energySilent, $0.silentFrames)) ? .stopping
                         : $0.origin.isAutomatic ? .autoRecording : .recording }
                     ?? (listening ? .listening : session.inFollowupWindow && config.cfg.dictation?.noWakeWord?.followup == true ? .followup : .idle)
                 // .ended hides itself after a moment; the idle that follows it is not a change.
@@ -2099,7 +2099,8 @@ final class Listener {
                 case let .tail(u)?: (u, nil, "tail")
                 default: d.heardSpeech && d.silentFrames < frames(ms: config.cfg.hangoverMs ?? 300)
                     && d.stop.shouldProbe(sampleCount: d.samples.count, energySilentFrames: seg.energySilent,
-                                          sileroWasQuiet: sileroWasQuiet, skipping: seg.isSkipping)
+                                          sileroWasQuiet: sileroWasQuiet, skipping: seg.isSkipping,
+                                          fading: energy && d.samples.count <= Int(rate) * 3 && StopWordCheck.mayBeEnding(f, threshold: seg.threshold))
                     ? (Array(d.samples.suffix(Int(rate) * 3)), nil, "window") : nil
                 }
                 if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords, !words.isEmpty {
