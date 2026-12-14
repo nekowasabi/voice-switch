@@ -53,6 +53,18 @@ DictationJournal.note(kept, delivery: .history)
 history.add(id: kept, text: "あとで請求書を確認する", origin: wake, expectedGeneration: history.generation)
 expect(triaged.contains(kept), "history row is listed", "triage=\(triaged.contains(kept)) journal=\(journalDelivery(kept))")
 
+// A matching pane appears only after the first snapshot.
+let absent = UUID()
+let absentRoute = await deliver(absent, "codexに「後から現れたペイン」と送って")
+expect(absentRoute?.disposition == .notRouted && sentKeys().isEmpty && journalDelivery(absent) == "paste",
+       "a late pane cannot receive a field paste", sentKeys())
+for text in ["codexに「非公開」を送らないで", "「codex」を含むメモだけ保存して"] {
+    let id = UUID()
+    let before = sentKeys()
+    _ = await deliver(id, text)
+    expect(sentKeys() == before && history.select(id) == text, "not addressed to a pane", text)
+}
+
 // PT2: no pane matches, Superwhisper pasted it into the field.
 let pasted = UUID()
 let pastedRoute = await deliver(pasted, "今日はいい天気ですね")
@@ -61,11 +73,11 @@ expect(!triaged.contains(pasted) && journalDelivery(pasted) == "paste", "field p
 expect(history.snapshot().first?.showsSavedIndicator == false, "ordinary wake keeps the done glyph", "")
 
 // An earlier auto-paste cannot be undone. Offer the selected original without another delivery.
-for (mayRoute, outcome) in [(false, RouteResult.notRouted), (true, .sent), (true, .sendFailed), (true, .skippedNoBody)] {
+for outcome in [RouteResult.notRouted, .sent, .sendFailed, .skippedNoBody] {
     let id = UUID()
     var routed: [String] = []
     _ = await deliverWakeDictation(id: id, text: "資料は15部", origin: wake, expectedGeneration: history.generation,
-                                   policy: .disabled, originalRetained: true, history: history, mayRoute: { _ in mayRoute },
+                                   policy: .disabled, originalRetained: true, history: history,
                                    route: { routed.append($0); return outcome })
     let entry = history.snapshot().first
     expect(entry?.id == id && entry?.originalRetained == true && entry?.showsSavedIndicator == true

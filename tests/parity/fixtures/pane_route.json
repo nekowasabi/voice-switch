@@ -6,6 +6,18 @@
     {"id": "%3", "window": "shell", "title": "", "command": "zsh"}
   ],
   "match": [
+    {"name": "a trailing memo request", "dictation": "editorの件を「修正済み」とメモ。", "agents": {}, "hits": []},
+    {"name": "a corrected addressee", "dictation": "editorじゃなく別の人に「確認済み」を送って", "agents": {}, "hits": []},
+    {"name": "nested labels and refusal are payload", "dictation": "dotfilesに「editorで『送らないで』と表示」と入力して", "agents": {}, "hits": ["%2"]},
+    {"name": "unclosed body", "dictation": "editorに「確認済みを送って", "agents": {}, "hits": []},
+    {"name": "a pane label in the body is not an address", "dictation": "「editor」を含むメモだけ保存して", "agents": {}, "hits": []},
+    {"name": "only the label outside the body is addressed", "dictation": "『editorを開いて』を dotfiles に送って", "agents": {}, "hits": ["%2"]},
+    {"name": "a quoted refusal is literal text", "dictation": "dotfiles に「送らないで」と入力して", "agents": {}, "hits": ["%2"]},
+    {"name": "a memo about a pane is not an instruction to it", "dictation": "editorの修正を「明日確認」とメモして", "agents": {}, "hits": []},
+    {"name": "a memo can be a pane payload", "dictation": "editor にメモを貼って", "agents": {}, "hits": ["%0"]},
+    {"name": "negative send instruction", "dictation": "editorに「確認済み」を送らないで", "agents": {}, "hits": []},
+    {"name": "negative input instruction", "dictation": "editorに「非公開」を入力しないで", "agents": {}, "hits": []},
+    {"name": "withdrawn send instruction", "dictation": "editorに「確認済み」を送って。やっぱりキャンセル", "agents": {}, "hits": []},
     {"name": "window name is a label", "dictation": "dotfiles で変更をコミットして", "agents": {}, "hits": ["%2"]},
     {"name": "title is a label", "dictation": "Editor を開いて", "agents": {}, "hits": ["%0"]},
     {"name": "command is a label and matches twice", "dictation": "node のバージョンを上げて", "agents": {}, "hits": ["%1", "%2"]},
