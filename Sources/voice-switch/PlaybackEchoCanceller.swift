@@ -102,6 +102,7 @@ public struct EchoFrameResult: Sendable {
 /// and 50% overlap-add spectral residual echo suppression, implemented in pure Swift.
 public struct PlaybackEchoCanceller: Sendable {
     public var config: PlaybackEchoConfig
+    package private(set) var independent = false
 
     private let blockSize: Int
     private let fftSize: Int
@@ -176,6 +177,7 @@ public struct PlaybackEchoCanceller: Sendable {
     }
 
     public mutating func reset() {
+        independent = false
         refHistory.removeAll(keepingCapacity: true)
         micHistory.removeAll(keepingCapacity: true)
         micPending.removeAll(keepingCapacity: true)
@@ -257,9 +259,11 @@ public struct PlaybackEchoCanceller: Sendable {
     }
 
     public mutating func process(mic: [Float], ref: [Float], voice: Bool = false) -> EchoFrameResult {
+        independent = false
         let frame = cancel(mic: mic, ref: ref)
         guard gap.suppress(frame, matched: delayLocked && matchedDelay != nil,
                            audible: frame.refRms >= config.silenceRefRms, voice: voice) else { return frame }
+        independent = false
         return EchoFrameResult(cleaned: frame.cleaned, vadAudio: frame.vadAudio, playbackActive: true,
                                playbackSuppressed: true, doubleTalk: false, refRms: frame.refRms,
                                micRms: frame.micRms, residualRms: frame.residualRms, erleDb: frame.erleDb, delaySamples: frame.delaySamples)
@@ -649,6 +653,7 @@ public struct PlaybackEchoCanceller: Sendable {
         let converged = delayLocked && blocksSinceLock >= 8 && estMeanPow > 1e-7
         let echoOnly = converged && abs(corr) >= Self.playbackMatch
         let nearEnd = evidence == .independent && !echoOnly
+        if nearEnd { independent = true }
         let freezeAdapt = nearEnd || (micMeanPow > refEnvPow * 0.50 && refEnvPow > 1e-7)
             || (converged && errPow > micPow * 1.15 && corr < config.dtdCorrThreshold)
 

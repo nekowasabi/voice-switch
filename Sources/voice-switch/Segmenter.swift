@@ -9,6 +9,7 @@ public func frames(ms: Int) -> Int { max(1, ms * Int(rate) / 1000 / frameLen) }
 struct RecentVoice {
     private var bits = 0
     var heard: Bool { bits.nonzeroBitCount >= frames(ms: 90) }
+    var repeated: Bool { bits.nonzeroBitCount >= 2 }
 
     mutating func note(_ voice: Bool) {
         // Why: video reflections 690 ms apart counted as one voice. Keep three observations within 180 ms.
@@ -25,6 +26,8 @@ public struct Segmenter {
     private var utt: [[Float]] = []
     private var silent = 0
     private var recentVoice = RecentVoice()
+    private var recentIndependent = RecentVoice()
+    public private(set) var heardIndependent = false
     private var heardVoice = false
     public private(set) var mixedWithPlayback = false
     public var commandAllowed: Bool { !mixedWithPlayback || heardVoice }
@@ -218,12 +221,14 @@ public struct Segmenter {
     /// Drop the open utterance after an early wake fired, so the hangover does not report it a second time.
     public mutating func reset() {
         addressLead = nil
+        heardIndependent = false
+        mixedWithPlayback = false
         utt = []; ring = []; skipping = false; silent = 0; energySilent = 0; lastProbe = 0
         levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false; prediction = nil
     }
 
     public mutating func push(_ detection: [Float], recording: [Float]? = nil, voice: Bool = false,
-                              playback: Bool = false, detectedVoice: Bool = false) -> Event? {
+                              playback: Bool = false, detectedVoice: Bool = false, independent: Bool = false) -> Event? {
         let preroll = frames(ms: cfg.prerollMs ?? 300)
         let hangover = frames(ms: cfg.hangoverMs ?? 300)
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
@@ -236,10 +241,15 @@ public struct Segmenter {
         // Why: playback can stop before a closed transcript arrives. Keep the gate with its utterance.
         if utt.isEmpty && speech {
             recentVoice = RecentVoice()
+            recentIndependent = RecentVoice()
+            heardIndependent = false
             heardVoice = false
             mixedWithPlayback = false
         }
         recentVoice.note(speech && detectedVoice)
+        // Why: a retained echo tail can keep Silero active, even though the mic has no new independent signal.
+        recentIndependent.note(playback ? independent : speech && detectedVoice)
+        if recentIndependent.repeated { heardIndependent = true }
         if recentVoice.heard { heardVoice = true }
         if speech && playback { mixedWithPlayback = true }
         if lastWasEnergy && energySilent > 0 {

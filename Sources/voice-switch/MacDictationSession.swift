@@ -63,10 +63,13 @@ package struct AutomaticChecks {
 
     package var agreement: Bool? = false
     package private(set) var canSkipFailedCheck = true
+    private var localVoice = false
+    package var sourceReady: Bool { canSkipFailedCheck || localVoice }
     package var confirmedWords: Bool { agreement == true }
     package var needsProbe: Bool { agreement == false }
 
-    package mutating func observe(playback: Bool) {
+    package mutating func observe(playback: Bool, independent: Bool = false) {
+        if independent { localVoice = true }
         // Why: the video can pause before handoff. A recognizer failure must not release earlier playback.
         if playback { canSkipFailedCheck = false }
     }

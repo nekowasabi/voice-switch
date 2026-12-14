@@ -1950,13 +1950,14 @@ final class Listener {
             // Derived from `dictation` after every frame (defer covers each `continue`) instead of at each place that sets it.
             defer {
                 let listening = dictation == nil && config.cfg.dictation != nil
-                    && !playbackSuppressed
+                    && !playbackSuppressed && (!seg.mixedWithPlayback || seg.heardIndependent)
                     && NoWakePolicy.onSpeech(config.cfg.dictation?.noWakeWord, idleSeconds: 0, inFollowupWindow: session.inFollowupWindow) != nil
                     && !session.phraseForOtherApp && (lastAutomaticBlock == nil || lastAutomaticBlock == Listener.noVoiceActivity)
                     && (voiceOnset || session.heardVoice(halRequired: halRequired))
                 // Why: automatic capture often starts during the wake word. Its preview must change when the word is accepted.
                 let phase: Phase = endedByUser ? .ended
-                    : dictation.map { !$0.confirmed ? .listening
+                    : dictation.map { !$0.checks.sourceReady ? .idle
+                        : !$0.confirmed ? .listening
                         : !$0.heardSpeech ? .waiting
                         : $0.stop.shouldPreview(quietFrames: max(seg.energySilent, $0.silentFrames)) ? .stopping
                         : $0.origin.isAutomatic ? .autoRecording : .recording }
@@ -1978,6 +1979,11 @@ final class Listener {
                 if Hotkeys.end() == .cancel {
                     session.clearFollowup()
                     log("dictation cancelled \(sidField(d.sessionID))")
+                    return false
+                }
+                guard d.checks.sourceReady else {
+                    Replay.mark("no-local-voice")
+                    log("dictation dropped: no independent voice during playback \(sidField(d.sessionID))")
                     return false
                 }
                 return localHistoryState.withLock { $0.generation == generation }
@@ -2054,7 +2060,8 @@ final class Listener {
             // Silero runs every frame: idle frames feed wake/HUD gates, active dictation tracks silence for fast stop confirmation.
             let sileroProbs = silero.push(f)
             let detectedVoice = silero.isAvailable ? sileroProbs.contains { $0 >= SpeechGate.threshold } : capturedVoice
-            let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive, detectedVoice: detectedVoice)
+            let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive,
+                                 detectedVoice: detectedVoice, independent: !playbackSuppressed && echoCanceller.independent)
             let listensForWake = dictation?.origin.isAutomatic != false && !playbackSuppressed
             if listensForWake {
                 for p in sileroProbs { seg.noteVoice(p) }
@@ -2133,6 +2140,11 @@ final class Listener {
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
                 for p in sileroProbs { d.stop.noteSilero(p, threshold: SpeechGate.threshold, energy: energy) }
+                if d.origin.isAutomatic {
+                    let ready = d.checks.sourceReady
+                    d.checks.observe(playback: playbackActive, independent: seg.heardIndependent)
+                    if !ready && d.checks.sourceReady { armRecordingKeys() }
+                }
                 let speakerEval = SpeakerGate.evaluator(config.cfg)
                 if d.origin.isAutomatic, speakerEval != nil, let spk = speakerCheck.take(), spk.session == d.sessionID {
                     switch spk.verdict {
@@ -2146,7 +2158,6 @@ final class Listener {
                         break
                     }
                 }
-                if d.origin.isAutomatic { d.checks.observe(playback: playbackActive) }
                 if !d.confirmed, let check = wordCheck.take(), check.session == d.sessionID {
                     d.checks.agreement = check.agreed
                 }
@@ -2154,7 +2165,7 @@ final class Listener {
                     d.confirmed = true
                     log("dictation session: automatic confirmed by agreed words \(sidField(d.sessionID))")
                 }
-                if d.origin.isAutomatic, let speakerEval, !d.speakerConfirmed, !speakerCheck.pending {
+                if d.origin.isAutomatic, d.checks.sourceReady, let speakerEval, !d.speakerConfirmed, !speakerCheck.pending {
                     let thresholdSamples = d.speakerCheckedSamples == 0 ? Int(rate * 1.5) : d.speakerCheckedSamples + Int(rate * 1.2)
                     if d.samples.count >= thresholdSamples {
                         d.speakerCheckedSamples = d.samples.count
@@ -2165,7 +2176,7 @@ final class Listener {
                     }
                 }
                 let wordInterval = d.checkedSamples == 0 ? Int(rate * 0.6) : Int(rate * 0.5)
-                if !d.confirmed, d.checks.needsProbe, !wordCheck.pending, d.samples.count - d.checkedSamples >= wordInterval {
+                if !d.confirmed, d.checks.sourceReady, d.checks.needsProbe, !wordCheck.pending, d.samples.count - d.checkedSamples >= wordInterval {
                     d.checkedSamples = d.samples.count
                     let samples = d.samples, session = d.sessionID, locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
                     wordCheck.submit { (session, (try? await agreedWordCount(samples, locale: locale)).map { $0 >= NoWakePolicy.minAgreedCharacters }) }
@@ -2276,9 +2287,10 @@ final class Listener {
                         // Finish only: the user is mid-task elsewhere and their Escape belongs to that app. The finish key is the manual
                         // stop for when the stop word is misheard.
                         dictation = Dictation(samples: samples, generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, origin: origin)
-                        dictation?.checks.observe(playback: playbackActive || seg.mixedWithPlayback)
+                        let playing = playbackActive || seg.mixedWithPlayback
+                        dictation?.checks.observe(playback: playing, independent: !playing || seg.heardIndependent)
                         if Replay.enabled { Replay.mark("auto-open") }
-                        armRecordingKeys()
+                        if dictation?.checks.sourceReady == true { armRecordingKeys() }
                         log("dictation session: automatic \(origin.fields) \(sidField(dictation?.sessionID))")
                         endPhrase("session opened \(sidField(dictation?.sessionID))")
                         continue
