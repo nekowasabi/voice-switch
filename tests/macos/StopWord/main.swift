@@ -258,6 +258,9 @@ func checkStopWindow() throws {
     let quote = [Float](repeating: 0, count: full - 26 * frameLen) + voice + quiet
     let recording = quote + [Float](repeating: 0, count: 24 * frameLen)
     let closed = seg.stopWindow(for: full, closed: 24 * frameLen)
+    check(closed.count == 48000 && !closed.rolling,
+          "the final recognition preserves the last three seconds without repeating an older stop")
+    check(seg.stopWindow(for: full, closed: 51000).count == 51000, "preserve the whole long closed utterance")
     for count in [last.count, closed.count] {
         let introduction = recording.suffix(count).contains(voice[0]) ? "例は「" : ""
         let heard = Transcript(runs: [(introduction, 0, 0.6), ("入力ストップ", 0.6, 1.2)])
