@@ -73,12 +73,13 @@ final class FakeUI: VoiceTargetUI {
     var pressOK = true
     var current = true
     var value = ""
+    var onFocus: () -> Void = {}
     var onWrite: () -> Void = {}
     var attempts: [String] = []
     func resolve(_ target: VoiceTarget) -> Int? {
         ids.isEmpty ? nil : ids.removeFirst()
     }
-    func focus(_ field: Int) async -> Bool { attempts.append("focus"); return focusOK }
+    func focus(_ field: Int) async -> Bool { attempts.append("focus"); onFocus(); return focusOK }
     func focused(_ field: Int) -> Bool { focusOK }
     func read(_ field: Int) -> String? { value }
     func write(_ text: String, to field: Int) -> Bool {
@@ -187,6 +188,9 @@ await check(send, [], success: false, saved: body) { $0.ids = [nil] }
 await check(send, [], success: false, saved: body) { $0.value = "既存の下書き" }
 await check(send, ["focus"], success: false) { $0.focusOK = false }
 await check(send, ["focus"], success: false) { $0.ids = [1, 2] }
+await check("修正を確認しましたと入れて", [], success: false, saved: body) { $0.ids = [1, 2] }
+await check(send, ["focus"], success: false, saved: body) { ui in ui.onFocus = { [weak ui] in ui?.current = false } }
+await check(send, ["focus"], success: false, saved: body) { ui in ui.onFocus = { [weak ui] in ui?.value = "編集中" } }
 await check(send, ["focus", written], success: false, saved: body) { $0.writeOK = false }
 await check(send, ["focus", written], success: false) { $0.ids = [1, 1, nil] }
 await check(send, ["focus", written], success: false) { $0.ids = [1, 1, 2] }
