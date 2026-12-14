@@ -10,7 +10,7 @@ var resets = 0
 let tap = SystemAudioTap(onLog: { _ in })
 func drain(count: Int) -> [Float]? {
     let frame = tap.drain(count: count)
-    if frame.reset { resets += 1 }
+    if frame.reset != nil { resets += 1 }
     return frame.samples
 }
 tap.start()
@@ -87,7 +87,8 @@ for index in 0..<21 {
     pausedConsumer.append(tap.drain(count: 480))
 }
 for (index, frame) in pausedConsumer.enumerated() {
-    check(frame.reset == (index == 0 || index == 11), "the reset belongs to the first frame after a switch")
+    let expected: SystemAudioTap.Reset? = index == 0 ? .clear : index == 11 ? .outputChanged : nil
+    check(frame.reset == expected, "only an output switch can carry an echo tail into the new device")
     check(frame.samples == [Float](repeating: Float(index) / 32, count: 480), "queued audio keeps its own reference")
 }
 

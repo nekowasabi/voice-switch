@@ -52,7 +52,14 @@ for scene in Scene.allCases {
     for frame in 0..<frames {
         let offset = frame * frameLen
         let afterSwitch = switched && frame >= frames / 2
-        if switched && frame == frames / 2 { canceller.reset(); previousActive = false }
+        if switched && frame == frames / 2 {
+            #if LEGACY_CAPTURE
+            canceller.reset()
+            #else
+            canceller.resetForOutputChange()
+            #endif
+            previousActive = false
+        }
         let pathDelay = afterSwitch ? (delay == 1600 ? 3250 : 1600) : delay
         var gain: Float = nearOnly || scene == .headphones ? 0 : 0.2
         if scene == .volume || scene == .videoVolume {
