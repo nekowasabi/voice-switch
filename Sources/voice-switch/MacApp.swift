@@ -2652,16 +2652,26 @@ final class Listener {
                 let generation = d.captureGeneration
                 let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
                 let speakerAllowed = SpeakerGate.accepts(d.samples, cfg: config.cfg)
+                guard speakerAllowed else {
+                    log("dictation dropped: target speaker not verified \(sidField(d.sessionID))")
+                    reportDelivery(.failed)
+                    return
+                }
                 let targetWords = config.cfg.macOS?.actions?.filter { $0.target != nil }.flatMap(\.wakeWords) ?? []
                 let body = d.targetPrefix == nil ? d.samples : TargetCommand.verificationAudio(d.samples, whisperRMS: whisperRMS)
-                guard let transcript = try? await transcribe(body, locale: locale) else {
+                // Why: both recordings are immutable. Neither recognition needs to wait for the other's result.
+                async let bodyResult = try? transcribe(body, locale: locale)
+                var full: Transcript?
+                if let prefix = d.targetPrefix, token != "MaximumDuration" {
+                    full = try? await transcribe(prefix + d.samples, locale: locale)
+                }
+                guard let transcript = await bodyResult else {
                     reportDelivery(.failed)
                     return
                 }
                 let text = transcript.runs.map(\.text).joined()
                 var complete = running && token != "MaximumDuration"
-                if let prefix = d.targetPrefix, complete && speakerAllowed {
-                    let full = try? await transcribe(prefix + d.samples, locale: locale)
+                if d.targetPrefix != nil, complete {
                     let command = TargetCommand(text, targetWords: targetWords)
                     complete = full.map { command?.matches($0, target: target, sets: wakeSets(config.cfg), targetWords: targetWords) == true } ?? false
                 }

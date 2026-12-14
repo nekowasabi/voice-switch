@@ -10,7 +10,8 @@ struct TargetCommand: Equatable {
     // Why: a long leading pause made both readings of 3時半 agree on 短時半. Keep a frame before the first sound in the body check.
     static func verificationAudio(_ samples: [Float], whisperRMS: Float?) -> [Float] {
         let threshold = min(whisperRMS ?? 0.005, 0.005)
-        guard let first = samples.firstIndex(where: { abs($0) > threshold }), first >= 2 * frameLen else { return samples }
+        guard let first = samples.firstIndex(where: { abs($0) > threshold }),
+              first >= frames(ms: 150) * frameLen else { return samples }
         return Array(samples.dropFirst((first / frameLen - 1) * frameLen))
     }
 
