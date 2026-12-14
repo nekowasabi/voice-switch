@@ -31,6 +31,9 @@ public struct Segmenter {
     private var heardVoice = false
     public private(set) var mixedWithPlayback = false
     public var commandAllowed: Bool { !mixedWithPlayback || heardVoice }
+    public var sourceReady: Bool { !mixedWithPlayback || heardIndependent }
+    // Why: a video can satisfy both word recognizers. A new wake also needs speech independent of the playback.
+    public var wakeAllowed: Bool { commandAllowed && sourceReady }
     /// Frames since the energy VAD last heard the open utterance; `silent` also waits for the HAL voice detector.
     public private(set) var energySilent = 0
     private var skipping = false

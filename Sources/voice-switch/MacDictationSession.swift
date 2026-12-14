@@ -226,11 +226,11 @@ package struct MacDictationSession {
         clearSpeech()
     }
 
-    package mutating func appendRecent(_ samples: [Float], prerollMs: Int?) {
+    package mutating func appendRecent(_ samples: [Float], prerollMs: Int?, sourceReady: Bool = true) {
         recent += samples
         // A live phrase is kept so an automatic session that starts late still records it from the beginning.
         // ponytail: capped at 10 s of audio; a longer phrase keeps only its tail.
-        let keep = hasSpeech ? Int(rate) * 10 : frames(ms: prerollMs ?? 300) * frameLen + frameLen
+        let keep = hasSpeech && sourceReady ? Int(rate) * 10 : frames(ms: prerollMs ?? 300) * frameLen + frameLen
         if recent.count > keep { recent.removeFirst(recent.count - keep) }
     }
 
@@ -244,7 +244,9 @@ package struct MacDictationSession {
         phraseHeldByVoice = true
     }
 
-    package mutating func finishIdlePhrase() {
+    package mutating func finishIdlePhrase(sourceReady: Bool = true) {
+        // Why: the next speaker must not approve a previous phrase that only came from playback.
+        guard sourceReady else { clearRecentSpeech(); return }
         // ponytail: one held phrase for 5 s; a third sentence before the gate opens drops the first.
         if phraseHeldByVoice { heldPhrase = (recent, clock + Int(rate) * 5) }
         clearSpeech()

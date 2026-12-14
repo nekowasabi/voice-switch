@@ -1969,7 +1969,7 @@ final class Listener {
             // Derived from `dictation` after every frame (defer covers each `continue`) instead of at each place that sets it.
             defer {
                 let listening = dictation == nil && config.cfg.dictation != nil
-                    && !playbackSuppressed && (!seg.mixedWithPlayback || seg.heardIndependent)
+                    && !playbackSuppressed && seg.sourceReady
                     && NoWakePolicy.onSpeech(config.cfg.dictation?.noWakeWord, idleSeconds: 0, inFollowupWindow: session.inFollowupWindow) != nil
                     && !session.phraseForOtherApp && (lastAutomaticBlock == nil || lastAutomaticBlock == Listener.noVoiceActivity)
                     && (voiceOnset || session.heardVoice(halRequired: halRequired))
@@ -2103,7 +2103,7 @@ final class Listener {
                         && !d.stop.pending && !d.stop.heard && config.cfg.stopWords?.isEmpty == false
                         ? (speechPrefix == nil ? Array(d.samples.suffix(window.count)) : audioFrame) : nil
                 } else {
-                    next = listensForWake ? seg.audioForNextProbe(continuing: speechPrefix != nil) : nil
+                    next = listensForWake && seg.wakeAllowed ? seg.audioForNextProbe(continuing: speechPrefix != nil) : nil
                 }
                 if let next {
                     if speechPrefix == nil {
@@ -2113,7 +2113,7 @@ final class Listener {
                 } else { speechPrefix = nil }
             }
             let probeBegan = Date()
-            if listensForWake, event == nil,
+            if listensForWake, seg.wakeAllowed, event == nil,
                let probe = try? await seg.recognizeProbe({
                    let prepared = speechPrefix?.take($0, locale: locale)
                    speechPrefix = nil
@@ -2140,7 +2140,7 @@ final class Listener {
                 default: nil
                 }
                 var replaceAutomatic = earlyMatch != nil
-                if let audio, seg.commandAllowed {
+                if let audio, seg.wakeAllowed {
                     automaticBegan = Date()
                     heardDuringAutomatic = try? await transcribe(audio.samples, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
                     guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
@@ -2279,10 +2279,10 @@ final class Listener {
                 session.noteGap(rms: seg.lastRms)
                 if session.phraseGapExpired(hangoverMs: config.cfg.hangoverMs) {
                     if !session.phraseOutcome.isEmpty { endPhrase(session.phraseOutcome) }
-                    session.finishIdlePhrase()
+                    session.finishIdlePhrase(sourceReady: seg.sourceReady)
                 }
             }
-            session.appendRecent(audioFrame, prerollMs: config.cfg.prerollMs)
+            session.appendRecent(audioFrame, prerollMs: config.cfg.prerollMs, sourceReady: seg.sourceReady)
             let options = config.cfg.dictation?.noWakeWord
             // Starts even while the user types or moves the mouse; input idle no longer gates it.
             // Same short-circuit order as the single condition it replaces, so each clause can name itself in the phrase line.
@@ -2304,6 +2304,8 @@ final class Listener {
             if let origin, earlyMatch == nil, heardDuringAutomatic == nil {
                 if session.phraseForOtherApp {
                     session.phraseOutcome = "automatic wake blocked: phrase began while another app held the microphone"
+                } else if !seg.sourceReady {
+                    session.phraseOutcome = "automatic wake blocked: no independent voice during playback"
                 } else if !automaticWakeAllowed(playbackActive: playbackActive, playbackSuppressed: playbackSuppressed) {
                     if lastAutomaticBlock == Listener.noVoiceActivity { session.holdPhraseForVoice() }
                     if let block = lastAutomaticBlock, (config.cfg.skipWhileMicInUseBy ?? []).contains(where: { block == Listener.micHeldBy($0) }) { session.phraseForOtherApp = true }
@@ -2362,7 +2364,7 @@ final class Listener {
                 }
                 continue
             }
-            guard let event, seg.commandAllowed else { continue }
+            guard let event, seg.wakeAllowed else { continue }
             // Only a dictation listens for a stop word at the end of a long utterance.
             if case .tail = event { continue }
             let (u, isHead) = switch event { case let .utterance(u): (u, false); case let .head(u): (u, true); case .tail: ([], false) }
