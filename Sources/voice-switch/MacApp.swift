@@ -513,21 +513,15 @@ func descends(_ pid: pid_t, from ancestor: pid_t) -> Bool {
     return false
 }
 
-/// The pane shown by the tmux client running under the terminal app, found by process ancestry so any terminal
-/// works (Ghostty and WezTerm have no tty AppleScript; iTerm's session tty is the client's, never a pane's).
-// ponytail: several clients under one app (several windows) pick the one typed in last; a window without tmux beside
-// one with tmux still picks the tmux one. Match the focused window title if that shows up.
-func stickyTmuxPane(terminalPID: pid_t) -> String? {
-    guard let out = runProcessCapped(executable: tmuxExecutable, args: ["list-clients", "-F", "#{client_pid} #{client_activity} #{pane_id}"], capMs: 400) else { return nil }
-    var best: (activity: Int, pane: String)?
+func stickyTmuxPanes(terminalPID: pid_t) -> Set<String> {
+    guard let out = runProcessCapped(executable: tmuxExecutable, args: ["list-clients", "-F", "#{client_pid} #{pane_id}"], capMs: 400) else { return [] }
+    var panes: Set<String> = []
     for line in out.split(whereSeparator: \.isNewline) {
         let parts = line.split(separator: " ").map(String.init)
-        guard parts.count == 3, let pid = pid_t(parts[0]), let activity = Int(parts[1]), isPaneID(parts[2]),
-            descends(pid, from: terminalPID)
-        else { continue }
-        if best == nil || activity > best!.activity { best = (activity, parts[2]) }
+        guard parts.count == 2, let pid = pid_t(parts[0]), isPaneID(parts[1]) else { return [] }
+        if descends(pid, from: terminalPID) { panes.insert(parts[1]) }
     }
-    return best?.pane
+    return panes
 }
 
 /// argv only, never a shell. stdin feeds load-buffer.
@@ -630,11 +624,15 @@ func stickyFocusIs(_ pid: pid_t, _ element: AXUIElement) -> Bool {
             if IsSecureEventInputEnabled() { kind = .secure }
         }
     }
-    var paneID: String?
-    // A terminal's AX text area is the same element for every tmux pane, so a field paste would follow the user.
-    if kind != .secure, let pane = stickyTmuxPane(terminalPID: pid) {
-        kind = .tmux
-        paneID = pane
+    let panes = kind == .secure ? [] : stickyTmuxPanes(terminalPID: pid)
+    var windows = 0
+    if panes.count == 1 {
+        let app = AXUIElementCreateApplication(pid)
+        if AXUIElementGetAttributeValueCount(app, kAXWindowsAttribute as CFString, &windows) != .success { windows = 0 }
+    }
+    kind = stickyCaptureKind(kind, bundleID: bundle, panes: panes, windows: windows)
+    let paneID = kind == .tmux ? panes.first : nil
+    if kind == .tmux || kind == .noField {
         element = nil
         window = nil
     }
