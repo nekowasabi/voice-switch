@@ -606,7 +606,9 @@ def check_swift_runtime_call_chain(result: Result, repo: SourceTree) -> None:
         body,
         [
             "var seg = Segmenter(cfg: config.cfg)",
-            "let event = seg.push(f, voice: hal)",
+            "let event = seg.push(f, voice: hal, playback: playbackActive, detectedVoice: detectedVoice)",
+            "guard let event, seg.commandAllowed else { continue }",
+            "if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords",
             "transcript = try await transcribe",
             "let verdict = wakeVerdict(transcript, sets: wakeSets(config.cfg), tailSilentFrames: 0, closed: !isHead)",
             "Platform.runMacAction(config.cfg)",

@@ -297,7 +297,7 @@
       },
       "windows": {
         "file": "dotnet/VoiceSwitch.Windows/DictationRuntime.cs",
-        "markers": ["hotkeys.Take()", "DictationCommand.Cancel", "FinishReason.FinishCommand", "hotkeys?.End()"]
+        "markers": ["hotkeys.Take(out var actionName)", "DictationCommand.Cancel", "FinishReason.FinishCommand", "hotkeys?.End()"]
       }
     },
     {
