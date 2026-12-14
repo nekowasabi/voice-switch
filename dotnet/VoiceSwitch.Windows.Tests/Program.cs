@@ -4901,7 +4901,7 @@ static bool SuperwhisperSwitchedAction()
     using var temp = RuntimeTemp();
     var recordings = Path.Combine(temp.Dir, "recordings");
     var modes = Directory.CreateDirectory(Path.Combine(temp.Dir, "modes")).FullName;
-    File.WriteAllText(Path.Combine(modes, "safe.json"), """{"key":"safe","name":"匿名化","languageModelID":"model"}""");
+    File.WriteAllText(Path.Combine(modes, "safe.json"), """{"key":"safe","name":"匿名化","languageModelID":"model","autoPaste":false}""");
     File.WriteAllText(Path.Combine(modes, "plain.json"), """{"key":"plain","name":"そのまま"}""");
     var jsons = Directory.GetFiles(modes).Select(File.ReadAllText).ToArray();
     if (!SuperwhisperModes.UsesLanguageModel("safe", jsons, activeMode: "plain")
@@ -5572,8 +5572,8 @@ static bool DictationHandoffActionOpensUrl()
     var modes = Path.Combine(temp.Dir, "modes");
     var preferences = Path.Combine(temp.Dir, "preferences.json");
     Directory.CreateDirectory(modes);
-    File.WriteAllText(Path.Combine(modes, "dedicated.json"), """{"key":"new-mode-1","name":"voice_switch"}""");
-    File.WriteAllText(Path.Combine(modes, "action.json"), """{"key":"action-mode","name":"input-voice-switch"}""");
+    File.WriteAllText(Path.Combine(modes, "dedicated.json"), """{"key":"new-mode-1","name":"voice_switch","autoPaste":false}""");
+    File.WriteAllText(Path.Combine(modes, "action.json"), """{"key":"action-mode","name":"input-voice-switch","autoPaste":false}""");
     File.WriteAllText(Path.Combine(modes, "default.json"), """{"key":"default","name":"Default"}""");
     var launches = new List<string>();
     var routes = 0;
@@ -5610,6 +5610,13 @@ static bool DictationHandoffActionOpensUrl()
         var action = new WakeAction("progress", ["プログレス"], "alter://action/1?input=old&k=v", actionMode);
         var result = SubmitHandoff(handoff, new DictationAudio(Guid.NewGuid(), new SampleRange(0, 2), ImmutableArray.Create<short>(1, 2), Target: 0x42, Action: action));
         return result.Status == HandoffStatus.Transcribed ? [.. launches] : ["status " + result.Status];
+    }
+
+    foreach (var value in new[] { "true", "null", "0" })
+    {
+        File.WriteAllText(Path.Combine(modes, "other.json"), $$"""{"key":"other","autoPaste":{{value}}}""");
+        if (!Submit("voice_switch", "other").SequenceEqual(["status FailedBeforeDispatch"]) || launches.Count != 0)
+            return false;
     }
 
     const string opened = "rundll32.exe url.dll,FileProtocolHandler alter://action/1?k=v&input=%E4%BB%8A%E6%97%A5%20a%26b";
@@ -5654,7 +5661,7 @@ static bool DictationHandoffPostActionPostsText()
     var modes = Path.Combine(temp.Dir, "modes");
     var preferences = Path.Combine(temp.Dir, "preferences.json");
     Directory.CreateDirectory(modes);
-    File.WriteAllText(Path.Combine(modes, "dedicated.json"), """{"key":"new-mode-1","name":"voice_switch"}""");
+    File.WriteAllText(Path.Combine(modes, "dedicated.json"), """{"key":"new-mode-1","name":"voice_switch","autoPaste":false}""");
     File.WriteAllText(Path.Combine(modes, "default.json"), """{"key":"default","name":"Default"}""");
     File.WriteAllText(preferences, """{"activeMode":"default"}""");
     var opened = new List<string>();
