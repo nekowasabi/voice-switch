@@ -23,17 +23,25 @@ package struct RecordingKeys {
     }
 }
 
-/// The listener owns the input until one wake or stop probe takes the job.
+/// Only one probe or completed recording may take the recognition.
 package final class SpeechPrefix {
     private let locale: Locale
     private let input: AsyncStream<[Float]>.Continuation
+    private let sealed: Bool
     private var worker: Task<Transcript, Error>?
     private var prefix: [Float] = []
 
-    package init(locale: Locale, recognize: @escaping @Sendable (AsyncStream<[Float]>, Locale) async throws -> Transcript) {
+    package init(locale: Locale, complete: [Float]? = nil,
+                 recognize: @escaping @Sendable (AsyncStream<[Float]>, Locale) async throws -> Transcript) {
         let (stream, continuation) = AsyncStream<[Float]>.makeStream()
         self.locale = locale
         input = continuation
+        sealed = complete != nil
+        if let complete {
+            prefix = complete
+            input.yield(complete)
+            input.finish()
+        }
         worker = Task { try await recognize(stream, locale) }
     }
 
@@ -43,13 +51,15 @@ package final class SpeechPrefix {
     }
 
     package func feed(_ samples: [Float]) {
+        guard !sealed else { return }
         prefix.append(contentsOf: samples)
         input.yield(samples)
     }
 
     package func take(_ samples: [Float], locale: Locale) -> Task<Transcript, Error>? {
         // Why: an address, an output change or a rolling window can replace samples without changing their count.
-        guard let worker, self.locale == locale, samples.starts(with: prefix) else { return nil }
+        guard let worker, self.locale == locale,
+              sealed ? samples == prefix : samples.starts(with: prefix) else { return nil }
         if samples.count > prefix.count { input.yield(Array(samples.dropFirst(prefix.count))) }
         input.finish()
         self.worker = nil

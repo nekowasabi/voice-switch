@@ -1789,6 +1789,7 @@ final class Listener {
     struct Dictation {
         var samples: [Float]
         var targetPrefix: [Float]?
+        var targetRead: (body: SpeechPrefix, full: SpeechPrefix?)?
         var silentFrames: Int
         /// False while waiting for the text after a lone wake word; silence then means "nothing came", not "done".
         var heardSpeech: Bool
@@ -2139,6 +2140,7 @@ final class Listener {
                 d.samples += audioFrame
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
+                if speaking { d.targetRead = nil }
                 for p in sileroProbs { d.stop.noteSilero(p, threshold: SpeechGate.threshold, energy: energy) }
                 if d.origin.isAutomatic {
                     let ready = d.checks.sourceReady
@@ -2218,17 +2220,30 @@ final class Listener {
                     }
                     if d.deafFrames > 0 { d.deafFrames -= 1 }
                 }
+                let silenceMs = d.silentFrames * frameLen * 1000 / Int(rate)
+                let endSilence = (d.origin.isAutomatic ? dc.noWakeWord?.endSilenceMs : nil) ?? dc.endSilenceMs ?? 1200
+                // Why: use the last 300 ms of the existing wait for recognition only. A correction may still cancel the send.
+                if d.action?.target != nil, d.heardSpeech, d.targetRead == nil, speakerEval == nil,
+                   !d.stop.heard, !d.stop.pending, silenceMs >= 300, silenceMs < endSilence, endSilence - silenceMs <= 300 {
+                    var audio = d.samples
+                    MacDictationSession.trimSilence(&audio, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
+                    if audio.count >= frames(ms: config.cfg.minSpeechMs ?? 300) * frameLen {
+                        func read(_ audio: [Float]) -> SpeechPrefix {
+                            SpeechPrefix(locale: locale, complete: audio) { try await transcribeUnbounded($0, locale: $1) }
+                        }
+                        let body = d.targetPrefix == nil ? audio : TargetCommand.verificationAudio(audio, whisperRMS: seg.whisperRMS)
+                        d.targetRead = (read(body), d.targetPrefix.map { read($0 + audio) })
+                    }
+                }
                 dictation = d
                 if !d.heardSpeech {
-                    if d.silentFrames * frameLen * 1000 / Int(rate) >= dc.startTimeoutMs ?? 3000 {
+                    if silenceMs >= dc.startTimeoutMs ?? 3000 {
                         dictation = nil; session.clearRecentSpeech(); seg.reset(); Hotkeys.end()
                         log("dictation cancelled: nothing said after the wake word \(sidField(d.sessionID))")
                     }
                     continue
                 }
                 // A short silence timeout must not submit a provisional stop word as text.
-                let silenceMs = d.silentFrames * frameLen * 1000 / Int(rate)
-                let endSilence = (d.origin.isAutomatic ? dc.noWakeWord?.endSilenceMs : nil) ?? dc.endSilenceMs ?? 1200
                 let atLimit = d.samples.count > Int((dc.maxSeconds ?? 60) * rate)
                 guard d.stop.shouldEnd(silent: silenceMs >= endSilence, atLimit: atLimit) else { continue }
                 let reason = atLimit ? "maxSeconds" : "\(silenceMs) ms silence"
@@ -2660,10 +2675,12 @@ final class Listener {
                 let targetWords = config.cfg.macOS?.actions?.filter { $0.target != nil }.flatMap(\.wakeWords) ?? []
                 let body = d.targetPrefix == nil ? d.samples : TargetCommand.verificationAudio(d.samples, whisperRMS: whisperRMS)
                 // Why: both recordings are immutable. Neither recognition needs to wait for the other's result.
-                async let bodyResult = try? transcribe(body, locale: locale)
+                let prepared = d.targetRead?.body.take(body, locale: locale)
+                async let bodyResult = try? transcribe(body, locale: locale, prepared: prepared)
                 var full: Transcript?
                 if let prefix = d.targetPrefix, token != "MaximumDuration" {
-                    full = try? await transcribe(prefix + d.samples, locale: locale)
+                    let audio = prefix + d.samples
+                    full = try? await transcribe(audio, locale: locale, prepared: d.targetRead?.full?.take(audio, locale: locale))
                 }
                 guard let transcript = await bodyResult else {
                     reportDelivery(.failed)
