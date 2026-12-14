@@ -384,8 +384,8 @@ package struct StopWordCheck {
 
     package func cut(sampleCount: Int, energySilentFrames: Int, canSend: Bool = false) -> Int? {
         guard let match else { return nil }
-        // Why: a settled word timestamp and Silero silence both preceded a spoken cancellation by 210 ms.
-        if canSend, energySilentFrames * frameLen < Int(rate) / 4 { return nil }
+        // Why: a settled word timestamp and Silero silence preceded a correction by 210 ms, including after a long body.
+        if canSend || sampleCount > Segmenter.stopWindowLimit, energySilentFrames * frameLen < Int(rate) / 4 { return nil }
         guard let tail = match.tail else { return match.cut }
         // Why: continue counting observed silence during recognition rather than recognizing the same word again.
         // Why: a release probe may precede the first full quiet frame. A clipped window never probes early.

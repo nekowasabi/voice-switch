@@ -2098,9 +2098,10 @@ final class Listener {
                 // Why: feed the beginning of the utterance while it is still being spoken. Only a completed probe can decide.
                 let next: [Float]?
                 if let d = dictation, !d.origin.isAutomatic {
-                    let short = d.samples.count >= Int(rate * 0.3) && d.samples.count <= Int(rate * 3)
-                    next = short && energy && d.heardSpeech && !d.stop.pending && !d.stop.heard && config.cfg.stopWords?.isEmpty == false
-                        ? (speechPrefix == nil ? d.samples : audioFrame) : nil
+                    let window = seg.stopWindow(for: d.samples.count)
+                    next = !window.clipped && window.count >= Int(rate * 0.3) && energy && d.heardSpeech
+                        && !d.stop.pending && !d.stop.heard && config.cfg.stopWords?.isEmpty == false
+                        ? (speechPrefix == nil ? Array(d.samples.suffix(window.count)) : audioFrame) : nil
                 } else {
                     next = listensForWake ? seg.audioForNextProbe(continuing: speechPrefix != nil) : nil
                 }
@@ -2207,19 +2208,21 @@ final class Listener {
                 }
                 session.advanceStopCheck(sampleCount: rawFrame.count)
                 if finishStop(&d) { continue }
+                let window = seg.stopWindow(for: d.samples.count)
                 let stopAudio: (u: [Float], heard: Transcript?, kind: String)? = switch event {
                 case let .utterance(u)?: (u, heardDuringAutomatic, "utterance")
                 case let .tail(u)?: (u, nil, "tail")
                 default: d.heardSpeech && d.silentFrames < frames(ms: config.cfg.hangoverMs ?? 300)
                     && d.stop.shouldProbe(sampleCount: d.samples.count, energySilentFrames: seg.energySilent,
                                           sileroWasQuiet: sileroWasQuiet, skipping: seg.isSkipping,
-                                          fading: energy && d.samples.count <= Int(rate) * 3 && StopWordCheck.mayBeEnding(f, threshold: seg.threshold))
-                    ? (Array(d.samples.suffix(Int(rate) * 3)), nil, "window") : nil
+                                          fading: energy && !window.clipped && StopWordCheck.mayBeEnding(f, threshold: seg.threshold))
+                    ? (Array(d.samples.suffix(window.count)), nil, "window") : nil
                 }
                 if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords, !words.isEmpty {
                     let quiet = d.action?.target != nil || config.cfg.dictation?.noWakeWord?.enabled == true
                     let sessionID = d.sessionID
-                    let clipped = stopAudio.kind != "utterance" && d.samples.count > stopAudio.u.count
+                    let clipped = stopAudio.kind == "window" ? window.clipped
+                        : stopAudio.kind == "tail" && d.samples.count > stopAudio.u.count
                     let prepared = stopAudio.heard == nil ? speechPrefix?.take(stopAudio.u, locale: locale) : nil
                     speechPrefix = nil
                     stopCheck.submit {

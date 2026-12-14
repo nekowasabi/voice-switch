@@ -68,6 +68,16 @@ public struct Segmenter {
     }
     public var isSkipping: Bool { skipping }
 
+    package static let stopWindowLimit = 3 * Int(rate)
+
+    package func stopWindow(for sampleCount: Int) -> (count: Int, clipped: Bool) {
+        guard sampleCount > Self.stopWindowLimit else { return (sampleCount, false) }
+        // Why: after a pause the new utterance has a fixed start. A rolling window would discard the ongoing recognition.
+        let length = utt.count * frameLen
+        if !skipping, length > 0, length < Self.stopWindowLimit { return (length, false) }
+        return (Self.stopWindowLimit, true)
+    }
+
     // The floor only adapts while quiet, so steady sound above the threshold reads as speech forever. Once the
     // recognizer heard no wake word in the over-cap head, that sound is the room, and its mean level becomes the floor.
     // Mirrors VoiceSwitch.Windows.Core.Segmenter.RebaseFloor.
