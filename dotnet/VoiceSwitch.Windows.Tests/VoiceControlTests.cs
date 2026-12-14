@@ -155,6 +155,51 @@ internal static class VoiceControlTests
         }
     }
 
+    public static bool ActionDuringAutomatic()
+    {
+        var frames = new List<PcmFrame>();
+        TestFrames.AddSquare(frames, 4, 0);
+        TestFrames.AddSquare(frames, 12, 9000);
+        TestFrames.AddSquare(frames, 10, 0);
+        TestFrames.AddSquare(frames, 12, 7000);
+        TestFrames.AddSquare(frames, 20, 0);
+        var hotkeys = new DictationHotkeys();
+        var action = new WakeAction("dev", ["開発に"], "https://example.invalid");
+        var config = Config with
+        {
+            MinSpeechMs = 90, PrerollMs = 60, HangoverMs = 120, Windows = new([action]),
+            Dictation = new(EndSilenceMs: 240, NoWakeWord: new(AutoIdle: true))
+        };
+        var active = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var observer = new PhaseRecorder(phase =>
+        {
+            if (phase == DictationPhase.Recording && !active.Task.IsCompleted)
+            {
+                hotkeys.RequestAction("dev");
+                active.TrySetResult();
+            }
+        });
+        var capture = new FixturePcmCapture(frames, [15, 25, 41])
+        {
+            WaitAfterFrame = async token =>
+            {
+                if (!active.Task.IsCompleted) await Task.WhenAny(active.Task, Task.Delay(1000, token));
+                else await Task.Delay(100, token);
+            }
+        };
+        var recognizer = new ScriptedDictationRecognizer(r => Task.FromResult(new RecognizedUtterance(
+            r.Id, r.Extent, r.Range, "本文", [new LexicalRun("本文", r.Range)])));
+        var handoff = new RecordingDictationHandoff();
+        var runtime = new WindowsDictationRuntime(config, capture, recognizer, handoff, dryRun: true, observer,
+            hotkeys: hotkeys, readShortcuts: () => null, inputIdleSeconds: () => 0, wakeReading: value => value,
+            voicedWindows: _ => 5);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        return runtime.RunAsync(timeout.Token).GetAwaiter().GetResult() == 0 && active.Task.IsCompleted
+            && observer.Phases.Contains(DictationPhase.Waiting) && handoff.Submissions is [var sent]
+            && sent.Action == action && !sent.Wake.IsAutomatic
+            && sent.Samples.Contains((short)7000) && !sent.Samples.Contains((short)9000);
+    }
+
     public static bool EarlyAutomaticWake()
     {
         var frames = new List<PcmFrame>();

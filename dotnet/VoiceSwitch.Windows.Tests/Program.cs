@@ -171,7 +171,8 @@ var tests = new (string Name, Func<TestOutcome> Test)[]
     ("Escape reaches the app during an automatic dictation", () => Check(NoWakeTests.AutomaticEscapeReachesTheApp())),
     ("dictation hotkey finish while recording submits FinishCommand", () => Check(DictationHotkeyFinishWhileRecordingSubmitsFinishCommand())),
     ("dictation hotkey cancel while recording submits nothing", () => Check(DictationHotkeyCancelWhileRecordingSubmitsNothing())),
-    ("dictation hotkey finish while waiting without speech is ignored", () => Check(DictationHotkeyFinishWhileWaitingIsIgnored())),
+    ("dictation hotkey finish leaves an empty wait without a timeout or submission", () => Check(DictationHotkeyFinishWhileWaiting())),
+    ("dictation hotkey replaces automatic audio with a new addressed recording", () => Check(VoiceControlTests.ActionDuringAutomatic())),
     ("dictation hotkey finish after speech hands off before the body is recognized", () => Check(DictationHotkeyFinishAfterSpeechHandsOffBeforeBody())),
     ("dictation hotkeys disarm when the runtime stops mid-dictation", () => Check(DictationHotkeysDisarmWhenRuntimeStopsMidDictation())),
     ("dictation stop sound rings once on stop and not on a lone wake", () => Check(DictationStopSoundRingsOnStopOnly())),
@@ -3605,7 +3606,7 @@ static bool DictationHotkeyCancelWhileRecordingSubmitsNothing()
         && observer.Phases.SequenceEqual([DictationPhase.Recording, DictationPhase.Idle]);
 }
 
-static bool DictationHotkeyFinishWhileWaitingIsIgnored()
+static bool DictationHotkeyFinishWhileWaiting()
 {
     var frames = new List<PcmFrame>();
     AddFrames(frames, 3, loud: false);
@@ -3613,17 +3614,32 @@ static bool DictationHotkeyFinishWhileWaitingIsIgnored()
     AddFrames(frames, 40, loud: false);
     var hotkeys = new DictationHotkeys();
     var swallowed = false;
+    var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var observer = new PhaseRecorder(phase =>
     {
         if (phase == DictationPhase.Waiting)
         {
             swallowed = hotkeys.OnKey(0x20, KeyMods.Control, down: true, nowMs: 0);
+            pending.TrySetResult();
         }
+        if (phase == DictationPhase.Idle && swallowed) closed.TrySetResult();
     });
     var handoff = new RecordingDictationHandoff();
-    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(startTimeoutMs: 300), new FixturePcmCapture(frames, delayAfterFrame: 24), Recognizing("wake"), handoff, dryRun: true, observer, hotkeys: hotkeys, readShortcuts: () => null);
+    var pauses = new Queue<Task>([pending.Task, closed.Task]);
+    var beforeTimeout = true;
+    var capture = new FixturePcmCapture(frames, [24, 26])
+    {
+        WaitAfterFrame = async token =>
+        {
+            var condition = pauses.Dequeue();
+            beforeTimeout &= await Task.WhenAny(condition, Task.Delay(1000, token)) == condition;
+        }
+    };
+    var runtime = new WindowsDictationRuntime(DictationRuntimeTestConfig(startTimeoutMs: 300), capture,
+        Recognizing("wake"), handoff, dryRun: true, observer, hotkeys: hotkeys, readShortcuts: () => null);
     return RunWithTimeout(runtime, TimeSpan.FromSeconds(5)) == 0
-        && swallowed
+        && swallowed && beforeTimeout && pauses.Count == 0
         && handoff.Submissions.Count == 0
         && observer.Phases.SequenceEqual([DictationPhase.Waiting, DictationPhase.Idle]);
 }
