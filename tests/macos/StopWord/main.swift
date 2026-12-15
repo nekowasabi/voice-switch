@@ -277,8 +277,16 @@ func checkClippedEnd() {
     for p: Float in [0.96, 0.30, 0.065, 0.02] { stop.noteSilero(p, threshold: 0.5, energy: false) }
     check(stop.heard && stop.sileroQuiet, "recognize and acknowledge the clipped candidate")
     check(stop.cut(sampleCount: offset + 6 * frameLen, energySilentFrames: 6) == nil, "keep the 210 ms continuation")
+    let closed = offset + 6 * frameLen
+    check(stop.shouldRecheckClosed(48000, at: closed, energySilentFrames: 5), "recheck an unchecked voiced frame")
+    check(stop.shouldRecheckClosed(64000, at: closed, energySilentFrames: 6), "a longer phrase can expose an opening quote")
+    if stop.shouldRecheckClosed(48000, at: closed, energySilentFrames: 6) {
+        stop.start(at: closed)
+        stop.receive((session, 7, nil), session: session, generation: 7)
+    }
     var resumed = stop
     resumed.resumeSpeech(at: offset + 6 * frameLen)
+    check(resumed.shouldRecheckClosed(48000, at: closed, energySilentFrames: 6), "a new voice permits another closed check")
     check(resumed.cut(sampleCount: offset + 9 * frameLen, energySilentFrames: 9) == nil, "the continuation invalidates the candidate")
     check(stop.cut(sampleCount: offset + 9 * frameLen, energySilentFrames: 9) == 16320, "a true stop still cuts at the same sample")
 }
