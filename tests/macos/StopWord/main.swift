@@ -292,6 +292,31 @@ func checkClippedEnd() {
 }
 checkClippedEnd()
 
+func checkSteadyBackground() {
+    let id = UUID(), n = 6 * 16000
+    func cut(frames: Int = 9, rms: Float? = 0.006, interruption: Float = 0.02,
+             canSend: Bool = false, timed: Bool = true, newWord: Bool = false) -> Int? {
+        var stop = StopWordCheck()
+        stop.noteSilero(0.9, threshold: 0.5, energy: true)
+        let candidate = timed ? match(body, tailMs: 0, clipped: true) : match(noEnd, window: false)
+        stop.start(at: n)
+        stop.receive((id, 1, candidate), session: id, generation: 1)
+        for i in 0..<frames {
+            stop.observeFrame(onset: newWord && i == 4, speaking: true, possibleEcho: false,
+                              at: n + i * frameLen, backgroundRMS: i == 4 ? rms : 0.0062)
+            if i > 0 { stop.noteSilero(i == 4 ? interruption : 0.02, threshold: 0.5, energy: true) }
+        }
+        return stop.cut(sampleCount: n + frames * frameLen, energySilentFrames: 0, canSend: canSend)
+    }
+    check(cut() == 8000, "a quiet fan cannot hold an actual stop until the fan shuts off")
+    check(cut(frames: 8) == nil, "keep the correction interval in steady noise")
+    check(cut(rms: 0.009) == nil && cut(rms: nil) == nil, "a changing level or playback breaks the noise floor")
+    check(cut(interruption: 0.4) == nil, "require consecutive low speech probabilities")
+    check(cut(canSend: true) == nil && cut(timed: false) == nil, "no noise fallback for sends or uncertain timing")
+    check(cut(newWord: true) == nil, "a resumed word still revokes the match")
+}
+checkSteadyBackground()
+
 func checkStopWindow() throws {
     let cfg = try JSONDecoder().decode(Config.self, from: Data(#"{"wakeWords":["音声入力"],"command":"true"}"#.utf8))
     var seg = Segmenter(cfg: cfg)
