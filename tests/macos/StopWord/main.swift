@@ -249,11 +249,11 @@ func checkStopAfterClick() {
     let word = StopWordMatch(tr, words: words, sampleCount: end, window: true, clipped: false)
     var click = [Float](repeating: 0, count: frameLen)
     for i in 80..<144 { click[i] = 800.0 / 32768 }
-    func accepted(_ frame: [Float], continues: Bool = false) -> Bool {
+    func accepted(_ frame: [Float], threshold: Float = 0.005, continues: Bool = false) -> Bool {
         var stop = StopWordCheck()
         stop.start(at: onset - frameLen)
         stop.observeFrame(onset: true, speaking: true, possibleEcho: false, at: onset,
-                          possibleClick: StopWordCheck.isClick(frame, threshold: 0.005))
+                          possibleClick: StopWordCheck.isClick(frame, threshold: threshold))
         check(!stop.pending && !stop.heard, "an impulse must invalidate the in-flight result")
         stop.observeFrame(onset: false, speaking: continues, possibleEcho: false, at: onset + frameLen)
         stop.start(at: end)
@@ -264,6 +264,12 @@ func checkStopAfterClick() {
     check(!accepted(click, continues: true), "a click followed by speech cancels the earlier word")
     click[180] = -0.006
     check(!accepted(click), "a quiet continuation extends the onset beyond five ms")
+    let threshold: Float = 0.001048
+    let noise = [Float](repeating: 0.00118, count: frameLen)
+    check(accepted(noise, threshold: threshold), "a fresh stop survives one weak crossing of the whisper threshold")
+    check(!accepted(noise, threshold: threshold, continues: true), "a second voiced frame confirms the weak onset")
+    check(!accepted(noise, threshold: 0.0006), "a rise well above the whisper threshold still revokes the stop")
+    check(!accepted([Float](repeating: 0.0051, count: frameLen)), "ordinary speech levels still revoke the stop")
 }
 checkStopAfterClick()
 
