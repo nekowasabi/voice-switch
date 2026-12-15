@@ -349,6 +349,28 @@ func checkSteadyBackground() {
 }
 checkSteadyBackground()
 
+func checkSileroCorrection() {
+    let id = UUID(), n = 6 * 16000
+    var stop = StopWordCheck()
+    stop.noteSilero(0.9, threshold: 0.5, energy: true)
+    for i in 0..<15 {
+        let sample = n + i * frameLen
+        stop.observeFrame(onset: false, speaking: true, possibleEcho: false, at: sample, backgroundRMS: 0.006)
+        if i != 0 && i != 12 {
+            stop.noteSilero(i == 4 || i == 5 ? 0.9 : 0.02, threshold: 0.5, energy: true, at: sample)
+        }
+    }
+    let end = n + 15 * frameLen
+    func cut(tailMs: Int) -> Int? {
+        stop.start(at: end)
+        stop.receive((id, 1, match(body, tailMs: tailMs, clipped: true)), session: id, generation: 1)
+        return stop.cut(sampleCount: end, energySilentFrames: 0)
+    }
+    check(cut(tailMs: 450) == nil, "a new recognition cannot erase a correction heard only by Silero over a fan")
+    check(cut(tailMs: 270) != nil, "a later stop that covers the new syllable can finish")
+}
+checkSileroCorrection()
+
 func checkStopWindow() throws {
     let cfg = try JSONDecoder().decode(Config.self, from: Data(#"{"wakeWords":["音声入力"],"command":"true"}"#.utf8))
     var seg = Segmenter(cfg: cfg)
