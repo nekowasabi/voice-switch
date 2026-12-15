@@ -389,7 +389,9 @@ package struct StopWordCheck {
             resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
         }
         if let rms = backgroundRMS, rms > 0, rms <= 0.01 {
-            if let floor = background, abs(floor.rms - rms) <= floor.rms * 0.15 { return }
+            // Why: below half the default speech floor, room noise can triple while Silero stays quiet.
+            if let floor = background,
+               max(floor.rms, rms) < 0.0025 || abs(floor.rms - rms) <= floor.rms * 0.15 { return }
             background = (rms, sample, 0)
         } else {
             background = nil
