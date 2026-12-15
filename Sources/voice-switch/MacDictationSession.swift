@@ -323,10 +323,17 @@ package struct StopWordCheck {
     package typealias Result = (session: UUID, generation: Int, match: StopWordMatch?)
     private var checkedSamples = 0
     private var resumedAt = 0
+    private enum Continuation { case none, resumed, align }
+    private var continuation = Continuation.none
+    package var alignPreroll: Bool { continuation == .align }
+
     private var unverifiedOnset: Int?
+    private var recheckingPreview = false
+    private var quietBeforeTransient = false
     private var match: StopWordMatch?
     private var sileroSawVoice = false
     private var sileroSilentMs = 0
+    private var background: (rms: Float, since: Int, quietMs: Int)?
     package private(set) var pending = false
     package var heard: Bool { match != nil }
     package var proposedCut: Int? { match?.cut }
@@ -343,34 +350,78 @@ package struct StopWordCheck {
     package mutating func receive(_ result: Result, session: UUID, generation: Int) {
         guard pending, result.session == session, result.generation == generation else { return }
         pending = false
+        defer { if !heard { recheckingPreview = false } }
         // Why: even a new recognition can repeat a stop word from before speech resumed.
         if let tail = result.match?.tail, checkedSamples - tail <= resumedAt { return }
         match = result.match
     }
 
+    package mutating func closeUtterance(_ count: Int, in samples: [Float]) {
+        // Why: one extra silent frame changed the quoted stop in Apple Speech's final transcript.
+        guard continuation == .resumed, samples.count == count + frameLen,
+              samples.prefix(frameLen).allSatisfy({ abs($0) < 0.0002 }) else { return }
+        continuation = .align
+    }
+
     package mutating func resumeSpeech(at sample: Int? = nil) {
-        if let sample { resumedAt = sample }
+        if continuation == .align { continuation = .none }
+        if heard, sample != nil { continuation = .resumed }
+        if let sample {
+            resumedAt = sample
+            quietBeforeTransient = false
+        }
+        if unverifiedOnset == nil { recheckingPreview = false }
         pending = false
         match = nil
         sileroSilentMs = 0
+        background = nil
     }
 
-    package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int) {
-        // Why: a lone echo after a recognized stop was mistaken for a new word. Always cancel the old result.
+    package func possibleTransient(_ frame: [Float], threshold: Float, rms: Float, quietFrames: Int, detectedVoice: Bool) -> Bool {
+        guard frame.count == frameLen, quietFrames > 0 else { return false }
+        // Why: Silero can still be releasing the last syllable. A renewed voice after silence must win.
+        if rms < 0.0025, rms > threshold, rms <= threshold * 1.15 {
+            return !detectedVoice || (sileroSawVoice && sileroSilentMs == 0)
+        }
+        guard !detectedVoice, quietFrames >= 2,
+              let first = frame.firstIndex(where: { abs($0) > threshold }), first > 0,
+              let last = frame.lastIndex(where: { abs($0) > threshold }), last < frameLen - 1 else { return false }
+        return last - first < Int(rate) * 5 / 1000
+    }
+
+    package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int,
+                                       possibleTransient: Bool = false, previewShown: Bool = false, backgroundRMS: Float? = nil) {
         if let start = unverifiedOnset {
             unverifiedOnset = nil
             if speaking { resumeSpeech(at: start) }
         }
         if onset {
-            unverifiedOnset = possibleEcho && heard ? sample : nil
+            // Why: a transient invalidates the cut, but need not flash the recording glyph during revalidation.
+            recheckingPreview = possibleTransient && previewShown && (heard || (pending && recheckingPreview))
+            let requiresFreshRecognition = (possibleEcho && heard) || (possibleTransient && (pending || heard))
+            if possibleTransient && requiresFreshRecognition && sileroQuiet { quietBeforeTransient = true }
+            unverifiedOnset = requiresFreshRecognition ? sample : nil
             resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
+        }
+        if let rms = backgroundRMS, rms > 0, rms <= 0.01 {
+            // Why: below half the default speech floor, room noise can triple while Silero stays quiet.
+            if let floor = background,
+               max(floor.rms, rms) < 0.0025 || abs(floor.rms - rms) <= floor.rms * 0.15 { return }
+            background = (rms, sample, 0)
+        } else {
+            background = nil
         }
     }
 
-    package mutating func noteSilero(_ p: Float, threshold: Float, energy: Bool) {
+    package mutating func noteSilero(_ p: Float, threshold: Float, energy: Bool, at sample: Int? = nil) {
+        if p < 0.1, sileroSawVoice { background?.quietMs += 32 } else { background = nil }
         if p >= threshold {
             // Silero often stays high after the last syllable. Only new speech invalidates a quiet candidate.
-            if !sileroSawVoice || energy || sileroSilentMs > 0 { resumeSpeech() }
+            if !sileroSawVoice || energy || sileroSilentMs > 0 || quietBeforeTransient {
+                // Why: steady noise can mask the energy onset of a correction.
+                resumeSpeech(at: sileroQuiet || quietBeforeTransient ? sample : nil)
+                quietBeforeTransient = false
+            }
             sileroSawVoice = true
         } else if p < 0.35, sileroSawVoice {
             // Why: a pause before "という" also scored below 0.35 for 96 ms. Require two firmer windows to confirm.
@@ -383,7 +434,12 @@ package struct StopWordCheck {
     }
 
     package func shouldPreview(quietFrames: Int) -> Bool {
-        heard && (quietFrames >= 2 || sileroQuiet)
+        (heard && (quietFrames >= 2 || sileroQuiet)) || (recheckingPreview && (unverifiedOnset != nil || pending || heard))
+    }
+
+    package func shouldRecheckClosed(_ count: Int, at sampleCount: Int, energySilentFrames: Int) -> Bool {
+        // Why: a second pass over the same quiet ending can lose a stop while we wait for a correction.
+        !heard || count > Segmenter.stopWindowLimit || sampleCount - checkedSamples > energySilentFrames * frameLen
     }
 
     package func shouldProbe(sampleCount: Int, energySilentFrames: Int, sileroWasQuiet: Bool,
@@ -392,6 +448,7 @@ package struct StopWordCheck {
         guard !pending, match == nil || !quiet else { return false }
         // HAL can stay high for hundreds of milliseconds. Begin recognition on the first quiet energy frame.
         return energySilentFrames == 1 || (sileroQuiet && !sileroWasQuiet)
+            || (sampleCount <= Segmenter.stopWindowLimit && energySilentFrames == 3 && sampleCount - checkedSamples >= 2 * frameLen)
             || ((skipping || quiet || fading) && sampleCount - checkedSamples >= Int(rate) / 10)
     }
 
@@ -428,7 +485,12 @@ package struct StopWordCheck {
             }
         }
         // Why: a settled word timestamp and Silero silence preceded a correction by 210 ms, including after a long body.
-        if canSend || sampleCount > Segmenter.stopWindowLimit, energySilentFrames * frameLen < Int(rate) / 4 { return nil }
+        let pause = Int(rate) / 4
+        if canSend || sampleCount > Segmenter.stopWindowLimit, energySilentFrames * frameLen < pause {
+            // Why: a steady fan can keep energy above the speech threshold indefinitely.
+            guard !canSend, let tail = match.tail, let background, background.quietMs >= 250,
+                  sampleCount - max(checkedSamples - tail, background.since) >= pause else { return nil }
+        }
         guard match.window, let tail = match.tail else { return match.cut }
         // Why: continue counting observed silence during recognition rather than recognizing the same word again.
         // Why: a release probe may precede the first full quiet frame. A clipped window never probes early.

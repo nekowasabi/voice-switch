@@ -1,0 +1,17 @@
+# 一度で終了する
+
+## Sub-features
+
+本文と停止語の間を空ける、続けて話す、本文なしで終了する。
+
+## How to get to it (user POV)
+
+「音声入力」で開始。「今日は晴れです」の後に「入力ストップ」と一度だけ言う。本文なしでは起動語の後に停止語だけを言う。
+
+## Driving it with replay.py
+
+[共通手順](../SKILL.md) の separate、inline、stop-alone を確認。語末から100ms以内に ended とその描画が揃う。本文ありは StandaloneStop が1回、本文は「今日は晴れです」。本文なしは引き渡しゼロ。
+
+## Gotchas
+
+stopping は撤回できる。無音終了、上限終了、先走った確定、表示欠落も不合格。長文・送信可能な操作はモデルと実機で別途確認する。

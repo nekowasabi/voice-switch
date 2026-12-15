@@ -47,6 +47,7 @@ step "grokbot swift mirror (baseline)" python3 .claude/skills/verify-voice-switc
 step "grokbot swift mirror (grokbot)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py grokbot
 step "sticky anchors (model to code)" sh .claude/skills/verify-sticky-mode/anchors.sh
 model "voice control statecharts and Swift traces" python3 tests/voice-control/check.py
+model "stop-word deadline and recovery" python3 -B .claude/skills/verify-stop-word/verify.py models
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
 # side-by-side steps: verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
 model "tla+ send path" sh .claude/skills/verify-triage-execution/check.sh design

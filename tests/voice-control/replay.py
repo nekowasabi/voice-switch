@@ -21,7 +21,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from wake_latency_eval import RATE, read_wav, say, segments, write_wav
+from wake_latency_eval import FRAME, RATE, read_wav, say, segments, write_wav
 
 WAKE, BODY, STOP = "音声入力", "今日は晴れです", "入力ストップ"
 # Wake, pause, body, pause, stop. Zero pauses join separately rendered clips.
@@ -46,6 +46,9 @@ CASES = {
     "auto-gap": ("", 0, "", 0, ""),
     "auto-room": ("", 0, "", 0, ""),
     "auto-clicks": ("", 0, "", 0, ""),
+    "fan-stop": (WAKE, 600, "今日は天気がいいので公園まで散歩に行きます", 450, STOP),
+    "auto-click-stop": ("", 0, "今日は天気がいいので公園まで散歩に行きます", 450, STOP),
+    "auto-room-stop": ("", 0, "今日は天気がいいので公園まで散歩に行きます", 450, "ストップ"),
 }
 WITH_PLAYBACK = {"video", "video-gap", "video-stop", "auto-video", "auto-gap", "auto-room", "overlap"}
 WHISPER = Path("Library/Application Support/voice-switch/models/ggml-large-v3-turbo-q5_0.bin")
@@ -127,6 +130,19 @@ def fixture(case, folder):
         else:
             samples += clip[start:end]
             anchors[role] = len(samples) * 1000 / RATE
+    # Keep the acoustic anchor on the clean cue, before adding interference.
+    if case == "fan-stop":
+        rng = random.Random(16)
+        samples.extend(rng.randint(-350, 350) for _ in range(2 * RATE))
+    if case == "auto-click-stop":
+        samples.extend([0] * (90 * RATE // 1000) + [800] * (4 * RATE // 1000))
+    if case == "auto-room-stop":
+        rng = random.Random(17)
+        # Vary RMS on the listener's 30 ms boundaries, even when the cue ends mid-frame.
+        start = len(samples)
+        levels = (21, 36, 59, 29)
+        samples.extend(rng.choice((-1, 1)) * levels[i // FRAME % len(levels)]
+                       for i in range(start, start + 2 * RATE))
     reference = None
     if case in WITH_PLAYBACK:
         reference = folder / "playback.wav"
@@ -229,8 +245,17 @@ def grade(case, anchors, duration, output):
         early = bool(state and anchor is not None and state["decision_ms"] < anchor)
         recognized, text = next((r for r in reversed(heard) if matches and r[0] <= matches[0]["decision_ms"]), (None, ""))
         correct = len(matches) == 1 and bool(state)
-        if kind == "stop":
+        if kind == "stop" and case in ("auto-click-stop", "auto-room-stop"):
+            correct = (correct and not early and not openings and len(captures) == 1
+                       and captures[0] < anchor and cuts == ["StandaloneStop"])
+            if case == "auto-room-stop":
+                correct = correct and state["decision_ms"] < duration
+                if previews:
+                    correct = correct and phases.index(state) == phases.index(previews[0]) + 1
+        elif kind == "stop":
             correct = correct and not early and len(openings) == 1 and openings[0]["decision_ms"] < state["decision_ms"]
+            if case == "fan-stop":
+                correct = correct and cuts == ["StandaloneStop"]
         elif case == "inline":
             correct = correct and text.startswith(cue)
         else:
@@ -251,14 +276,14 @@ def grade(case, anchors, duration, output):
                          capture_ms=captures[0] if captures else None,
                          draw_ms=openings[0]["draw_ms"] if openings else None,
                          confirmed_ms=verified[0]["decision_ms"] if complete and correct else None))
-    elif not wake or (body and not stop):
+    elif not stop and (not wake or body):
         unexpected = max(len(captures), len(listening), len(openings) - int(bool(wake)))
         correct = len(openings) == int(bool(wake)) and not listening and not captures and not ends and not errors
         if case == "video-stop":
             correct = correct and cuts == ["Silence"] and transcript == body
         rows.append(dict(kind="none", correct=correct if complete else None, exposure_ms=duration if complete else None,
                          false_wakes=unexpected if complete else None, false_stops=len(ends) if complete else None))
-    if wake or case == "auto":
+    if wake or stop or case == "auto":
         rows[-1].update(expected_body=body.replace("[[slnc 120]]", ""), body=(transcript or "") if complete else None)
     for row in rows:
         row.update(source="replay", context=case, painted_ms=None, recognition_errors=errors, complete=complete)
@@ -289,11 +314,15 @@ def main():
             settings = dict(CONFIG, dictation={"echoCancellation": case in WITH_PLAYBACK})
             if case == "video-stop":
                 settings["dictation"]["endSilenceMs"] = 3500
-            if case == "auto-wake":
+            if case in ("fan-stop", "auto-click-stop", "auto-room-stop"):
+                settings.update(whisperMode=True, stopWords=["ed", STOP, "ストップ"])
+            if case in ("auto-wake", "auto-room-stop"):
                 # Exercise the same gap probes as actions without a periodic wake check.
                 settings.update(earlyWakeMs=60000, whisperMode=True)
             if case == "auto" or case.startswith("auto-"):
                 settings["dictation"].update(noWakeWord={"autoIdle": True}, superwhisperMode="replay")
+                if case == "auto-room-stop":
+                    settings["dictation"]["noWakeWord"]["endSilenceMs"] = 2500
                 link = Path(home) / WHISPER
                 link.parent.mkdir(parents=True, exist_ok=True)
                 link.symlink_to(model)
@@ -301,6 +330,8 @@ def main():
             os.environ.clear()
             os.environ.update(PATH="/usr/bin:/bin", HOME=home, CFFIXED_USER_HOME=home, VOICE_SWITCH_CONFIG=str(config),
                               VOICE_SWITCH_DISABLE_SPEECH_CPP="1")
+            if case == "auto-room-stop":
+                os.environ["SIMULATE_CHUNK_MS"] = "100"
             anchors, duration, key = {}, None, None
             try:
                 wav, reference, anchors, duration = fixture(case, folder)

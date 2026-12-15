@@ -1754,18 +1754,20 @@ final class Listener {
     /// realtime paces frames like the mic does, which matters when the consumer awaits mid-stream.
     func feed(_ samples: [Float], realtime: Bool = false, playback: [Float]? = nil) async {
         let captureGeneration = localHistoryState.withLock { $0.generation }
-        // SIMULATE_CHUNK_MS delivers frames in bursts as a real tap does (4096 samples at 16 kHz = 256 ms), paced to a
-        // deadline so sleep drift does not stretch the audio clock the latency check measures against.
-        let chunk = max(1, (Int(ProcessInfo.processInfo.environment["SIMULATE_CHUNK_MS"] ?? "") ?? 30) / 30)
+        // Why: a 100 ms tap yields 3, 3, then 4 frames. Rounding each burst to 90 ms loses that cadence.
+        let chunkMs = UInt32(ProcessInfo.processInfo.environment["SIMULATE_CHUNK_MS"] ?? "") ?? 30
+        let chunkSamples = chunkMs == 0 ? frameLen : Int(chunkMs) * Int(rate) / 1000
         let began = DispatchTime.now().uptimeNanoseconds
-        Replay.mark("begin\t\(chunk)", at: began)
-        log("simulate: feed start chunkFrames=\(chunk)")
-        for (n, i) in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen).enumerated() {
-            // A tap hands over a burst only once its last sample has been captured, so wait for the chunk's end first.
-            if realtime, n % chunk == 0 {
-                let due = began + UInt64(Double(n + chunk) * Double(frameLen) / rate * 1e9)
+        Replay.mark("begin\t\(chunkSamples / frameLen)", at: began)
+        log("simulate: feed start chunkSamples=\(chunkSamples)")
+        var captured = 0
+        for i in stride(from: 0, to: samples.count - frameLen + 1, by: frameLen) {
+            if realtime, i + frameLen > captured {
+                captured = ((i + frameLen - 1) / chunkSamples + 1) * chunkSamples
+                let due = began + UInt64(Double(captured) / rate * 1e9)
                 let now = DispatchTime.now().uptimeNanoseconds
                 if due > now { try? await Task.sleep(nanoseconds: due - now) }
+                if chunkSamples != frameLen { Replay.mark("burst\t\(i / frameLen)") }
             }
             let chunkRange = i ..< i + frameLen
             let reference = playback.map { SystemAudioTap.Frame(samples: Array($0[chunkRange]), reset: nil) }
@@ -2126,7 +2128,7 @@ final class Listener {
             }
             let probeBegan = Date()
             if listensForWake, seg.wakeAllowed, event == nil,
-               let probe = try? await seg.recognizeProbe({
+               let probe = try? await seg.recognizeProbe(automatic: dictation?.origin.isAutomatic == true, {
                    let prepared = speechPrefix?.take($0, locale: locale)
                    speechPrefix = nil
                    return try await transcribe($0, locale: locale, prepared: prepared)
@@ -2173,15 +2175,20 @@ final class Listener {
                 if d.action?.target != nil {
                     d.targetPlayback.observe(playing: playbackActive, audible: referenceAudible, speaking: speaking, onset: onset)
                 }
-                let possibleEcho = playbackActive && !capturedVoice && !echoCanceller.independent && d.heardSpeech
-                    && !d.origin.isAutomatic && d.action == nil && d.sticky == nil
-                d.stop.observeFrame(onset: onset, speaking: speaking, possibleEcho: possibleEcho,
-                                    at: d.heardSpeech ? d.samples.count : 0)
+                let plainInput = !capturedVoice && d.action == nil && d.sticky == nil
+                let possibleEcho = plainInput && playbackActive && !echoCanceller.independent && d.heardSpeech && !d.origin.isAutomatic
+                let local = plainInput && !playbackActive && !seg.mixedWithPlayback
+                let transient = local && onset && d.heardSpeech && d.stop.possibleTransient(
+                    f, threshold: seg.threshold, rms: seg.lastRms, quietFrames: d.silentFrames, detectedVoice: detectedVoice)
+                let frameStart = d.heardSpeech ? d.samples.count : 0
+                d.stop.observeFrame(onset: onset, speaking: speaking || (!playbackActive && detectedVoice),
+                                    possibleEcho: possibleEcho, at: frameStart,
+                                    possibleTransient: transient, previewShown: shown == .stopping, backgroundRMS: local ? seg.lastRms : nil)
                 d.samples += audioFrame
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
                 if speaking { d.targetRead = nil }
-                for p in sileroProbs { d.stop.noteSilero(p, threshold: SpeechGate.threshold, energy: energy) }
+                for p in sileroProbs { d.stop.noteSilero(p, threshold: SpeechGate.threshold, energy: energy, at: frameStart) }
                 if d.origin.isAutomatic {
                     let ready = d.checks.sourceReady
                     d.checks.observe(playback: playbackActive, independent: seg.heardIndependent)
@@ -2225,6 +2232,9 @@ final class Listener {
                 }
                 session.advanceStopCheck(sampleCount: rawFrame.count)
                 if finishStop(&d) { continue }
+                if case let .utterance(audio)? = event {
+                    d.stop.closeUtterance(audio.count, in: d.samples)
+                }
                 let closedCount: Int? = switch event {
                 case let .utterance(u)?, let .tail(u)?: u.count
                 default: nil
@@ -2232,6 +2242,8 @@ final class Listener {
                 let window = seg.stopWindow(for: d.samples.count, closed: closedCount)
                 let extended = closedCount.map { window.count > $0 } ?? false
                 let stopAudio: (u: [Float], heard: Transcript?, kind: String)? = switch event {
+                case _ where closedCount != nil && (extended || heardDuringAutomatic == nil)
+                    && !d.stop.shouldRecheckClosed(window.count, at: d.samples.count, energySilentFrames: seg.energySilent): nil
                 case .utterance? where extended, .tail? where extended:
                     (Array(d.samples.suffix(window.count)), nil, "utterance")
                 case let .utterance(u)?: (u, heardDuringAutomatic, "utterance")
@@ -2286,6 +2298,9 @@ final class Listener {
                 guard d.stop.shouldEnd(silent: silenceMs >= endSilence, atLimit: atLimit) else { continue }
                 let reason = atLimit ? "maxSeconds" : "\(silenceMs) ms silence"
                 MacDictationSession.trimSilence(&d.samples, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
+                if !atLimit, !d.origin.isAutomatic, d.action == nil, d.sticky == nil, d.stop.alignPreroll, d.samples.count > frameLen {
+                    d.samples.removeFirst(frameLen)
+                }
                 // A whole maxSeconds with no word Apple Speech and Whisper agreed on was the room, not a voice. Lift the floor
                 // as an idle over-cap head with no wake does; otherwise the next frame reads the same noise as speech and
                 // reopens a session at once, and the mic HUD never leaves (model: .claude/skills/verify-hud-noise).

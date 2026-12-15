@@ -60,5 +60,24 @@ for i in 0..<45 {
     }
 }
 check(firedAt, 44, "a late Silero release must not close a syllable that resumed")
+@MainActor func stopProbes(_ word: String, automatic: Bool = true, resume: Bool = false) async -> Int {
+    var cfg = config
+    cfg.stopWords = [word]
+    var seg = Segmenter(cfg: cfg)
+    var calls = 0
+    for i in 0..<15 {
+        _ = seg.push([Float](repeating: i < 10 ? 0.1 : 0, count: frameLen))
+        seg.noteVoice(i < 10 || (resume && i == 12) ? 0.9 : 0.02)
+        _ = await seg.recognizeProbe(automatic: automatic) { _ in
+            calls += 1
+            return Transcript(runs: [(word, 0, 0.3)])
+        }
+    }
+    return calls
+}
+check(await stopProbes("入力ストップ"), 1, "silence after a stop need not block the automatic recording on a wake probe")
+check(await stopProbes("入力ストップ", resume: true), 2, "quiet speech invalidates the bare stop")
+check(await stopProbes("入力ストップ", automatic: false), 3, "idle wake checks remain independent")
+check(await stopProbes("音声入"), 3, "retry a possible longer wake")
 if failures > 0 { exit(1) }
 print("PASS fresh, stale, changed, missing and ambiguous wake predictions")
