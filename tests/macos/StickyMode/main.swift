@@ -30,6 +30,7 @@ func field(_ role: String, app: String = "com.meta.endo", title: String? = "メ�
 check(field("AXButton") == .museEmpty, "Muse voice input is not a draft")
 check(field("AXButton", title: "メッセージ ファイルを添付") == .museEmpty, "no send after an ignored paste")
 check(field("AXButton", title: "メッセージ ファイルを添付\n送信") == .museDraft, "Muse switched to send")
+check(field("AXButton", title: "メッセージ ファイルを添付 メッセージを音声入力 送信") == .museDraft, "Muse while voice input fades into send")
 check(field("AXButton", app: "other") == nil, "another app's button")
 check(field("AXButton", title: "送信") == nil, "Muse send button")
 check(field("AXButton", title: nil) == nil, "missing Muse title")
