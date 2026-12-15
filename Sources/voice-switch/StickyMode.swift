@@ -33,7 +33,8 @@ public func stickyField(bundleID: String?, attribute: (String) -> Any?) -> Stick
         let title = attribute("AXTitle") as? String else { return nil }
   switch title.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") {
   case "メッセージ ファイルを添付", "メッセージ ファイルを添付 メッセージを音声入力": return .museEmpty
-  case "メッセージ ファイルを添付 送信": return .museDraft
+  // Why: Muse shows both buttons for about 150 ms while voice input fades into send.
+  case "メッセージ ファイルを添付 送信", "メッセージ ファイルを添付 メッセージを音声入力 送信": return .museDraft
   default: return nil
   }
 }
