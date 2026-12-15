@@ -104,6 +104,17 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(stop["kind"], "stop")
             self.assertEqual(stop["correct"], expected)
 
+    def test_room_noise_must_not_revoke_or_delay_a_stop(self):
+        start = [(600, "auto-open"), (1300, "phase\tautoRecording\t1290"), (3010, "phase\tstopping\t3000")]
+        end = [(3080, "cut\tStandaloneStop"), (3080, "phase\tended\t3060")]
+        for events, expected in [(start + end, True), (start[:-1] + end, True),
+                                 (start + [(3040, "phase\tautoRecording\t3030")] + end, False),
+                                 (start + [(3100, "cut\tStandaloneStop"), (3100, "phase\tended\t3090")], False),
+                                 (start + [(3080, "cut\tSilence"), end[-1]], False),
+                                 (start + end + end, False)]:
+            stop, = trial(*events, case="auto-room-stop")
+            self.assertEqual(stop["correct"], expected)
+
     def test_auto_preview_is_stable_and_does_not_count_as_capture(self):
         onset = [(560, "phase\twaiting\t540"), (562, "show\twaiting"), (565, "draw\twaiting")]
         capture = [(630, "auto-open"), (1230, "phase\tautoRecording\t1230")]

@@ -16,11 +16,13 @@
 E=$(mktemp -d .build/stop-noise.XXXXXX)
 echo "$E"
 python3 -B tests/voice-control/replay.py --audio-dir "$E/audio" \
-  --case fan-stop --case auto-click-stop > "$E/noise.jsonl"
+  --case fan-stop --case auto-click-stop --case auto-room-stop > "$E/noise.jsonl"
 python3 -B tests/voice-control/score.py "$E/noise.jsonl" > "$E/score.json"
 ```
 
-fan-stop は語末から2秒間の雑音が消える前に終了すること。auto-click-stop は語末の90ms後に4msの音を挿入する。いずれも cuts が StandaloneStop の1件だけで、stop 行の correct が真、body が expected_body に一致すること。draw_ms から anchor_ms を引き、100msの期限も独立に判定する。
+fan-stop は語末から2秒間の雑音が消える前に終了すること。auto-click-stop は語末の90ms後に4msの音を挿入する。auto-room-stop は「ストップ」の後に音量が30msごとに変わる環境音を2秒間流す。入力は実機と同じ100ms単位。候補を表示したら録音表示に戻らず、環境音が続いている間に終了すること。
+
+いずれも cuts が StandaloneStop の1件だけで、stop 行の correct が真、body が expected_body に一致すること。draw_ms から anchor_ms を引き、100msの期限も独立に判定する。
 
 ## Gotchas
 
