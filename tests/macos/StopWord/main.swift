@@ -281,6 +281,26 @@ func checkStopAfterClick() {
 }
 checkStopAfterClick()
 
+func checkTransientPreview() {
+    let id = UUID(), n = 6 * 16000
+    var stop = StopWordCheck()
+    stop.start(at: n)
+    stop.receive((id, 1, match(body)), session: id, generation: 1)
+    check(stop.shouldPreview(quietFrames: 2), "show the first stop")
+    stop.observeFrame(onset: true, speaking: true, possibleEcho: false, at: n, possibleTransient: true)
+    check(stop.shouldPreview(quietFrames: 0), "a weak transient must not flash the recording glyph")
+    check(stop.cut(sampleCount: n + frameLen, energySilentFrames: 9) == nil, "the old stop cannot finish")
+    var resumed = stop
+    resumed.observeFrame(onset: false, speaking: true, possibleEcho: false, at: n + frameLen)
+    check(!resumed.shouldPreview(quietFrames: 0), "a second voiced frame restores recording")
+    stop.observeFrame(onset: false, speaking: false, possibleEcho: false, at: n + frameLen)
+    stop.start(at: n + 2 * frameLen)
+    check(stop.shouldPreview(quietFrames: 1), "keep the stop visible while rechecking")
+    stop.receive((id, 1, nil), session: id, generation: 1)
+    check(!stop.shouldPreview(quietFrames: 2), "a failed recheck restores recording")
+}
+checkTransientPreview()
+
 func checkCorrectionAfterStop() {
     let id = UUID(), count = 72 * frameLen
     // 1.2 s speech, 210 ms gap, 450 ms correction, 300 ms silence.
