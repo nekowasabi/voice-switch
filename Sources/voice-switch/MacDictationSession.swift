@@ -328,6 +328,7 @@ package struct StopWordCheck {
     package var alignPreroll: Bool { continuation == .align }
 
     private var unverifiedOnset: Int?
+    private var recheckingPreview = false
     private var match: StopWordMatch?
     private var sileroSawVoice = false
     private var sileroSilentMs = 0
@@ -348,6 +349,7 @@ package struct StopWordCheck {
     package mutating func receive(_ result: Result, session: UUID, generation: Int) {
         guard pending, result.session == session, result.generation == generation else { return }
         pending = false
+        defer { if !heard { recheckingPreview = false } }
         // Why: even a new recognition can repeat a stop word from before speech resumed.
         if let tail = result.match?.tail, checkedSamples - tail <= resumedAt { return }
         match = result.match
@@ -364,6 +366,7 @@ package struct StopWordCheck {
         if continuation == .align { continuation = .none }
         if heard, sample != nil { continuation = .resumed }
         if let sample { resumedAt = sample }
+        if unverifiedOnset == nil { recheckingPreview = false }
         pending = false
         match = nil
         sileroSilentMs = 0
@@ -383,12 +386,14 @@ package struct StopWordCheck {
     }
 
     package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int,
-                                       possibleTransient: Bool = false, backgroundRMS: Float? = nil) {
+                                       possibleTransient: Bool = false, previewShown: Bool = false, backgroundRMS: Float? = nil) {
         if let start = unverifiedOnset {
             unverifiedOnset = nil
             if speaking { resumeSpeech(at: start) }
         }
         if onset {
+            // Why: a transient invalidates the cut, but need not flash the recording glyph during revalidation.
+            recheckingPreview = possibleTransient && previewShown && heard
             let requiresFreshRecognition = (possibleEcho && heard) || (possibleTransient && (pending || heard))
             unverifiedOnset = requiresFreshRecognition ? sample : nil
             resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
@@ -423,7 +428,7 @@ package struct StopWordCheck {
     }
 
     package func shouldPreview(quietFrames: Int) -> Bool {
-        heard && (quietFrames >= 2 || sileroQuiet)
+        (heard && (quietFrames >= 2 || sileroQuiet)) || (recheckingPreview && (unverifiedOnset != nil || pending || heard))
     }
 
     package func shouldRecheckClosed(_ count: Int, at sampleCount: Int, energySilentFrames: Int) -> Bool {

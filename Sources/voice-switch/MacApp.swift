@@ -2183,7 +2183,7 @@ final class Listener {
                 let frameStart = d.heardSpeech ? d.samples.count : 0
                 d.stop.observeFrame(onset: onset, speaking: speaking || (!playbackActive && detectedVoice),
                                     possibleEcho: possibleEcho, at: frameStart,
-                                    possibleTransient: transient, backgroundRMS: local ? seg.lastRms : nil)
+                                    possibleTransient: transient, previewShown: shown == .stopping, backgroundRMS: local ? seg.lastRms : nil)
                 d.samples += audioFrame
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
