@@ -170,11 +170,19 @@ func checkTiming() {
     receive(match(punctuated))
     check(cut(2, 64) == nil && cut(2, 96) == n, "only a standalone command with both end signals can finish at 90 ms")
     stop.start(at: n)
-    receive(nil)
+    receive(match(predicted, tailMs: 0))
+    check(!stop.shouldProbe(sampleCount: n + frameLen, energySilentFrames: 2, sileroWasQuiet: false, skipping: false),
+          "one extra quiet frame is not enough for a new probe")
+    check(stop.shouldProbe(sampleCount: n + 2 * frameLen, energySilentFrames: 3, sileroWasQuiet: false, skipping: false),
+          "retry an unconfirmed final syllable on the third quiet frame")
     check(cut(8, 96) == nil, "a new miss supersedes the candidate")
     check(stop.shouldProbe(sampleCount: n + 480, energySilentFrames: 1, sileroWasQuiet: false, skipping: true), "start on the first quiet frame after a miss")
     check(!stop.shouldProbe(sampleCount: n + 1440, energySilentFrames: 0, sileroWasQuiet: false, skipping: true), "throttle steady noise")
     check(stop.shouldProbe(sampleCount: n + 1920, energySilentFrames: 0, sileroWasQuiet: false, skipping: true), "allow the next 30 ms tick after 100 ms")
+    stop.start(at: 4 * 16000)
+    receive(nil)
+    check(!stop.shouldProbe(sampleCount: 4 * 16000 + 2 * frameLen, energySilentFrames: 3, sileroWasQuiet: false, skipping: false),
+          "long recordings already have time to retry during the correction interval")
     stop.start(at: n)
     receive(match(Transcript(runs: [("入力ストップ", 0.0, 1.03)])))
     check(cut(2, 96) == n, "dual silence can locate an end stretched to the window edge")
