@@ -668,7 +668,7 @@ private func stickyAttribute(_ element: AXUIElement, _ key: String) -> CFTypeRef
                 element = el
             } else {
                 field = stickyField(bundleID: bundle) { stickyAttribute(el, $0) }
-                if field != nil {
+                if field != nil, field != .museBusy {
                     kind = .field
                     element = el
                     var win: CFTypeRef?

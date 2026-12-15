@@ -22,6 +22,8 @@ public enum StickyField {
   case text
   case museEmpty
   case museDraft
+  /// The composer while Muse answers: no send button, and a button other than voice input.
+  case museBusy
 }
 
 public func stickyField(bundleID: String?, attribute: (String) -> Any?) -> StickyField? {
@@ -35,6 +37,7 @@ public func stickyField(bundleID: String?, attribute: (String) -> Any?) -> Stick
   case "メッセージ ファイルを添付", "メッセージ ファイルを添付 メッセージを音声入力": return .museEmpty
   // Why: Muse shows both buttons for about 150 ms while voice input fades into send.
   case "メッセージ ファイルを添付 送信", "メッセージ ファイルを添付 メッセージを音声入力 送信": return .museDraft
+  case let other where other.hasPrefix("メッセージ ファイルを添付 ") && !other.contains("送信"): return .museBusy
   default: return nil
   }
 }
@@ -46,16 +49,16 @@ public enum StickyKey { case paste, enter }
   _ state: StickyState, captured: StickyField, enter: Bool,
   read: () -> StickyField?, post: (StickyKey) -> Bool
 ) async -> StickyState {
-  func confirmed(_ expected: StickyField) async -> Bool {
+  func confirmed(_ expected: StickyField...) async -> Bool {
     for _ in 0..<12 {
       guard let field = read() else { return false }
-      if field == expected { return true }
+      if expected.contains(field) { return true }
       try? await Task.sleep(nanoseconds: 40_000_000)
     }
     return false
   }
 
-  guard state.kind == .field, stickyMayPaste(state), captured != .museDraft,
+  guard state.kind == .field, stickyMayPaste(state), captured == .text || captured == .museEmpty,
         read() == captured, post(.paste) else { return stickyStep(state, .pasteFail) }
   try? await Task.sleep(nanoseconds: 80_000_000)
   if captured == .museEmpty, !(await confirmed(.museDraft)) { return stickyStep(state, .pasteFail) }
@@ -63,7 +66,8 @@ public enum StickyKey { case paste, enter }
   guard enter else { return stickyStep(pasted, .enterOk) }
   guard stickyMayEnter(pasted), read() == (captured == .text ? .text : .museDraft), post(.enter)
   else { return stickyStep(pasted, .enterFail) }
-  if captured == .museEmpty, !(await confirmed(.museEmpty)) { return stickyStep(pasted, .enterFail) }
+  // Why: Muse starts answering at once, so the composer can stay busy for seconds before it looks empty again.
+  if captured == .museEmpty, !(await confirmed(.museEmpty, .museBusy)) { return stickyStep(pasted, .enterFail) }
   return stickyStep(pasted, .enterOk)
 }
 

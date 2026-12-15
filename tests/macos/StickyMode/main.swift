@@ -31,6 +31,9 @@ check(field("AXButton") == .museEmpty, "Muse voice input is not a draft")
 check(field("AXButton", title: "メッセージ ファイルを添付") == .museEmpty, "no send after an ignored paste")
 check(field("AXButton", title: "メッセージ ファイルを添付\n送信") == .museDraft, "Muse switched to send")
 check(field("AXButton", title: "メッセージ ファイルを添付 メッセージを音声入力 送信") == .museDraft, "Muse while voice input fades into send")
+check(field("AXButton", title: "メッセージ ファイルを添付 停止") == .museBusy
+  && field("AXButton", title: "メッセージ ファイルを添付 メッセージを音声入力 停止") == .museBusy, "Muse answering is neither empty nor a draft")
+check(field("AXButton", title: "メッセージ ファイルを添付 停止 送信") == nil, "an unknown button beside send")
 check(field("AXButton", app: "other") == nil, "another app's button")
 check(field("AXButton", title: "送信") == nil, "Muse send button")
 check(field("AXButton", title: nil) == nil, "missing Muse title")
@@ -61,6 +64,10 @@ await checkDelivery("lost target never sends", afterPaste: nil, keys: [.paste], 
 await checkDelivery("existing draft stays untouched", captured: .museDraft, afterPaste: nil, keys: [], phase: .fellBack)
 await checkDelivery("confirmed paste only", enter: false, afterPaste: .museDraft, keys: [.paste], phase: .delivered)
 await checkDelivery("confirmed send", afterPaste: .museDraft, keys: [.paste, .enter], phase: .delivered)
+await checkDelivery("Muse answering right after Return is sent", afterPaste: .museDraft, afterEnter: .museBusy,
+                    keys: [.paste, .enter], phase: .delivered)
+await checkDelivery("busy after paste never sends", afterPaste: .museBusy, keys: [.paste], phase: .fellBack)
+await checkDelivery("busy composer stays untouched", captured: .museBusy, afterPaste: nil, keys: [], phase: .fellBack)
 await checkDelivery("native field", captured: .text, afterPaste: .text, keys: [.paste, .enter], phase: .delivered)
 
 for bundle in ["com.mitchellh.ghostty", "com.github.wez.wezterm", "com.googlecode.iterm2", "com.apple.Terminal"] {
