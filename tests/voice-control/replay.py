@@ -248,10 +248,8 @@ def grade(case, anchors, duration, output):
         if kind == "stop" and case in ("auto-click-stop", "auto-room-stop"):
             correct = (correct and not early and not openings and len(captures) == 1
                        and captures[0] < anchor and cuts == ["StandaloneStop"])
-            if case == "auto-room-stop":
-                correct = correct and state["decision_ms"] < duration
-                if previews:
-                    correct = correct and phases.index(state) == phases.index(previews[0]) + 1
+            if case == "auto-room-stop" and previews:
+                correct = correct and phases.index(state) == phases.index(previews[0]) + 1
         elif kind == "stop":
             correct = correct and not early and len(openings) == 1 and openings[0]["decision_ms"] < state["decision_ms"]
             if case == "fan-stop":
@@ -263,6 +261,9 @@ def grade(case, anchors, duration, output):
         if kind == "wake" and case == "auto-wake":
             correct = (correct and len(captures) == len(listening) == 1
                        and listening[0]["decision_ms"] <= captures[0] < state["decision_ms"])
+        # Why: a stop after the noise ends only proves the listener can stop in quiet.
+        if kind == "stop" and case in ("fan-stop", "auto-room-stop"):
+            correct = correct and duration is not None and state["decision_ms"] < duration
         rows.append(dict(kind=kind, correct=correct if complete else None, anchor_ms=anchor,
                          last_recognition_ms=recognized, last_recognition=text,
                          confirmed_ms=state.get("decision_ms") if complete and correct and not early else None,

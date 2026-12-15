@@ -104,6 +104,14 @@ class ReplayTests(unittest.TestCase):
             self.assertEqual(stop["kind"], "stop")
             self.assertEqual(stop["correct"], expected)
 
+    def test_fan_stop_must_be_decided_while_the_fan_is_running(self):
+        for ms, expected in [(3099, True), (3100, False), (3370, False)]:
+            with self.subTest(ms=ms):
+                _, stop = trial((560, "phase\twaiting\t540"), (ms, "cut\tStandaloneStop"),
+                                (ms, "phase\tended\t3090"), case="fan-stop")
+                self.assertEqual(stop["correct"], expected)
+                self.assertEqual(stop["confirmed_ms"], ms if expected else None)
+
     def test_room_noise_must_not_revoke_or_delay_a_stop(self):
         start = [(600, "auto-open"), (1300, "phase\tautoRecording\t1290"), (3010, "phase\tstopping\t3000")]
         end = [(3080, "cut\tStandaloneStop"), (3080, "phase\tended\t3060")]

@@ -124,7 +124,7 @@ Wait ==
      THEN pc' = "post" /\ UNCHANGED <<front, notesFocus, pane, closed, kind, cap, intent, pastes, landed, entered>>
      ELSE Fallback
 
-\* guard stillTarget(), postKey(0x09, flags: .maskCommand). One step: assumption A1 in SKILL.md.
+\* stillTarget() && postKey(0x09, flags: .maskCommand). One step: assumption A1 in SKILL.md.
 Post ==
   /\ pc = "post"
   /\ IF StillTarget
@@ -134,7 +134,7 @@ Post ==
           /\ UNCHANGED <<front, notesFocus, pane, closed, kind, cap, intent, entered>>
      ELSE Fallback
 
-\* if !session.enter { no key } else if stillTarget(), postKey(0x24) { Return } else { enterFail }
+\* stickyDeliverField gates Return, then stillTarget() && postKey(0x24, flags: []).
 Enter ==
   /\ pc = "enter"
   /\ pc' \in {"done", "withheld"}

@@ -45,8 +45,8 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 | `TmuxPaste` / `TmuxEnter` | `stickyPasteToPane` (`load-buffer`, `paste-buffer -p -d -t <pane>`), then `send-keys -t <pane> Enter` only if `session.enter` |
 | `Activate` | `_ = target.activate()` (may or may not bring the app forward) |
 | `Wait` | `guard await stickyFrontIs(session.pid), stickyFocusIs(session.pid, element)` |
-| `Post` | `guard stillTarget(), postKey(0x09, flags: .maskCommand)` |
-| `Enter` | The same approval and a fresh `stillTarget()` check after the paste, immediately before Return |
+| `Post` | `stickyDeliverField` から `stillTarget() && postKey(0x09, flags: .maskCommand)` を呼ぶ |
+| `Enter` | 送信許可と貼り付け結果を確認し、Return 直前に再び `stillTarget()` を検査する。Muse の下書きの変化は Swift の試験で扱う |
 | `Here` | CGEvent goes to `.cghidEventTap`, so it lands in the frontmost app's focused element, and in a terminal in the active tmux pane |
 
 ## Assumptions and scope
