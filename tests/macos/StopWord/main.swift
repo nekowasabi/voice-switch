@@ -112,6 +112,17 @@ func checkRelease() {
     stop.start(at: 22000)
     stop.receive((id, 1, nil), session: id, generation: 1)
     check(!due(22480), "do not start an extra check on every fading frame")
+    let speech = [Float](repeating: 0.1, count: 67 * frameLen)
+    let quiet = [Float](repeating: 0, count: frameLen)
+    var earlier = stop, withVoice = stop, ordinary = StopWordCheck()
+    earlier.closeUtterance(speech.count, in: quiet + quiet + speech)
+    withVoice.closeUtterance(speech.count, in: Array(quiet.dropLast()) + [0.1] + speech)
+    ordinary.closeUtterance(speech.count, in: quiet + speech)
+    check(!earlier.alignPreroll && !withVoice.alignPreroll && !ordinary.alignPreroll, "preserve previous words and ordinary preroll")
+    stop.closeUtterance(speech.count, in: quiet + speech)
+    check(stop.alignPreroll, "align a revoked stop with the single closed utterance")
+    stop.resumeSpeech(at: speech.count + frameLen)
+    check(!stop.alignPreroll, "a second utterance retains the full recording")
 }
 checkRelease()
 
