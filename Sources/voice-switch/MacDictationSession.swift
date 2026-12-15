@@ -329,6 +329,7 @@ package struct StopWordCheck {
 
     private var unverifiedOnset: Int?
     private var recheckingPreview = false
+    private var quietBeforeTransient = false
     private var match: StopWordMatch?
     private var sileroSawVoice = false
     private var sileroSilentMs = 0
@@ -365,7 +366,10 @@ package struct StopWordCheck {
     package mutating func resumeSpeech(at sample: Int? = nil) {
         if continuation == .align { continuation = .none }
         if heard, sample != nil { continuation = .resumed }
-        if let sample { resumedAt = sample }
+        if let sample {
+            resumedAt = sample
+            quietBeforeTransient = false
+        }
         if unverifiedOnset == nil { recheckingPreview = false }
         pending = false
         match = nil
@@ -393,8 +397,9 @@ package struct StopWordCheck {
         }
         if onset {
             // Why: a transient invalidates the cut, but need not flash the recording glyph during revalidation.
-            recheckingPreview = possibleTransient && previewShown && heard
+            recheckingPreview = possibleTransient && previewShown && (heard || (pending && recheckingPreview))
             let requiresFreshRecognition = (possibleEcho && heard) || (possibleTransient && (pending || heard))
+            if possibleTransient && requiresFreshRecognition && sileroQuiet { quietBeforeTransient = true }
             unverifiedOnset = requiresFreshRecognition ? sample : nil
             resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
         }
@@ -412,9 +417,10 @@ package struct StopWordCheck {
         if p < 0.1, sileroSawVoice { background?.quietMs += 32 } else { background = nil }
         if p >= threshold {
             // Silero often stays high after the last syllable. Only new speech invalidates a quiet candidate.
-            if !sileroSawVoice || energy || sileroSilentMs > 0 {
+            if !sileroSawVoice || energy || sileroSilentMs > 0 || quietBeforeTransient {
                 // Why: steady noise can mask the energy onset of a correction.
-                resumeSpeech(at: sileroQuiet ? sample : nil)
+                resumeSpeech(at: sileroQuiet || quietBeforeTransient ? sample : nil)
+                quietBeforeTransient = false
             }
             sileroSawVoice = true
         } else if p < 0.35, sileroSawVoice {
