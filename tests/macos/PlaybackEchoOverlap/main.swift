@@ -26,6 +26,17 @@ for frame in 0..<warmup {
     precondition(result.playbackSuppressed)
 }
 
+// A local vowel can resemble a different part of the reference for one frame.
+var mixed = primed
+for frame in warmup..<(warmup + 3) {
+    let range = frame * size..<(frame + 1) * size
+    let local = range.map { frame < warmup + 2 ? voice[$0] : 0 }
+    let other = range.map { frame > warmup ? 0.5 * reference[$0 - 3500] : 0 }
+    let mic = range.enumerated().map { n, i in 0.08 * echo(i - 1379) + local[n] + other[n] }
+    _ = mixed.process(mic: mic, ref: Array(reference[range]))
+    precondition(mixed.independent == (frame < warmup + 2), "preserve local voice, not the new echo path alone")
+}
+
 // A device switch may leave the old output in flight. A full reset must forget it.
 let silent = [Float](repeating: 0, count: size)
 let tail = (0..<size).map { 0.2 * echo(warmup * size + $0 - 3011) }
