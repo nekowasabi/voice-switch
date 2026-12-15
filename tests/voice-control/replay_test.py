@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from replay import CONFIG, ROOT, grade
+from replay import CONFIG, ROOT, grade, write_wav
 
 
 def trial(*events, complete=True, case="separate"):
@@ -94,6 +94,35 @@ class ReplayTests(unittest.TestCase):
         missing, = trial((570, "auto-open"), (570, "phase\twaiting\t570"), case="auto")
         self.assertFalse(missing["correct"])
 
+    def test_stop_with_an_impulse_needs_one_automatic_capture_and_stop_cut(self):
+        events = [(600, "auto-open"), (1300, "phase\tautoRecording\t1290"),
+                  (3300, "cut\tStandaloneStop"), (3300, "phase\tended\t3300")]
+        for data, expected in [(events, True), (events[1:], False),
+                               (events + [(3340, "cut\tSilence")], False),
+                               (events[:2] + [(5500, "cut\tSilence")], False)]:
+            stop, = trial(*data, case="auto-click-stop")
+            self.assertEqual(stop["kind"], "stop")
+            self.assertEqual(stop["correct"], expected)
+
+    def test_fan_stop_must_be_decided_while_the_fan_is_running(self):
+        for ms, expected in [(3099, True), (3100, False), (3370, False)]:
+            with self.subTest(ms=ms):
+                _, stop = trial((560, "phase\twaiting\t540"), (ms, "cut\tStandaloneStop"),
+                                (ms, "phase\tended\t3090"), case="fan-stop")
+                self.assertEqual(stop["correct"], expected)
+                self.assertEqual(stop["confirmed_ms"], ms if expected else None)
+
+    def test_room_noise_must_not_revoke_or_delay_a_stop(self):
+        start = [(600, "auto-open"), (1300, "phase\tautoRecording\t1290"), (3010, "phase\tstopping\t3000")]
+        end = [(3080, "cut\tStandaloneStop"), (3080, "phase\tended\t3060")]
+        for events, expected in [(start + end, True), (start[:-1] + end, True),
+                                 (start + [(3040, "phase\tautoRecording\t3030")] + end, False),
+                                 (start + [(3100, "cut\tStandaloneStop"), (3100, "phase\tended\t3090")], False),
+                                 (start + [(3080, "cut\tSilence"), end[-1]], False),
+                                 (start + end + end, False)]:
+            stop, = trial(*events, case="auto-room-stop")
+            self.assertEqual(stop["correct"], expected)
+
     def test_auto_preview_is_stable_and_does_not_count_as_capture(self):
         onset = [(560, "phase\twaiting\t540"), (562, "show\twaiting"), (565, "draw\twaiting")]
         capture = [(630, "auto-open"), (1230, "phase\tautoRecording\t1230")]
@@ -140,6 +169,22 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(quote["false_stops"], 1)
         wake, _ = trial((540, "phase\twaiting\t510"), case="inline")
         self.assertFalse(wake["correct"])
+
+    @unittest.skipUnless((ROOT / ".build/release/voice-switch").is_file(), "requires the macOS release build")
+    def test_100ms_tap_keeps_fractional_frames_between_bursts(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / ".build") as home:
+            config, audio = Path(home) / "config.json", Path(home) / "silence.wav"
+            config.write_text(json.dumps(CONFIG))
+            write_wav(str(audio), [0] * 4960)
+            env = {"HOME": home, "CFFIXED_USER_HOME": home, "VOICE_SWITCH_CONFIG": str(config), "SIMULATE_CHUNK_MS": "100"}
+            run = subprocess.run([ROOT / ".build/release/voice-switch", "--simulate", audio, "replay"],
+                                 env=env, text=True, capture_output=True, timeout=15, check=True)
+            events = [s.split("\t") for s in run.stdout.splitlines() if s.startswith("replay\t")]
+            start = next(int(e[1]) for e in events if e[2] == "begin")
+            drained = next(int(e[1]) for e in events if e[2] == "drained")
+            # 310 ms + the listener's 5 s tail completes in burst 54, not 59 bursts of 90 ms.
+            self.assertGreaterEqual(drained - start, 5_400_000_000)
+            self.assertEqual([int(e[3]) for e in events if e[2] == "burst"][:4], [0, 3, 6, 10])
 
     @unittest.skipUnless((ROOT / ".build/release/voice-switch").is_file(), "requires the macOS release build")
     def test_replay_rejects_unsafe_settings_before_opening_audio(self):

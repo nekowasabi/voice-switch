@@ -249,9 +249,10 @@ public final class TriageService {
         guard !body.isEmpty else { return .blocked }
         let punctuated = gap.contains(where: punctuation.contains)
         let topics = ["の", "を", "について", "に関", "とは", "って"]
-        if !punctuated, topics.contains(where: body.hasPrefix) { return .unspecified }
-        let indirect = !punctuated && (body.hasPrefix("に") || body.hasPrefix("へ"))
-        let afterName = indirect ? body.dropFirst().drop(while: \.isWhitespace) : body
+        // Why: a topic can precede a different addressee. Check the remaining request before choosing a default.
+        let topic = punctuated ? nil : topics.first(where: body.hasPrefix)
+        let indirect = !punctuated && topic == nil && (body.hasPrefix("に") || body.hasPrefix("へ"))
+        let afterName = body.dropFirst(topic?.count ?? (indirect ? 1 : 0)).drop(while: \.isWhitespace)
         let request = afterName.drop { $0.isWhitespace || punctuation.contains($0) }
         if body.range(of: #"^(?:じゃな|ではな|でなく|以外)"#, options: .regularExpression) != nil {
             return .blocked
@@ -269,7 +270,12 @@ public final class TriageService {
             }
             if after.isEmpty || after.first?.isWhitespace == true || after.hasPrefix("に") || after.hasPrefix("へ") { return .blocked }
         }
-        guard indirect || !gap.isEmpty else { return .unspecified }
+        if topic != nil { return .unspecified }
+        guard indirect || !gap.isEmpty else {
+            // Why: polishing can drop the comma after a call name. Never redirect that request to Muse.
+            let longerWord = name.last?.isASCII == true && body.first?.isASCII == true && body.first?.isLetter == true
+            return museKinds.isEmpty || longerWord ? .unspecified : .blocked
+        }
         guard !request.isEmpty, !Self.withdrawn(request) else { return .blocked }
         if indirect, request.startIndex == afterName.startIndex {
             // Why: the polite ending of a query about a service does not make that service its recipient.

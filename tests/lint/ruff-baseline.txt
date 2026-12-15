@@ -550,7 +550,6 @@ scripts/wake_latency_eval.py:D103:Missing docstring in public function:def say(t
 scripts/wake_latency_eval.py:D103:Missing docstring in public function:def segments(samples, floor=0.005):
 scripts/wake_latency_eval.py:D103:Missing docstring in public function:def write_wav(path, samples):
 scripts/wake_latency_eval.py:E501:Line too long (100 > 88):ap.add_argument("--audio-dir", default=os.path.join(here, "..", ".build", "wake-eval", "audio"))
-scripts/wake_latency_eval.py:E501:Line too long (102 > 88):# detected: a late wake still records the speech; a missed one loses it, so they are tracked apart
 scripts/wake_latency_eval.py:E501:Line too long (102 > 88):ap.add_argument("--binary", default=os.path.join(here, "..", ".build", "release", "voice-switch"))
 scripts/wake_latency_eval.py:E501:Line too long (103 > 88):SENT = ["明日の会議の議事録をまとめてください", "このメールに返信して", "テストを全部実行してください",
 scripts/wake_latency_eval.py:E501:Line too long (103 > 88):cases.append({"id": cid, "path": path, "kind": "nonwake", "text": text, "split": split,
@@ -578,7 +577,6 @@ scripts/wake_latency_eval.py:E501:Line too long (173 > 88):trace = [{"role": "us
 scripts/wake_latency_eval.py:E501:Line too long (91 > 88):write_wav(path, add_lead_and_noise(s, noisy, zlib.crc32(cid.encode())))
 scripts/wake_latency_eval.py:E501:Line too long (93 > 88):"tags": [c["kind"], c["prosody"], "noisy" if c["noisy"] else "clean"],
 scripts/wake_latency_eval.py:E501:Line too long (93 > 88):for ci, (kind, sep) in enumerate([("comma", "、"), ("pause", " [[slnc 800]] ")]):
-scripts/wake_latency_eval.py:E501:Line too long (93 > 88):wake-* : pass iff a wake-ish verdict exists and (decision - wake_end) <= target ms, where
 scripts/wake_latency_eval.py:E501:Line too long (93 > 88):{"role": "assistant", "content": json.dumps(v, ensure_ascii=False)}]
 scripts/wake_latency_eval.py:E501:Line too long (94 > 88):out = [max(-32768, min(32767, int(v + rnd.gauss(0, NOISE_RMS * 32768)))) for v in out]
 scripts/wake_latency_eval.py:E501:Line too long (94 > 88):out = subprocess.run([binary, "--check", *paths], env=env, capture_output=True, text=True)

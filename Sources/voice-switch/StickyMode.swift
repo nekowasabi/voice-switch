@@ -18,6 +18,59 @@ public enum StickyKind: Hashable {
   case noField
 }
 
+public enum StickyField {
+  case text
+  case museEmpty
+  case museDraft
+  /// The composer while Muse answers: no send button, and a button other than voice input.
+  case museBusy
+}
+
+public func stickyField(bundleID: String?, attribute: (String) -> Any?) -> StickyField? {
+  guard let role = attribute("AXRole") as? String else { return nil }
+  if role == "AXTextField" || role == "AXTextArea" { return .text }
+  // Why: Muse exposes the whole composer as a button. Its final action changes when a draft exists.
+  guard bundleID == "com.meta.endo", role == "AXButton", attribute("AXEnabled") as? Bool == true,
+        (attribute("AXDOMClassList") as? [String])?.contains("cursor-text") == true,
+        let title = attribute("AXTitle") as? String else { return nil }
+  switch title.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ") {
+  case "メッセージ ファイルを添付", "メッセージ ファイルを添付 メッセージを音声入力": return .museEmpty
+  // Why: Muse shows both buttons for about 150 ms while voice input fades into send.
+  case "メッセージ ファイルを添付 送信", "メッセージ ファイルを添付 メッセージを音声入力 送信": return .museDraft
+  case let other where other.hasPrefix("メッセージ ファイルを添付 ") && !other.contains("送信"): return .museBusy
+  default: return nil
+  }
+}
+
+public enum StickyKey { case paste, enter }
+
+// Why: posting a key only queues an event. Muse must change from empty to draft before Return is safe.
+@MainActor public func stickyDeliverField(
+  _ state: StickyState, captured: StickyField, enter: Bool,
+  read: () -> StickyField?, post: (StickyKey) -> Bool
+) async -> StickyState {
+  func confirmed(_ expected: StickyField...) async -> Bool {
+    for _ in 0..<12 {
+      guard let field = read() else { return false }
+      if expected.contains(field) { return true }
+      try? await Task.sleep(nanoseconds: 40_000_000)
+    }
+    return false
+  }
+
+  guard state.kind == .field, stickyMayPaste(state), captured == .text || captured == .museEmpty,
+        read() == captured, post(.paste) else { return stickyStep(state, .pasteFail) }
+  try? await Task.sleep(nanoseconds: 80_000_000)
+  if captured == .museEmpty, !(await confirmed(.museDraft)) { return stickyStep(state, .pasteFail) }
+  let pasted = stickyStep(state, .pasteOk)
+  guard enter else { return stickyStep(pasted, .enterOk) }
+  guard stickyMayEnter(pasted), read() == (captured == .text ? .text : .museDraft), post(.enter)
+  else { return stickyStep(pasted, .enterFail) }
+  // Why: Muse starts answering at once, so the composer can stay busy for seconds before it looks empty again.
+  if captured == .museEmpty, !(await confirmed(.museEmpty, .museBusy)) { return stickyStep(pasted, .enterFail) }
+  return stickyStep(pasted, .enterOk)
+}
+
 public func stickyCaptureKind(_ field: StickyKind, bundleID: String?, panes: Set<String>, windows: Int) -> StickyKind {
   if field == .secure { return .secure }
   // Why: all tmux panes share a terminal's AX element. Its identity cannot confirm a pane after a switch.

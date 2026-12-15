@@ -212,7 +212,7 @@ public struct Segmenter {
     }
 
     /// Only silence may be added to an already recognized bare word. A miss gets a fresh second probe.
-    public mutating func recognizeProbe(_ recognize: ([Float]) async throws -> Transcript) async rethrows
+    public mutating func recognizeProbe(automatic: Bool = false, _ recognize: ([Float]) async throws -> Transcript) async rethrows
         -> (samples: [Float], transcript: Transcript, reused: Bool)? {
         guard let samples = probe() else { return nil }
         if let pendingBare { return (samples, pendingBare, true) }
@@ -226,7 +226,16 @@ public struct Segmenter {
         }
         if energySilent > 0, heldGap || rechecking || silent > 0 || (voiceSilentMs ?? 0) > 0 {
             let text = tr.text
-            if wakeSets(cfg).contains(where: { $0.words.map(normalize).contains(text) }) { pendingBare = tr }
+            let wakes = wakeSets(cfg).flatMap(\.words).map(normalize)
+            if wakes.contains(text) {
+                pendingBare = tr
+            } else if automatic, silent > 0, (voiceSilentMs ?? 0) > 0,
+                      let stops = cfg.stopWords, stops.map(normalize).contains(text),
+                      !wakes.contains(where: { $0.hasPrefix(text) || text.hasPrefix($0) }),
+                      stopWordStart(tr, stopWords: stops) == 0 {
+                // Why: synchronous wake retries can delay the separate stop decision throughout this gap.
+                pendingBare = tr
+            }
         }
         if heldGap { return nil }
         return (samples, tr, false)

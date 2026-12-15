@@ -709,7 +709,7 @@ scripts/wake_latency_eval.py:reportUnknownParameterType:Type of parameter "targe
 scripts/wake_latency_eval.py:reportUnknownParameterType:Type of parameter "text" is unknown:def say(text, rate, pitch, path):
 scripts/wake_latency_eval.py:reportUnknownParameterType:Type of parameter "vdir" is unknown:def regrade(vdir, cases, target):
 scripts/wake_latency_eval.py:reportUnknownParameterType:Type of parameter "verdicts" is unknown:def grade(case, verdicts, target):
-scripts/wake_latency_eval.py:reportUnknownVariableType:Return type, "dict[str, int | Unknown]", is partially unknown:return {"pass": 1 if latency <= target else 0, "detected": 1, "latency_ms": latency}
+scripts/wake_latency_eval.py:reportUnknownVariableType:Return type, "dict[str, int | Unknown]", is partially unknown:return {"pass": passed, "detected": 1, "latency_ms": latency}
 scripts/wake_latency_eval.py:reportUnknownVariableType:Return type, "list[Unknown]", is partially unknown:return cases
 scripts/wake_latency_eval.py:reportUnknownVariableType:Return type, "list[Unknown]", is partially unknown:return segs
 scripts/wake_latency_eval.py:reportUnknownVariableType:Return type, "list[int] | Unknown", is partially unknown:return out

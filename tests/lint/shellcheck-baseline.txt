@@ -672,7 +672,6 @@
 .claude/skills/verify-sticky-mode/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "== break =="; sh "$dir/break.sh"
 .claude/skills/verify-sticky-mode/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "== finding F1 =="; sh "$dir/finding.sh"
 .claude/skills/verify-sticky-mode/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "== tlc =="; sh "$dir/check.sh"
-.claude/skills/verify-sticky-mode/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "WARN path: no tmux in the app's PATH ($app_path) or the install locations; sticky in a tmux pane takes the field path (F1)"
 .claude/skills/verify-sticky-mode/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:exit "$ok"
 .claude/skills/verify-sticky-mode/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:export PATH="$HOME/swift/usr/bin:$HOME/.local/bin:$PATH"
 .claude/skills/verify-sticky-mode/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:export PATH="$HOME/swift/usr/bin:$HOME/.local/bin:$PATH"

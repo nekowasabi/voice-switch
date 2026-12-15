@@ -49,6 +49,7 @@ step "sticky anchors (model to code)" sh .claude/skills/verify-sticky-mode/ancho
 # Why: f4bf3e9 cut minVoiceSeconds below the blip and the cfg kept the old order until a0f50a5; needs no Java.
 step "hud blip cfg order (model to code)" python3 .claude/skills/verify-hud-blip/order.py
 model "voice control statecharts and Swift traces" python3 tests/voice-control/check.py
+model "stop-word deadline and recovery" python3 -B .claude/skills/verify-stop-word/verify.py models
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
 # side-by-side steps: verify-meet-pause-windows failed (exit 150) when started beside the other TLC runs on 2026-11-23.
 model "tla+ send path" sh .claude/skills/verify-triage-execution/check.sh design

@@ -77,8 +77,9 @@ struct TargetCommand: Equatable {
         end = min(samples.count, end + 960)
         let count = min(end, 16000) / 4
         guard count >= 200 else { return false }
-        let audio = stride(from: end - count * 4, to: end, by: 4).map { i in
-            Double(samples[i] + samples[i + 1] + samples[i + 2] + samples[i + 3]) / 4
+        let audio = stride(from: end - count * 4, to: end, by: 4).map { (i: Int) -> Double in
+            let sum: Float = samples[i] + samples[i + 1] + samples[i + 2] + samples[i + 3]
+            return Double(sum) / 4
         }
         // At 4 kHz, use 50 ms windows every 10 ms. Skip unvoiced endings and trailing silence.
         var voiced: [(frame: Int, hz: Double)] = []

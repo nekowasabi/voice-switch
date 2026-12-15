@@ -14,6 +14,62 @@ func run(_ s: StickyState, _ events: StickyEvent...) -> StickyState {
 let off = StickyState.initial(on: false)
 let on = StickyState.initial(on: true)
 
+func field(_ role: String, app: String = "com.meta.endo", title: String? = "メッセージ ファイルを添付 メッセージを音声入力",
+           classes: [String] = ["flex", "cursor-text"], enabled: Bool = true) -> StickyField? {
+  stickyField(bundleID: app) { key in
+    switch key {
+    case "AXRole": return role
+    case "AXTitle": return title
+    case "AXDOMClassList": return classes
+    case "AXEnabled": return enabled
+    default: return nil
+    }
+  }
+}
+
+check(field("AXButton") == .museEmpty, "Muse voice input is not a draft")
+check(field("AXButton", title: "メッセージ ファイルを添付") == .museEmpty, "no send after an ignored paste")
+check(field("AXButton", title: "メッセージ ファイルを添付\n送信") == .museDraft, "Muse switched to send")
+check(field("AXButton", title: "メッセージ ファイルを添付 メッセージを音声入力 送信") == .museDraft, "Muse while voice input fades into send")
+check(field("AXButton", title: "メッセージ ファイルを添付 停止") == .museBusy
+  && field("AXButton", title: "メッセージ ファイルを添付 メッセージを音声入力 停止") == .museBusy, "Muse answering is neither empty nor a draft")
+check(field("AXButton", title: "メッセージ ファイルを添付 停止 送信") == nil, "an unknown button beside send")
+check(field("AXButton", app: "other") == nil, "another app's button")
+check(field("AXButton", title: "送信") == nil, "Muse send button")
+check(field("AXButton", title: nil) == nil, "missing Muse title")
+check(field("AXButton", classes: []) == nil, "missing Muse text cursor")
+check(field("AXButton", enabled: false) == nil, "disabled Muse composer")
+check(field("AXGroup") == nil, "Muse container")
+check(field("AXTextField", app: "other") == .text && field("AXTextArea") == .text, "standard fields")
+
+@MainActor
+func checkDelivery(_ name: String, captured: StickyField = .museEmpty, enter: Bool = true,
+                   afterPaste: StickyField?, afterEnter: StickyField? = .museEmpty,
+                   keys expected: [StickyKey], phase: StickyPhase) async {
+  let ready = run(.initial(on: true), .start(.field), .speech, .stop(true))
+  var keys: [StickyKey] = []
+  var observed: StickyField? = captured
+  let result = await stickyDeliverField(ready, captured: captured, enter: enter, read: { observed }) { key in
+    keys.append(key)
+    observed = key == .paste ? afterPaste : afterEnter
+    return true
+  }
+  check(keys == expected && result.phase == phase, name)
+}
+
+await checkDelivery("ignored paste never sends", afterPaste: .museEmpty, keys: [.paste], phase: .fellBack)
+await checkDelivery("ignored Return never reports sent", afterPaste: .museDraft, afterEnter: .museDraft,
+                    keys: [.paste, .enter], phase: .fellBack)
+await checkDelivery("lost target never sends", afterPaste: nil, keys: [.paste], phase: .fellBack)
+await checkDelivery("existing draft stays untouched", captured: .museDraft, afterPaste: nil, keys: [], phase: .fellBack)
+await checkDelivery("confirmed paste only", enter: false, afterPaste: .museDraft, keys: [.paste], phase: .delivered)
+await checkDelivery("confirmed send", afterPaste: .museDraft, keys: [.paste, .enter], phase: .delivered)
+await checkDelivery("Muse answering right after Return is sent", afterPaste: .museDraft, afterEnter: .museBusy,
+                    keys: [.paste, .enter], phase: .delivered)
+await checkDelivery("busy after paste never sends", afterPaste: .museBusy, keys: [.paste], phase: .fellBack)
+await checkDelivery("busy composer stays untouched", captured: .museBusy, afterPaste: nil, keys: [], phase: .fellBack)
+await checkDelivery("native field", captured: .text, afterPaste: .text, keys: [.paste, .enter], phase: .delivered)
+
 for bundle in ["com.mitchellh.ghostty", "com.github.wez.wezterm", "com.googlecode.iterm2", "com.apple.Terminal"] {
   let miss = stickyCaptureKind(.field, bundleID: bundle, panes: [], windows: 1)
   let stopped = run(on, .start(miss), .speech, .stop(true))

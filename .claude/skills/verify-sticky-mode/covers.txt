@@ -4,6 +4,8 @@ Sources/voice-switch/MacApp.swift StickySession.enter
 Sources/voice-switch/MacApp.swift captureStickyTarget
 Sources/voice-switch/MacApp.swift deliverSticky
 Sources/voice-switch/MacApp.swift descends
+Sources/voice-switch/MacApp.swift focusMuseComposer
+Sources/voice-switch/MacApp.swift stickyAttribute
 Sources/voice-switch/MacApp.swift stickyFocusIs
 Sources/voice-switch/MacApp.swift stickyFrontIs
 Sources/voice-switch/MacApp.swift stickyPasteToPane
@@ -12,7 +14,9 @@ Sources/voice-switch/MacApp.swift stickyTmuxPanes
 Sources/voice-switch/PaneRoute.swift tmuxExecutable
 Sources/voice-switch/StickyMode.swift stickyAdvanceAge
 Sources/voice-switch/StickyMode.swift stickyCaptureKind
+Sources/voice-switch/StickyMode.swift stickyDeliverField
 Sources/voice-switch/StickyMode.swift stickyEnabled
+Sources/voice-switch/StickyMode.swift stickyField
 Sources/voice-switch/StickyMode.swift stickyMayEnter
 Sources/voice-switch/StickyMode.swift stickyMayPaste
 Sources/voice-switch/StickyMode.swift stickyStep
