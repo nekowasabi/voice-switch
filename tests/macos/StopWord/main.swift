@@ -287,7 +287,10 @@ func checkTransientPreview() {
     stop.start(at: n)
     stop.receive((id, 1, match(body)), session: id, generation: 1)
     check(stop.shouldPreview(quietFrames: 2), "show the first stop")
-    stop.observeFrame(onset: true, speaking: true, possibleEcho: false, at: n, possibleTransient: true)
+    var hidden = stop
+    hidden.observeFrame(onset: true, speaking: true, possibleEcho: false, at: n, possibleTransient: true)
+    check(!hidden.shouldPreview(quietFrames: 0), "an unshown candidate cannot light the HUD")
+    stop.observeFrame(onset: true, speaking: true, possibleEcho: false, at: n, possibleTransient: true, previewShown: true)
     check(stop.shouldPreview(quietFrames: 0), "a weak transient must not flash the recording glyph")
     check(stop.cut(sampleCount: n + frameLen, energySilentFrames: 9) == nil, "the old stop cannot finish")
     var resumed = stop
@@ -298,6 +301,8 @@ func checkTransientPreview() {
     check(stop.shouldPreview(quietFrames: 1), "keep the stop visible while rechecking")
     stop.receive((id, 1, nil), session: id, generation: 1)
     check(!stop.shouldPreview(quietFrames: 2), "a failed recheck restores recording")
+    stop.start(at: n + 6 * frameLen)
+    check(!stop.shouldPreview(quietFrames: 6), "the next probe cannot revive a failed preview")
 }
 checkTransientPreview()
 
