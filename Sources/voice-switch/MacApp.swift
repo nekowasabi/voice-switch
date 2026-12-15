@@ -474,6 +474,7 @@ final class StickySession {
     let pid: pid_t
     let bundleID: String?
     let element: AXUIElement?
+    let field: StickyField?
     let window: AXUIElement?
     let paneID: String?
     let capturedAt: Date
@@ -483,11 +484,12 @@ final class StickySession {
     var enter = false
     /// The target app's bundle, drawn in the HUD instead of the mic so a sticky dictation shows where its text goes.
     var appPath: String?
-    init(state: StickyState, pid: pid_t, bundleID: String?, element: AXUIElement?, window: AXUIElement?, paneID: String?, capturedAt: Date) {
+    init(state: StickyState, pid: pid_t, bundleID: String?, element: AXUIElement?, field: StickyField?, window: AXUIElement?, paneID: String?, capturedAt: Date) {
         self.state = state
         self.pid = pid
         self.bundleID = bundleID
         self.element = element
+        self.field = field
         self.window = window
         self.paneID = paneID
         self.capturedAt = capturedAt
@@ -589,6 +591,42 @@ func stickyFocusIs(_ pid: pid_t, _ element: AXUIElement) -> Bool {
     return CFEqual(focused as! AXUIElement, element)
 }
 
+private func stickyAttribute(_ element: AXUIElement, _ key: String) -> CFTypeRef? {
+    var value: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, key as CFString, &value) == .success else { return nil }
+    return value
+}
+
+// Why: AXFocused targets the wrapper, and AXPress opens its attachment picker. The editor is in the middle.
+@MainActor private func focusMuseComposer(_ element: AXUIElement, window: AXUIElement?, pid: pid_t) -> Bool {
+    var origin = CGPoint.zero
+    var size = CGSize.zero
+    guard let window,
+          let frontWindow = stickyAttribute(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute),
+          CFEqual(frontWindow, window),
+          let position = stickyAttribute(element, kAXPositionAttribute), CFGetTypeID(position) == AXValueGetTypeID(),
+          let dimensions = stickyAttribute(element, kAXSizeAttribute), CFGetTypeID(dimensions) == AXValueGetTypeID(),
+          AXValueGetValue(position as! AXValue, .cgPoint, &origin),
+          AXValueGetValue(dimensions as! AXValue, .cgSize, &size),
+          size.width > 2 * size.height, size.height > 0 else { return false }
+    let center = CGPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)
+    var hit: AXUIElement?
+    var owner: pid_t = 0
+    guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: center, mouseButton: .left),
+          let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: center, mouseButton: .left),
+          AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(center.x), Float(center.y), &hit) == .success,
+          let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid,
+          let hitWindow = stickyAttribute(hit, kAXWindowAttribute), CFEqual(hitWindow, window),
+          NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+          !IsSecureEventInputEnabled(), stickyFocusIs(pid, element) else { return false }
+    down.setIntegerValueField(.mouseEventClickState, value: 1)
+    up.setIntegerValueField(.mouseEventClickState, value: 1)
+    // Why: postToPid loses the window-relative mouse location across processes.
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
+    return true
+}
+
 /// activate() can return before, or without, the app coming to the front (macOS 14 cooperative activation).
 @MainActor func stickyFrontIs(_ pid: pid_t) async -> Bool {
     for _ in 0..<10 {
@@ -605,12 +643,13 @@ func stickyFocusIs(_ pid: pid_t, _ element: AXUIElement) -> Bool {
     }
     guard let front = NSWorkspace.shared.frontmostApplication else {
         let state = stickyStep(StickyState.initial(on: true), .start(.noField))
-        return StickySession(state: state, pid: -1, bundleID: nil, element: nil, window: nil, paneID: nil, capturedAt: Date())
+        return StickySession(state: state, pid: -1, bundleID: nil, element: nil, field: nil, window: nil, paneID: nil, capturedAt: Date())
     }
     let pid = front.processIdentifier
     let bundle = front.bundleIdentifier
     var kind: StickyKind = .noField
     var element: AXUIElement?
+    var field: StickyField?
     var window: AXUIElement?
     if !AXIsProcessTrusted() {
         log("sticky: accessibility not trusted, no field")
@@ -628,9 +667,8 @@ func stickyFocusIs(_ pid: pid_t, _ element: AXUIElement) -> Bool {
                 kind = .secure
                 element = el
             } else {
-                var role: CFTypeRef?
-                let roleErr = AXUIElementCopyAttributeValue(el, kAXRoleAttribute as CFString, &role)
-                if roleErr == .success, let r = role as? String, r == "AXTextField" || r == "AXTextArea" {
+                field = stickyField(bundleID: bundle) { stickyAttribute(el, $0) }
+                if field != nil {
                     kind = .field
                     element = el
                     var win: CFTypeRef?
@@ -658,10 +696,11 @@ func stickyFocusIs(_ pid: pid_t, _ element: AXUIElement) -> Bool {
     let paneID = kind == .tmux ? panes.first : nil
     if kind == .tmux || kind == .noField {
         element = nil
+        field = nil
         window = nil
     }
     let state = stickyStep(StickyState.initial(on: true), .start(kind))
-    let session = StickySession(state: state, pid: pid, bundleID: bundle, element: element, window: window, paneID: paneID, capturedAt: Date())
+    let session = StickySession(state: state, pid: pid, bundleID: bundle, element: element, field: field, window: window, paneID: paneID, capturedAt: Date())
     session.enter = bundle.map { (mac?.stickyEnterApps ?? []).contains($0) } ?? false
     session.appPath = front.bundleURL?.path
     log("sticky: captured kind=\(kind) app=\(bundle ?? "-") pane=\(paneID ?? "-") enter=\(session.enter)")
@@ -760,7 +799,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     guard session.pid != -1,
         let target = NSRunningApplication(processIdentifier: session.pid),
         !target.isTerminated,
-        let element = session.element
+        let element = session.element, let captured = session.field
     else {
         session.state = stickyStep(session.state, .pasteFail)
         stickyFallback(session, text: text, reason: "target-gone")
@@ -770,7 +809,12 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     if let win = session.window {
         AXUIElementPerformAction(win, kAXRaiseAction as CFString)
     }
-    AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    func field() -> StickyField? {
+        stickyField(bundleID: session.bundleID) { stickyAttribute(element, $0) }
+    }
+    if captured == .text {
+        AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+    }
     func backToUser() {
         if current(), NSWorkspace.shared.frontmostApplication == target, let back = frontBefore,
            back.processIdentifier != session.pid, !back.isTerminated { _ = back.activate() }
@@ -787,6 +831,18 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
         return
     }
     guard current() else { return }
+    if captured != .text {
+        guard captured == .museEmpty, field() == .museEmpty,
+              focusMuseComposer(element, window: session.window, pid: session.pid) else {
+            refuse("muse-focus")
+            return
+        }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        guard current(), stickyFocusIs(session.pid, element), field() == .museEmpty else {
+            refuse("muse-focus-changed")
+            return
+        }
+    }
     let pb = NSPasteboard.general
     let previous = pb.pasteboardItems ?? []
     var snapshot: [[NSPasteboard.PasteboardType: Data]] = []
@@ -829,30 +885,21 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == session.pid && !IsSecureEventInputEnabled()
             && stickyFocusIs(session.pid, element) && current()
     }
-    guard stillTarget(), postKey(0x09, flags: .maskCommand) else {
-        refuse("front-changed")
-        return
-    }
-    try? await Task.sleep(nanoseconds: 80_000_000)
-    var probe: CFTypeRef?
-    if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &probe) == .invalidUIElement {
-        session.state = stickyStep(session.state, .pasteOk)
-        session.state = stickyStep(session.state, .enterFail)
-        log("sticky: field chars=\(chars) reason=element-gone")
-        backToUser()
-        return
-    }
-    session.state = stickyStep(session.state, .pasteOk)
-    if stickyMayEnter(session.state) {
-        if !enter {
-            // The model has no paste-only end: enterOk without the key ends delivery the same way.
-            session.state = stickyStep(session.state, .enterOk)
-        } else if stillTarget(), postKey(0x24, flags: []) {
-            session.state = stickyStep(session.state, .enterOk)
-        } else {
-            session.state = stickyStep(session.state, .enterFail)
-            log("sticky: field chars=\(chars) reason=enter-front-changed")
+    session.state = await stickyDeliverField(session.state, captured: captured, enter: enter, read: {
+        stillTarget() ? field() : nil
+    }) { key in
+        switch key {
+        case .paste: return stillTarget() && postKey(0x09, flags: .maskCommand)
+        case .enter: return stillTarget() && postKey(0x24, flags: [])
         }
+    }
+    if session.state.deliveries == 0 {
+        refuse(captured == .text ? "front-changed" : "muse-paste-unconfirmed")
+        return
+    }
+    if session.state.phase == .fellBack {
+        log("sticky: field chars=\(chars) reason=enter-unconfirmed")
+        backToUser()
     }
     if session.state.deliveries > 0 {
         let items = snapshot.map { values -> NSPasteboardItem in
