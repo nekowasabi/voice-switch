@@ -370,21 +370,26 @@ package struct StopWordCheck {
         background = nil
     }
 
-    package static func isClick(_ frame: [Float], threshold: Float) -> Bool {
-        guard frame.count == frameLen,
+    package func possibleTransient(_ frame: [Float], threshold: Float, rms: Float, quietFrames: Int, detectedVoice: Bool) -> Bool {
+        guard frame.count == frameLen, quietFrames > 0 else { return false }
+        // Why: Silero can still be releasing the last syllable. A renewed voice after silence must win.
+        if rms < 0.0025, rms > threshold, rms <= threshold * 1.15 {
+            return !detectedVoice || (sileroSawVoice && sileroSilentMs == 0)
+        }
+        guard !detectedVoice, quietFrames >= 2,
               let first = frame.firstIndex(where: { abs($0) > threshold }), first > 0,
               let last = frame.lastIndex(where: { abs($0) > threshold }), last < frameLen - 1 else { return false }
         return last - first < Int(rate) * 5 / 1000
     }
 
     package mutating func observeFrame(onset: Bool, speaking: Bool, possibleEcho: Bool, at sample: Int,
-                                       possibleClick: Bool = false, backgroundRMS: Float? = nil) {
+                                       possibleTransient: Bool = false, backgroundRMS: Float? = nil) {
         if let start = unverifiedOnset {
             unverifiedOnset = nil
             if speaking { resumeSpeech(at: start) }
         }
         if onset {
-            let requiresFreshRecognition = (possibleEcho && heard) || (possibleClick && (pending || heard))
+            let requiresFreshRecognition = (possibleEcho && heard) || (possibleTransient && (pending || heard))
             unverifiedOnset = requiresFreshRecognition ? sample : nil
             resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
         }

@@ -2178,12 +2178,12 @@ final class Listener {
                 let plainInput = !capturedVoice && d.action == nil && d.sticky == nil
                 let possibleEcho = plainInput && playbackActive && !echoCanceller.independent && d.heardSpeech && !d.origin.isAutomatic
                 let local = plainInput && !playbackActive && !seg.mixedWithPlayback
-                let possibleClick = local && onset && d.heardSpeech && !detectedVoice && d.silentFrames >= 2
-                    && StopWordCheck.isClick(f, threshold: seg.threshold)
+                let transient = local && onset && d.heardSpeech && d.stop.possibleTransient(
+                    f, threshold: seg.threshold, rms: seg.lastRms, quietFrames: d.silentFrames, detectedVoice: detectedVoice)
                 let frameStart = d.heardSpeech ? d.samples.count : 0
                 d.stop.observeFrame(onset: onset, speaking: speaking || (!playbackActive && detectedVoice),
                                     possibleEcho: possibleEcho, at: frameStart,
-                                    possibleClick: possibleClick, backgroundRMS: local ? seg.lastRms : nil)
+                                    possibleTransient: transient, backgroundRMS: local ? seg.lastRms : nil)
                 d.samples += audioFrame
                 let sileroWasQuiet = d.stop.sileroQuiet
                 d.silentFrames = speaking ? 0 : d.silentFrames + 1
