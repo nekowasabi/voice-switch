@@ -224,6 +224,30 @@ checkPlaybackOnset(possibleEcho: false, continues: false)
 checkPlaybackOnset(possibleEcho: true, continues: false)
 checkPlaybackOnset(possibleEcho: true, continues: true)
 
+func checkStopAfterClick() {
+    let id = UUID(), onset = 205 * frameLen, end = onset + 10 * frameLen
+    let tr = Transcript(runs: [("本文", 0, 5.25), ("入力ストップ", 5.25, 6.06)])
+    let word = StopWordMatch(tr, words: words, sampleCount: end, window: true, clipped: false)
+    var click = [Float](repeating: 0, count: frameLen)
+    for i in 80..<144 { click[i] = 800.0 / 32768 }
+    func accepted(_ frame: [Float], continues: Bool = false) -> Bool {
+        var stop = StopWordCheck()
+        stop.start(at: onset - frameLen)
+        stop.observeFrame(onset: true, speaking: true, possibleEcho: false, at: onset,
+                          possibleClick: StopWordCheck.isClick(frame, threshold: 0.005))
+        check(!stop.pending && !stop.heard, "an impulse must invalidate the in-flight result")
+        stop.observeFrame(onset: false, speaking: continues, possibleEcho: false, at: onset + frameLen)
+        stop.start(at: end)
+        stop.receive((id, 1, word), session: id, generation: 1)
+        return stop.cut(sampleCount: end, energySilentFrames: 9) == end - Int(5.25 * rate)
+    }
+    check(accepted(click), "a fresh stop recognition survives an isolated four-ms click")
+    check(!accepted(click, continues: true), "a click followed by speech cancels the earlier word")
+    click[180] = -0.006
+    check(!accepted(click), "a quiet continuation extends the onset beyond five ms")
+}
+checkStopAfterClick()
+
 func checkCorrectionAfterStop() {
     let id = UUID(), count = 72 * frameLen
     // 1.2 s speech, 210 ms gap, 450 ms correction, 300 ms silence.
