@@ -314,6 +314,22 @@ func checkTransientPreview() {
     check(!stop.shouldPreview(quietFrames: 2), "a failed recheck restores recording")
     stop.start(at: n + 6 * frameLen)
     check(!stop.shouldPreview(quietFrames: 6), "the next probe cannot revive a failed preview")
+
+    var delayed = StopWordCheck()
+    delayed.noteSilero(0.9, threshold: 0.5, energy: true)
+    for _ in 0..<3 { delayed.noteSilero(0.02, threshold: 0.5, energy: false) }
+    delayed.start(at: n)
+    delayed.receive((id, 1, match(body)), session: id, generation: 1)
+    delayed.observeFrame(onset: true, speaking: true, possibleEcho: false, at: n, possibleTransient: true, previewShown: true)
+    delayed.noteSilero(0.02, threshold: 0.5, energy: true)
+    delayed.observeFrame(onset: false, speaking: false, possibleEcho: false, at: n + frameLen)
+    delayed.noteSilero(0.2, threshold: 0.5, energy: false)
+    delayed.start(at: n + 2 * frameLen)
+    delayed.noteSilero(0.9, threshold: 0.5, energy: false, at: n + 2 * frameLen)
+    delayed.start(at: n + 10 * frameLen)
+    delayed.receive((id, 1, match(body, tailMs: 330)), session: id, generation: 1)
+    check(delayed.cut(sampleCount: n + 10 * frameLen, energySilentFrames: 9) == nil,
+          "late voice after an isolated transient must revoke a stale stop")
 }
 checkTransientPreview()
 
