@@ -706,11 +706,13 @@ func checkCallNames() throws {
         try check(text, kind: "delegate", index: 1)
     }
     for text in ["Museについて料金を調べて", "ミューズにログインする方法を調べて", "ミューズに関する記事を探して",
-                 "MuseについてGrok Botに調べてもらって", "Museumのチケット価格は？", "「ミューズに依頼して」という文を検索して",
+                 "Museumのチケット価格は？", "「ミューズに依頼して」という文を検索して",
                  "Muse にログインする方法を調べて"] {
         try check(text, index: 1)
     }
-    for text in ["ミューズには聞かないで", "Museに調べさせないで", "ミューズに頼むのはやめて", "Grok BotとMuseに両方調べさせて",
+    try check("グロック、来週の天気を調べて", index: 0)
+    for text in ["MuseについてGrok Botに調べてもらって", "グロック来週の天気を調べて",
+                 "ミューズには聞かないで", "Museに調べさせないで", "ミューズに頼むのはやめて", "Grok BotとMuseに両方調べさせて",
                  "ミューズにグロックにも聞いて", "Museに天気を聞くのはやめて", "ミューズに予定の追加を依頼しない"] {
         try check(text, stage: .review, index: nil, reason: "送り先の確認が必要")
     }
