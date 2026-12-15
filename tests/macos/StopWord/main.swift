@@ -299,6 +299,17 @@ func checkTransientPreview() {
     stop.observeFrame(onset: false, speaking: false, possibleEcho: false, at: n + frameLen)
     stop.start(at: n + 2 * frameLen)
     check(stop.shouldPreview(quietFrames: 1), "keep the stop visible while rechecking")
+    stop.observeFrame(onset: true, speaking: true, possibleEcho: false, at: n + 2 * frameLen,
+                      possibleTransient: true, previewShown: true)
+    check(stop.shouldPreview(quietFrames: 0), "a second transient during recheck keeps the same preview")
+    stop.receive((id, 1, match(body)), session: id, generation: 1)
+    check(!stop.heard, "the superseded recheck cannot finish")
+    resumed = stop
+    resumed.observeFrame(onset: false, speaking: true, possibleEcho: false, at: n + 3 * frameLen)
+    check(!resumed.shouldPreview(quietFrames: 0), "speech after the repeated transient restores recording")
+    stop.observeFrame(onset: false, speaking: false, possibleEcho: false, at: n + 3 * frameLen)
+    stop.start(at: n + 4 * frameLen)
+    check(stop.shouldPreview(quietFrames: 1), "keep the second recheck visible")
     stop.receive((id, 1, nil), session: id, generation: 1)
     check(!stop.shouldPreview(quietFrames: 2), "a failed recheck restores recording")
     stop.start(at: n + 6 * frameLen)
