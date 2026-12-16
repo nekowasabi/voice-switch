@@ -17,9 +17,9 @@ Override the scratch root with `VS_VERIFY_ROOT` (default `/tmp/voice-switch-dotn
 
 The host is a stand-in for `voice-switch.exe`. A Windows run will not do these steps, and they stay unverified until one does:
 
-- Generate a `net8.0-windows` project under the scratch root whose sources are the `Compile Include` links from `dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj`, plus `WindowFocusStub.cs` when `WindowFocus.cs` is not linked.
+- Generate a `net8.0-windows` project under the scratch root whose sources are the `Compile Include` links from `dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj`, plus each `*Stub.cs` of that folder whose real file is not linked.
 - Call `VoiceSwitch.Windows.Program.Run` from that host. Tray launches (no arguments, `--paused`, `--tray-command`, `--record-only`) stay out of this skill.
-- Leave Windows Forms, the microphone, and `powershell.exe` unloaded. `WindowFocusStub` makes paste and focus return empty.
+- Leave Windows Forms, the microphone, and `powershell.exe` unloaded. `WindowFocusStub` makes paste and focus return empty, and `WindowsVoiceTargetStub` refuses to look for an input field.
 
 Export this before any `dotnet` command, including the regression commands below:
 

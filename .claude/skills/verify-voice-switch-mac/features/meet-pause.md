@@ -4,7 +4,7 @@ While a Google Meet call holds the microphone, voice-switch stops listening: no 
 
 ## Sub-features
 
-State words used below: `userWanted` is the user's menu toggle, `meetHold` is `AppDelegate.meetHeld`, and `running` is `Listener.running` (the engine tap is open). The hold calls `Listener.stop()`, so `Listener.wanted` is false while held and `meetHeld` remembers to resume.
+State words used below: `userWanted` is the user's menu toggle (`ListeningPolicy.userWantsListening`), `meetHold` is `ListeningPolicy.meet == .blocked`, and `running` is `Listener.running` (the engine tap is open). The hold calls `Listener.stop()`, so `Listener.wanted` is false while held and the policy remembers to resume.
 
 Decided by the user on 2026-10-29:
 

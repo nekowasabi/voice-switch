@@ -61,9 +61,10 @@ for node in root.iter("Compile"):
 if not includes:
     raise SystemExit("test csproj has no Compile Include entries")
 names = {path.name for path in includes}
-stub = (tests_csproj.parent / "WindowFocusStub.cs").resolve()
-if "WindowFocus.cs" not in names and stub.name not in names:
-    includes.append(stub)
+# Every Windows Desktop class the linked sources call has a <Class>Stub.cs beside the tests.
+for stub in sorted(tests_csproj.parent.glob("*Stub.cs")):
+    if stub.name.removesuffix("Stub.cs") + ".cs" not in names and stub.name not in names:
+        includes.append(stub.resolve())
 main = driver / "drive-main.cs"
 main.write_text("return VoiceSwitch.Windows.Program.Run(args);\n", encoding="utf-8")
 core = (repo / "dotnet/VoiceSwitch.Windows.Core/VoiceSwitch.Windows.Core.csproj").resolve()
