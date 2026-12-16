@@ -1508,6 +1508,7 @@ final class Listener {
         Task { await self.consume(stream) }
         Task { @MainActor [weak self] in for await next in phases { self?.onPhase?(next.phase, next.icon) } }
         if Replay.enabled { return }
+        Listener.watchStart() // before the first CoreAudio call below, which hung a relaunched process for good (2026-12-16)
         // Input device switches stop the tap silently; restart on the engine's own signal.
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] note in
             guard let self, self.wanted, note.object as? AVAudioEngine === self.engine else { return }
@@ -1531,7 +1532,6 @@ final class Listener {
                 }
             }
         }
-        Listener.watchStart()
         Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in self?.checkStall() }
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.checkSilence() }
         // Loading Whisper and compiling its Metal kernels takes seconds; pay it now, not in front of the first automatic recording.
@@ -1615,42 +1615,61 @@ final class Listener {
         halt(); activeRoute = nil; attemptStart()
     }
 
-    /// Uptime in ns when start() began, nil outside it; read off the main thread by watchStart.
-    private static let startBegan = OSAllocatedUnfairLock<UInt64?>(initialState: nil)
     private static var startWatchdog: DispatchSourceTimer?
-    static let startHangSeconds: UInt64 = 20
 
-    /// AVFAudio can spin forever inside inputNode.inputFormat while a mic comes back (sample 2026-11-25: the AVAudioIOUnit
-    /// queue looped in _GetHWFormat → GetSubDevices for the whole run, CPU 35%), and start() waits for it on the main thread,
-    /// so the menu and HUD froze until a manual relaunch. That AVFAudio thread never returns, so only a new process recovers.
+    /// CoreAudio calls wait for coreaudiod without a limit, and AVFAudio can spin forever inside inputNode.inputFormat while
+    /// a mic comes back (sample 2026-11-25). Either one on the main thread freezes the menu and HUD, in start(), halt()
+    /// or the first listener registration (2026-12-16), so this watches the main run loop itself, not one call.
+    /// Uptime does not advance during system sleep, and common modes keep answering under an alert or an open menu.
     static func watchStart() {
         let app = Bundle.main.bundlePath
         guard app.hasSuffix(".app"), startWatchdog == nil else { return }
+        let countKey = "VOICE_SWITCH_HANG_RELAUNCHES"
+        let environment = ProcessInfo.processInfo.environment
+        let relaunches = environment[countKey].flatMap(Int.init) ?? 0
+        let launched = DispatchTime.now().uptimeNanoseconds
+        let answered = OSAllocatedUnfairLock(initialState: launched)
+        var asked = false
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
         timer.schedule(deadline: .now() + 5, repeating: 5)
         timer.setEventHandler {
-            guard let began = startBegan.withLock({ $0 }) else { return }
-            let seconds = (DispatchTime.now().uptimeNanoseconds - began) / 1_000_000_000
-            guard seconds >= startHangSeconds else { return }
-            log("input start hung for \(seconds) s inside CoreAudio, relaunching")
+            let last = answered.withLock { $0 }
+            let seconds = (DispatchTime.now().uptimeNanoseconds - last) / 1_000_000_000
+            CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) {
+                answered.withLock { $0 = DispatchTime.now().uptimeNanoseconds }
+            }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            p.arguments = ["-n", app]
-            // open passes this environment on, so a test hang would otherwise relaunch forever.
-            p.environment = ProcessInfo.processInfo.environment.filter { $0.key != "VOICE_SWITCH_TEST_START_HANG" }
-            try? p.run()
-            p.waitUntilExit()
-            fflush(stdout)
-            _exit(0) // exit() would run atexit work that may wait on the hung main thread
+            switch hangAction(hungSeconds: seconds, healthySeconds: (last - launched) / 1_000_000_000, relaunches: relaunches, asked: asked) {
+            case .none: return
+            case .askUser:
+                asked = true
+                log("main thread hung for \(seconds) s after \(relaunches) relaunches, asking the user to restart coreaudiod")
+                // Another process shows it, because this one's main thread cannot.
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                p.arguments = ["-e", """
+                display dialog "再起動しても応答が戻りません。macOS の音声機能（coreaudiod）が止まっている可能性があります。\n\nターミナルで次を実行してください。ほかのアプリの音声も一度切れます。\n\nsudo killall coreaudiod" with title "voice-switch" buttons {"OK"} default button 1 with icon caution
+                """]
+                do { try p.run() } catch { log("hang notice failed: \(error)") }
+            case let .relaunch(count):
+                log(asked ? "main thread answers again, relaunching" : "main thread hung for \(seconds) s, relaunching")
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                p.arguments = ["-n", app]
+                // open passes this environment on, so a test hang would otherwise relaunch forever.
+                p.environment = environment.filter { $0.key != "VOICE_SWITCH_TEST_START_HANG" }
+                    .merging([countKey: String(count)]) { $1 }
+                try? p.run()
+                p.waitUntilExit()
+                fflush(stdout)
+                _exit(0) // exit() would run atexit work that may wait on the hung main thread
+            }
         }
         timer.resume()
         startWatchdog = timer
     }
 
     func start() throws {
-        Listener.startBegan.withLock { $0 = DispatchTime.now().uptimeNanoseconds }
-        defer { Listener.startBegan.withLock { $0 = nil } }
-        // Test seam for the start watchdog: VOICE_SWITCH_TEST_START_HANG=<seconds> blocks start() like the CoreAudio spin.
+        // Test seam for the hang watchdog: VOICE_SWITCH_TEST_START_HANG=<seconds> blocks start() like the CoreAudio spin.
         if let s = ProcessInfo.processInfo.environment["VOICE_SWITCH_TEST_START_HANG"].flatMap(Double.init) { Thread.sleep(forTimeInterval: s) }
         InputRoute.steerDefault(off: ignoredMicrophones, candidates: candidates)
         let (route, fallback) = InputRoute.resolve(candidates: candidates, silent: silent)
@@ -2867,6 +2886,17 @@ func micInUse(by bundleIDs: [String], failClosed: Bool = false) -> String? {
 }
 
 
+private let micPollQueue = DispatchQueue(label: "mic-poll", qos: .utility)
+
+/// micInUse for the timers: they run while paused too, and a stuck coreaudiod must not freeze the menu through them.
+/// `then` runs on the main queue.
+private func pollMicInUse(by bundleIDs: [String], then: @escaping (String?) -> Void) {
+    var answer: String?
+    let poll = DispatchWorkItem { answer = micInUse(by: bundleIDs) }
+    poll.notify(queue: .main, execute: DispatchWorkItem { then(answer) })
+    micPollQueue.async(execute: poll)
+}
+
 // MARK: menu bar app
 
 let deviceKey = "inputDeviceUID"
@@ -3357,10 +3387,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var directSince: Int?
     private var directGeneration = 0
+    private var directPolling = false
 
     /// superwhisper started with its own key; the user turns its HUD off, so ours shows the recording and the run after it.
     private func followDirectSuperwhisper(recordings: String) {
-        let recording = micInUse(by: ["com.superduper.superwhisper"]) != nil
+        guard !directPolling else { return }
+        directPolling = true
+        pollMicInUse(by: ["com.superduper.superwhisper"]) { [weak self] holder in
+            self?.directPolling = false
+            self?.showDirectSuperwhisper(recording: holder != nil, recordings: recordings)
+        }
+    }
+
+    private func showDirectSuperwhisper(recording: Bool, recordings: String) {
         if recording, directSince == nil {
             // superwhisper names the run folder after the second recording began and creates it then, so a folder
             // snapshot here already holds this run (2026-10-17: run 1792208408 was excluded and ⏳ never ended).
@@ -3443,14 +3482,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // ponytail: any mic use by these browsers counts, not only Meet; matching the Meet tab needs Screen Recording permission.
     static let meetBrowsers = ["com.google.Chrome", "com.google.Chrome.helper", "com.microsoft.edgemac", "com.microsoft.edgemac.helper"]
     private var meetEnabled = false
+    private var meetPolling = false
+    private var meetReads = 0
 
     private func activeMeetBrowser() -> String? {
-        meetEnabled ? micInUse(by: Self.meetBrowsers) : nil
+        meetReads += 1
+        return meetEnabled ? micInUse(by: Self.meetBrowsers) : nil
     }
 
     private func followMeet() {
-        guard captureReady else { return }
-        let browser = activeMeetBrowser()
+        guard captureReady, !meetPolling else { return }
+        meetPolling = true
+        let reads = meetReads
+        pollMicInUse(by: Self.meetBrowsers) { [weak self] browser in
+            guard let self else { return }
+            meetPolling = false
+            // A pause or resume read the call state meanwhile; this older answer would undo the user's override.
+            if reads == meetReads { applyMeet(browser) }
+        }
+    }
+
+    private func applyMeet(_ browser: String?) {
         listeningPolicy.configureMeet(inCall: browser != nil)
         guard listener.wanted != listeningPolicy.shouldListen else { return }
         if let browser {
