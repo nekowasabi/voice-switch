@@ -24,4 +24,9 @@ if [ "$sync" -gt 16 ]; then
   echo "budget: .claude/skills/*/SKILL.md mention the sync commit $sync times, over 16. Do not write state counts or mutant counts pinned to a commit." >&2
   fail=1
 fi
+# Why: line numbers in skill docs rot on the next edit of the file; they were wrong in 2026-11-30 and 2026-12-17 sweeps.
+if git grep -nE '[A-Za-z]+\.(swift|cs|py|sh|mjs):[0-9]+' -- '.claude/skills/*.md' >&2; then
+  echo "budget: the skill docs above cite file:line. Cite the function or type name instead." >&2
+  fail=1
+fi
 exit $fail

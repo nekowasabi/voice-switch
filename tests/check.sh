@@ -39,6 +39,9 @@ step "swift core boundary" python3 tests/core_sources.py check
 step "journal boundary entries" python3 tests/boundary_entries.py
 step "os boundary entries" python3 tests/boundary_os_entries.py
 step "boundary list matches the code" python3 tests/boundary_list.py
+# Why: nothing ran these drives of the verify skills, so #162 broke them and they stayed broken until the next nightly run.
+step "early wake markers (verify skill)" bash .claude/skills/verify-action-wake-latency/verify.sh drive awl-mac-early
+step "hud glyph names (verify skill)" env VS_RUN_ID=check sh .claude/skills/verify-voice-switch-mac/verify.sh hud-names
 # Why: nothing ran this proof, so it went stale for seven weeks (a18e184 dropped the paste it required).
 step "pane route proof (source anchors, fixtures)" python3 scripts/pane_route_proof.py
 # Why: nothing ran these either, and 281bab0 and cdc939d left two of them failing on main (R11).
@@ -116,6 +119,9 @@ wait
 step "swift --check names unknown keys (real binary)" sh tests/macos/ConfigUnknownKeys/binary.sh
 step "isolated replay and HUD timing" python3 tests/voice-control/replay_test.py
 step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
+wait
+# Why: it builds VoiceSwitch.Windows.Core into the same obj/ as windows.sh, so it starts after that ends.
+step "windows cli on this host (verify skill)" bash .claude/skills/verify-voice-switch-dotnet/verify.sh cli -- --self-test
 wait
 failed=""
 for f in "${logs}"/*.name; do
