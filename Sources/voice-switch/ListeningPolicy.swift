@@ -28,3 +28,15 @@ public struct ListeningPolicy {
         userWantsListening = false
     }
 }
+
+public enum HangAction: Equatable { case none, relaunch(count: Int), askUser }
+
+/// What the watchdog does about a main thread that last answered `hungSeconds` ago, after `healthySeconds` of answering.
+/// Two relaunches in a row that hang again mean coreaudiod itself is stuck (2026-12-16): a third would hang too, so the
+/// user is asked once, and the process that answers again is replaced by a clean one.
+public func hangAction(hungSeconds: UInt64, healthySeconds: UInt64, relaunches: Int, asked: Bool) -> HangAction {
+    guard hungSeconds >= 20 else { return asked ? .relaunch(count: 0) : .none }
+    if asked { return .none }
+    let inARow = healthySeconds >= 60 ? 0 : relaunches
+    return inARow >= 2 ? .askUser : .relaunch(count: inARow + 1)
+}
