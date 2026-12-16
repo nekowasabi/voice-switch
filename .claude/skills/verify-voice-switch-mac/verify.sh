@@ -143,7 +143,7 @@ cmd_hud() {
   mkdir -p "${out}"
   hud_rc=0
   "${BIN}" --hud-labels "${out}" || hud_rc=1
-  cmd_hud_names || hud_rc=1
+  VS_RUN_ID=${VS_RUN_ID} sh "${SKILL}/verify.sh" hud-names || hud_rc=1
   # The binary shows every glyph the source names, so neither list needs a count here.
   sed -n 's/^phase=.* glyph=\([A-Za-z]*\) .*/\1/p' "${out}/glyphs.txt" | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort > "${out}/shown-glyphs.txt"
   if diff "${out}/mac-glyphs.txt" "${out}/shown-glyphs.txt"; then
