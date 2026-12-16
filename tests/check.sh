@@ -40,8 +40,10 @@ step "journal boundary entries" python3 tests/boundary_entries.py
 step "os boundary entries" python3 tests/boundary_os_entries.py
 step "boundary list matches the code" python3 tests/boundary_list.py
 # Why: nothing ran these drives of the verify skills, so #162 broke them and they stayed broken until the next nightly run.
+# One scratch root per checkout: two worktrees may run this file at once.
+export VS_VERIFY_ROOT="${PWD}/.build/verify" VS_AWL_VERIFY_ROOT="${PWD}/.build/verify-awl"
 step "early wake markers (verify skill)" bash .claude/skills/verify-action-wake-latency/verify.sh drive awl-mac-early
-step "hud glyph names (verify skill)" env VS_RUN_ID=check sh .claude/skills/verify-voice-switch-mac/verify.sh hud-names
+step "hud glyph names (verify skill)" sh .claude/skills/verify-voice-switch-mac/hud-names.sh .build/verify/hud
 # Why: nothing ran this proof, so it went stale for seven weeks (a18e184 dropped the paste it required).
 step "pane route proof (source anchors, fixtures)" python3 scripts/pane_route_proof.py
 # Why: nothing ran these either, and 281bab0 and cdc939d left two of them failing on main (R11).

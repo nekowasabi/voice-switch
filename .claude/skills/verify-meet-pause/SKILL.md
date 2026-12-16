@@ -81,6 +81,7 @@ Broken variants already seen failing (try one after editing the model):
 - `micInUse` returning nil on a CoreAudio error (read as "call ended"), and a browser briefly releasing the mic mid-call; the model treats both as a call ending.
 - Any Chrome/Edge mic use counts as a call; Meet itself is not identified.
 - The call check at launch only removes a window of up to one poll (2 s); removing it does not fail the model, because `MicOffInCall` starts after the app has acted on the call.
+- The pause mic noticed by `togglePause` or `selectDevice` before its device notice: the model plugs it only through `PauseMic`.
 - A `coreaudiod` that never answers: the poll stays open and the app keeps its last decision.
 - A Superwhisper recording already open when the call starts; HUD text; `refresh()` titles.
 - Timing: 2 s and 10 s are only orderings here.
