@@ -2889,8 +2889,12 @@ func micInUse(by bundleIDs: [String], failClosed: Bool = false) -> String? {
 private let micPollQueue = DispatchQueue(label: "mic-poll", qos: .utility)
 
 /// micInUse for the timers: they run while paused too, and a stuck coreaudiod must not freeze the menu through them.
-private func polledMicInUse(by bundleIDs: [String]) async -> String? {
-    await withCheckedContinuation { done in micPollQueue.async { done.resume(returning: micInUse(by: bundleIDs)) } }
+/// `then` runs on the main queue.
+private func pollMicInUse(by bundleIDs: [String], then: @escaping (String?) -> Void) {
+    var answer: String?
+    let poll = DispatchWorkItem { answer = micInUse(by: bundleIDs) }
+    poll.notify(queue: .main, execute: DispatchWorkItem { then(answer) })
+    micPollQueue.async(execute: poll)
 }
 
 // MARK: menu bar app
@@ -3389,10 +3393,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func followDirectSuperwhisper(recordings: String) {
         guard !directPolling else { return }
         directPolling = true
-        Task { @MainActor [weak self] in
-            let recording = await polledMicInUse(by: ["com.superduper.superwhisper"]) != nil
+        pollMicInUse(by: ["com.superduper.superwhisper"]) { [weak self] holder in
             self?.directPolling = false
-            self?.showDirectSuperwhisper(recording: recording, recordings: recordings)
+            self?.showDirectSuperwhisper(recording: holder != nil, recordings: recordings)
         }
     }
 
@@ -3491,8 +3494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard captureReady, !meetPolling else { return }
         meetPolling = true
         let reads = meetReads
-        Task { @MainActor [weak self] in
-            let browser = await polledMicInUse(by: Self.meetBrowsers)
+        pollMicInUse(by: Self.meetBrowsers) { [weak self] browser in
             guard let self else { return }
             meetPolling = false
             // A pause or resume read the call state meanwhile; this older answer would undo the user's override.
