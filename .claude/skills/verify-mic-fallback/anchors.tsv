@@ -1,0 +1,5 @@
+StartOnce	do { try listener.start() } catch { listeningPolicy.pause()
+SelectDevice	if listener.wanted { listener.stop() } listener.deviceUID = uid
+DefaultMoves	InputRoute.steerDefault(off: ignoredMicrophones, candidates: candidates) let (route, fallback) = InputRoute.resolve(candidates: candidates, silent: silent)
+DeviceEvent	guard wanted, InputRoute.resolve(candidates: candidates, silent: silent).route != activeRoute else { watchSilent(); return }
+Retry	if self.wanted, !self.running { self.attemptStart() }
