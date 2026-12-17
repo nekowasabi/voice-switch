@@ -237,7 +237,7 @@ public final class TriageService {
         let names = Set(routes.values.flatMap { $0.flatMap(self.names) }).sorted { $0.count > $1.count }
         guard let name = names.first(where: phrase.hasPrefix) else {
             // Why: Jev can recognize an instruction to someone else as an action even when its kind is clear.
-            let other = #"^(?:[^、,。.:!?「」『』]+(?:さん|様|くん|君|ちゃん|先生|ボット|bot|チーム|チャット)|\p{Han}{2,}[部課])"#
+            let other = #"^(?:[^、,。.:!?「」『』]+\#(Self.someoneElse)|\p{Han}{2,}[部課])"#
                 + #"(?:[、,。.:!? ]|へ|に(?!ついて|関[しす]|よる|詳し|似[たて]))"#
             if !museKinds.isEmpty, phrase.range(of: other, options: .regularExpression) != nil { return .blocked }
             return .unspecified
@@ -279,7 +279,7 @@ public final class TriageService {
         guard !request.isEmpty, !Self.withdrawn(request) else { return .blocked }
         if indirect, request.startIndex == afterName.startIndex {
             // Why: the polite ending of a query about a service does not make that service its recipient.
-            if request.range(of: "^" + Self.subject, options: .regularExpression) != nil { return .unspecified }
+            if request.range(of: "^" + Self.usesProduct, options: .regularExpression) != nil { return .unspecified }
             if !body.hasPrefix("へ"), !Self.requestsAction(request) {
                 if !museKinds.isEmpty { return .blocked }
                 return request.range(of: #"^は?(?:送|頼|依頼|お願い)"#, options: .regularExpression) == nil ? .unspecified : .blocked
@@ -304,16 +304,21 @@ public final class TriageService {
         return matches.count == 1 ? matches[0] : nil
     }
 
-    private static let subject = #"(?:(?:ログイン|サインイン|アクセス|接続|登録|参加|保存|保管|投稿|追加|送信)(?:する|した|された|してある|でき)|詳しい|似た)"#
+    private static let someoneElse = #"(?:さん|様|くん|君|ちゃん|先生|ボット|bot|チーム|チャット)"#
+    private static let usesProduct = #"(?:(?:ログイン|サインイン|アクセス|接続|登録|参加|保存|保管|投稿|追加|送信)(?:する|した|された|してある|でき)|詳しい|似た)"#
 
-    /// A destination other than Muse followed by に or へ anywhere outside quotes ("Museの料金をGrok Botに調べてもらって").
+    /// Someone other than Muse followed by に or へ anywhere outside quotes ("Museの料金をGrok Botに調べてもらって").
     private func asksAnotherRecipient(_ text: String) -> Bool {
         guard let request = unquotedInstruction(TriageSettings.Route.callForm(text)) else { return true }
         let others = Set(routes.values.joined().filter { !names($0).contains("muse") }.flatMap(names))
-        return others.contains { name in
-            let asked = NSRegularExpression.escapedPattern(for: name) + #" ?(?:へ|に(?!ついて|関[しす]|よる)(?! ?"# + Self.subject + "))"
-            return request.range(of: asked, options: .regularExpression) != nil
-        }
+            .map(NSRegularExpression.escapedPattern).joined(separator: "|")
+        let delegates = ".*(?:させて|[てで]もら|頼|お願い|依頼|聞いて|訊いて|伝えて|送って|渡して)"
+        let to = " ?(?:へ|に(?!ついて|関[しす]|よる))"
+        // Why: an unregistered name is only a guess, so it needs the delegating verb. A registered one is held unless
+        // the request is plainly about using that product.
+        var asked = [#"(?:\#(Self.someoneElse)|\p{Han}{2,}[部課])\#(to)\#(delegates)"#]
+        if !others.isEmpty { asked.append("(?:\(others))\(to)(?! ?\(Self.usesProduct)(?!\(delegates)))") }
+        return asked.contains { request.range(of: $0, options: .regularExpression) != nil }
     }
 
     // Why: に alone also marks a product in a search, e.g. ミューズにログインする方法を調べて.
