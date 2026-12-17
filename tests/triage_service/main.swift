@@ -711,6 +711,14 @@ func checkCallNames() throws {
         try check(text, index: 1)
     }
     try check("グロック、来週の天気を調べて", index: 0)
+    for text in ["Museについて料金をGrok Botに調べてもらって", "Museの料金をGrok Botに調べてもらって",
+                 "来週の天気をGrok Botに調べてもらって", "来週の天気を調べるのはグロックへお願いして"] {
+        try check(text, stage: .review, index: nil, reason: "送り先の確認が必要")
+    }
+    for text in ["来週の天気をミューズに調べてもらって", "Museについてグロックに関する記事を探して",
+                 "「料金をGrok Botに調べてもらって」という文を検索して", "料金表からグロックにログインする方法を調べて"] {
+        try check(text, index: 1)
+    }
     for text in ["MuseについてGrok Botに調べてもらって", "グロック来週の天気を調べて",
                  "ミューズには聞かないで", "Museに調べさせないで", "ミューズに頼むのはやめて", "Grok BotとMuseに両方調べさせて",
                  "ミューズにグロックにも聞いて", "Museに天気を聞くのはやめて", "ミューズに予定の追加を依頼しない"] {
