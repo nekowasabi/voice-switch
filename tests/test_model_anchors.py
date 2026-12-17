@@ -15,9 +15,9 @@ def squeeze(text):
 def stale_anchors(root):
     stale = []
     for table in sorted(root.glob(".claude/skills/verify-*/anchors.tsv")):
-        covers = [line.split()[0] for line in table.with_name("covers.txt").read_text().splitlines() if line.strip()]
-        code = "\0".join(squeeze((root / path).read_text()) for path in sorted(set(covers)))
-        for line in table.read_text().splitlines():
+        covers = [line.split()[0] for line in table.with_name("covers.txt").read_text(encoding="utf-8").splitlines() if line.strip()]
+        code = "\0".join(squeeze((root / path).read_text(encoding="utf-8")) for path in sorted(set(covers)))
+        for line in table.read_text(encoding="utf-8").splitlines():
             name, text = line.split("\t", 1)
             found = code.count(squeeze(text))
             if found != 1:

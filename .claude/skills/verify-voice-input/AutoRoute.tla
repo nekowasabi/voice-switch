@@ -1,7 +1,7 @@
 --------------------------- MODULE AutoRoute ---------------------------
 EXTENDS Integers
 
-\* Fixed percentages from routes.py: wants_action, self_task, write_text.
+\* Percentages of wants_action, self_task, write_text: the cases of routes.py, and one clear non-request.
 Samples == {<<95,95,5>>, <<95,85,85>>, <<95,72,69>>, <<95,80,93>>,
             <<95,60,40>>, <<95,20,20>>, <<50,95,5>>, <<5,95,5>>}
 VARIABLES scores, stage
