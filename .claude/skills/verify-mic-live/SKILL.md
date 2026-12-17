@@ -45,12 +45,13 @@ Shortest trace: Rx and webcam plugged in, no saved mic (system default = webcam)
 
 ## Coverage record
 
-Sync commit: `76ff65c` (`Design` re-mapped row by row against the zero check at this commit; `Current` is the code before it, `d77f7fd`). Move it only after re-mapping every row below against the new commit.
+Sync commit: `e9798e9` (`Design` re-mapped row by row at this commit; `Current` is the code before the zero check, `d77f7fd`). Move it only after re-mapping every row below against the new commit.
 
 | Model part | Code (Sources/voice-switch/MacApp.swift) |
 |---|---|
 | `Mics` / `Builtin` | `inputDeviceIDs()` / `builtInInputDeviceID()` |
 | `Choose` / `Resolve` | `InputRoute.choose` / `InputRoute.resolve(candidates:silent:)`: skip `silent`; if that would leave a silent default, choose again with every mic |
+| `PlugOrMakeDefault` | the world, and `InputRoute.steerDefault` at the top of `start()`, which moves the default off an `ignoredMicrophones` device |
 | `send` | the world: whether the device's raw samples are all exactly 0.0 |
 | `AttemptStart` | `Listener.attemptStart` → `start()`, which ends with `watchSilent()` |
 | `Reroute` | `Listener.reroute` / `Listener.applySilent`: restart when the route changes, else resync the watchers |
@@ -65,7 +66,7 @@ Assumptions: only a mic that does not send gives `Listener.zeroSeconds` of exact
 
 ## Does my change touch this?
 
-`git diff 76ff65c -- Sources/voice-switch/MacApp.swift`, then look for any function in the coverage table, anything that writes `silent`, `lastSound` or the watcher table, or a new caller of `start()`. `python3 tests/verification_coverage.py affected <ref>` lists this skill when `covers.txt` matches.
+`git diff e9798e9 -- Sources/voice-switch/MacApp.swift`, then look for any function in the coverage table, anything that writes `silent`, `lastSound` or the watcher table, or a new caller of `start()`. `python3 tests/verification_coverage.py affected <ref>` lists this skill when `covers.txt` matches.
 
 ## When it fails
 
@@ -73,7 +74,7 @@ Assumptions: only a mic that does not send gives `Listener.zeroSeconds` of exact
 2. If every step is something the code can do, it is a real bug: report it with that story. Do not weaken `LiveMic` / `WatchOff` or remove an action.
 3. If a step is something the code cannot do, fix the model and say what changed.
 
-Broken variants seen failing on Design: `resolve` ignoring `silent` (LiveMic); no demotion in the timer (LiveMic); watcher never reviving (LiveMic); `start()` not opening watchers (LiveMic); `stop()` leaving watchers open (WatchOff).
+Broken variants seen failing on Design: `resolve` ignoring `silent` (LiveMic); no demotion in the timer (LiveMic); watcher never reviving (LiveMic); `start()` not opening watchers (LiveMic); `stop()` leaving watchers open (WatchOff); no device notice when only the default input moves (LiveMic).
 
 ## Not covered
 

@@ -51,7 +51,7 @@ Read every result, pass or fail, with the `/statechart` skill. It shows a violat
 
 ## Coverage record
 
-Sync commit: `56738fb`. Every row below was mapped against the C# and Swift code at this commit. The Design rows marked "proposed" have no code yet. Move the commit only after you re-map every row against the new commit.
+Sync commit: `e9798e9`. Every row below was mapped against the C# and Swift code at this commit. The Design rows marked "proposed" have no code yet. Move the commit only after you re-map every row against the new commit.
 
 | Model part | Code | Status |
 |---|---|---|
@@ -60,10 +60,10 @@ Sync commit: `56738fb`. Every row below was mapped against the C# and Swift code
 | `Choose` / `Resolve` / `Expected` | copied from `MicLive.tla` = `InputRoute.choose` / `InputRoute.resolve` in `Sources/voice-switch/MacApp.swift` | macOS spec |
 | `Eff` (Current) | `WinMmCapture.EffectiveDevice(pinned, devices, defaultName)` | exists |
 | `Eff` (Design) | rule 1 | proposed |
-| `Open` | `TrayRuntimeSupervisor.StartRunAsync` / `ReloadAsync` → `factory.StartAsync` → `WinMmCapture.Open(pinned)`, which sets `CurrentDevice` | exists (Design: rule 1) |
-| `Close` | `PauseRunAsync` / `ReloadAsync` / `ObserveCompletionAsync`, then `WinMmCapture.DisposeAsync` (`CurrentDevice = null`) | exists (Design: rule 4) |
+| `Open` | `TrayRuntimeSupervisor.StartRunAsync` / `ReloadAsync` → `factory.StartAsync` → `MicCapture.Open(pinned)`: `EchoCancelledCapture` (`dictation.echoCancellation`, on by default), else `WinMmCapture.Open`. Both set `CurrentDevice` from `EffectiveDevice` | exists (Design: rule 1) |
+| `Close` | `PauseRunAsync` / `ReloadAsync` / `ObserveCompletionAsync`, then `DisposeAsync` of either capture (`CurrentDevice = null`) | exists (Design: rule 4) |
 | `Init` | `TrayHost`: `StartAsync(..., StartOrigin.Launch)` unless `options.Paused` | exists |
-| `Plug` / `Unplug` / `Toggle` | the world. WinMM does not notify an open capture, so `cur` stays put | world |
+| `Plug` / `Unplug` / `DefaultMoves` / `Toggle` | the world. WinMM does not notify an open capture, so `cur` stays put | world |
 | `Fail` | `ObserveCompletionAsync` (exit code ≠ 0 → `Error`) | exists |
 | `Apply` | the 500 ms `diagnosticsTimer` → `ApplySnapshot(supervisor.Snapshot)` | exists |
 | `Poll` / `PollCmd` | `VoiceSwitchTrayContext.FollowDevice` every 4th tick: Reload when `Listening` and `CurrentDevice != effective`, else `ShouldRetryStart` (Error with a device; its 40 s fallback tick is folded into "eventually") | exists |
@@ -80,7 +80,7 @@ Sync commit: `56738fb`. Every row below was mapped against the C# and Swift code
 
 ## Does my change touch this?
 
-Run `sh tests/affected.sh 56738fb`. If `verify-mic-port-windows` is listed, find the functions you changed in the coverage record. A new caller of `RunAsync`, `RunCommandAsync`, `supervisor.*Async` or `WinMmCapture.Open` is a new action: add it to the model before you trust a pass. A change to `InputRoute.resolve` / `choose` on macOS changes the spec: copy it into `Choose` / `Resolve` here and in `MicLive.tla`.
+Run `sh tests/affected.sh e9798e9`. If `verify-mic-port-windows` is listed, find the functions you changed in the coverage record. A new caller of `RunAsync`, `RunCommandAsync`, `supervisor.*Async` or `WinMmCapture.Open` is a new action: add it to the model before you trust a pass. A change to `InputRoute.resolve` / `choose` on macOS changes the spec: copy it into `Choose` / `Resolve` here and in `MicLive.tla`.
 
 ## When it fails
 
@@ -97,6 +97,7 @@ Copy the model, change the one line, and run `check.sh <copy> Design`.
 - B3, no watcher reopen on poll (`PollWatch(s) == watch`): `SameMicAsMac` fails. The mark is set on the webcam, the webcam is unplugged, Reload moves to the Rx, the webcam is replugged and sends, and no watcher ever hears it.
 - B4, the user's pause keeps the watchers: `WatchOff` fails.
 - B5, no zero check (`ZeroDue == FALSE /\ ...`): `SameMicAsMac` fails.
+- B7, the poll compares only a pinned mic (`PollCmd` also asks `cands # <<>>`): `SameMicAsMac` fails. The default recording device moves and the capture stays on the old one.
 - Real-code break: in `FollowDevice`, `current != effective` changed to `current == null`, so no Reload is ever queued. `tests/affected.sh` lists this skill, and the mirror (`PollCmd` without the Reload branch) fails `SameMicAsMac`: launch opens the default webcam, the preferred Rx is plugged in, and nothing moves to it.
 
 ## Finding (fixed 2026-11-25; reproduced in the supervisor, not on the tray)
@@ -108,6 +109,7 @@ Replayed on 2026-11-25 with a throwaway test in `dotnet/VoiceSwitch.Windows.Test
 ## Not covered
 
 - Real WinMM: whether `waveInOpen` on an unlisted name fails, how fast a replugged USB mic opens, and whether a sending mic ever gives `zeroSeconds` of exact zeros on Windows (macOS measured none, 2026-11-24).
+- `EchoCancelledCapture.Setup` opens the default endpoint when `EndpointId` finds no id for the pinned mic, yet records the pinned name in `CurrentDevice`, so `FollowDevice` sees no difference. Found by reading, not reproduced.
 - Which input is built in on Windows (`Builtin` is assumed known).
 - Two devices with the same cut 31-character name.
 - Meet hold, `StopCurrentRunAsync` timing out, Quit, and config-load failure: see `../verify-meet-pause-windows/`.

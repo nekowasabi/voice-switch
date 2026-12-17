@@ -1,3 +1,4 @@
+dotnet/VoiceSwitch.Windows/EchoCancelledCapture.cs
 dotnet/VoiceSwitch.Windows/WinMmCapture.cs Open
 dotnet/VoiceSwitch.Windows/WinMmCapture.cs EffectiveDevice
 dotnet/VoiceSwitch.Windows/WinMmCapture.cs InputDevices
