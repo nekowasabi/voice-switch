@@ -46,6 +46,8 @@ step "superwhisper mode proof (source anchors)" python3 scripts/superwhisper_mod
 step "grokbot swift mirror (baseline)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py baseline
 step "grokbot swift mirror (grokbot)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py grokbot
 step "sticky anchors (model to code)" sh .claude/skills/verify-sticky-mode/anchors.sh
+# Why: f4bf3e9 cut minVoiceSeconds below the blip and the cfg kept the old order until a0f50a5; needs no Java.
+step "hud blip cfg order (model to code)" python3 .claude/skills/verify-hud-blip/order.py
 model "voice control statecharts and Swift traces" python3 tests/voice-control/check.py
 model "stop-word deadline and recovery" python3 -B .claude/skills/verify-stop-word/verify.py models
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
