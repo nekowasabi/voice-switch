@@ -15,8 +15,8 @@ description: Bounded-exhaustive check (real Swift code, every order of up to 4 s
 ## Check items (run in this order)
 
 1. **observe** — the symptom on the real target. `bash .claude/skills/verify-journal-append/run.sh observe [journal-dir]` prints line counts per day file (never the text). Default dir: `~/Library/Application Support/voice-switch/journal`. After the rebuilt app ran on a day with several dictations, that day must show more than one line. Until someone has seen that, the fix is unverified on the real app, whatever item 2 says.
-2. **check** — `bash .claude/skills/verify-journal-append/run.sh check [length]` (default length 4: 2 592 sequences, about 10 s; length 5 is about 6× longer; then the triage test, 19 tests, about 7 s). Exit 0 and `PASS J1`..`PASS J4`, `PASS T1`, `PASS T6`, `PASS C1`..`PASS C10` is a pass.
-3. **mutants** — `bash .claude/skills/verify-journal-append/run.sh mutants` (29 mutants, about 3 min). Each mutant breaks one guard in a copy of the Swift sources or of the script and must print `CAUGHT`. A script mutant runs in a copy of `scripts/` and `Resources/triage_questions.json` with the same layout. A `MISSED` line means the check went blind. An `anchor missing` line means the guarded code changed: update the mutant table in run.sh before trusting item 2.
+2. **check** — `bash .claude/skills/verify-journal-append/run.sh check [length]` (default length 4: 2 592 sequences, about 10 s; length 5 is about 6× longer; then the triage test, about 7 s). Exit 0 and `PASS J1`..`PASS J4`, `PASS T1`, `PASS T6`, `PASS C1`..`PASS C10` is a pass.
+3. **mutants** — `bash .claude/skills/verify-journal-append/run.sh mutants` (about 3 min). Each mutant breaks one guard in a copy of the Swift sources or of the script and must print `CAUGHT`. A script mutant runs in a copy of `scripts/` and `Resources/triage_questions.json` with the same layout. A `MISSED` line means the check went blind. An `anchor missing` line means the guarded code changed: update the mutant table in run.sh before trusting item 2.
 
 Needs `swiftc` (Xcode or Command Line Tools) and `python3` (standard library only). Nothing is written outside `${TMPDIR}/verify-journal-append` and the test's own temp directories: the triage test sets `HOME` to a temp folder, so the real cache, config.json and journal are never read or written. The triage check never opens a socket: `urlopen` is replaced, and `socket.connect` is blocked and counted.
 
@@ -27,7 +27,7 @@ Needs `swiftc` (Xcode or Command Line Tools) and `python3` (standard library onl
 | Step | Meaning | Code it drives |
 |---|---|---|
 | R / S | record an utterance on day A / day B (text has a quote and a newline; delivery takes paste, sticky, pane, action, history, null in turn) | `record` → `line` → `write` → `appendLine` |
-| F | a crash cut a write: newline repair, then half a line, no newline | the state `appendLine` lines 193-197 must repair |
+| F | a crash cut a write: newline repair, then half a line, no newline | the state the newline repair in `appendLine` must handle |
 | B / U | the configured location breaks (its parent becomes a file) / is repaired | `write` failing → `noteFailure` → fallback in `record` |
 | D | `deleteEntry` of the oldest live record | `deleteEntry` → `filter` |
 
@@ -81,14 +81,14 @@ A failure prints one line: `FAIL J1 mode=dir seq=RRBR step=2(R): record 1A2B3C4D
 
 ## Coverage and sync
 
-Sync commit: 6be3ff4 (items 2 and 3 pass there; mutants 32 of 32 CAUGHT). Move it only after items 2 and 3 pass at the new commit.
+Sync commit: e9798e9 (items 2 and 3 pass there). Move it only after items 2 and 3 pass at the new commit.
 
 | File | Functions |
 |---|---|
 | Sources/voice-switch/DictationJournal.swift | open, record, write, noteFailure, appendLine, deleteEntry, filter, line |
 | Sources/voice-switch/WakeSafety.swift | DictationHistory.add (only that it calls record; not driven here) |
 | scripts/journal_triage.py | journal_sources, journal_rows, decide, request_state, ask_jev, local_category, classify_day, prior_entries, context_history, prune_cache, listing, review, add_label, read_labels, score, split_labels, find_thresholds, tune, main |
-| Resources/triage_questions.json | the wording whose hash keys the cache; C3 checks a request carries exactly the 6 classifier questions, not `verify_route` (the app's extra check for a heavy route) |
+| Resources/triage_questions.json | the wording whose hash keys the cache; C3 checks a request carries exactly the table's questions and the two gates, not `verify_route` (the app's extra check for a heavy route) |
 | tests/parity/make_triage_decide.py | the truth table and tests/parity/fixtures/triage_decide.json |
 
 When any of these change after the sync commit, rerun items 2 and 3, fix the harness if the change was intended, then move the sync commit.

@@ -13,5 +13,6 @@ EnterGate	session.enter = bundle.map { (mac?.stickyEnterApps ?? []).contains($0)
 EnterRequest	let enter = session.enter && deliveryInstruction(text) != nil
 CurrentGeneration	func current() -> Bool { !Task.isCancelled && stillCurrent() }
 CurrentField	&& stickyFocusIs(session.pid, element) && current()
+MuseRecheck	guard current(), stickyFocusIs(session.pid, element), field() == .museEmpty else {
 SecureCheck	if secureNow {
 TmuxPath	let tmuxExecutable: String = {

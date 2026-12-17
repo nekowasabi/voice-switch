@@ -7,8 +7,6 @@ description: Check that macOS sticky dictation (macOS.stickyWakeWords) pastes on
 
 Sticky mode remembers where the user was typing when a sticky wake word fired and delivers the text there later, even after the user moved on. The harm it must never do is put the sentence (and maybe Return) into whatever the user is looking at now.
 
-The previous model (StickyMode.tla, removed) checked only `stickyStep`. Its wrong-paste property could fail only in a deliberately broken config, and it never modelled the AX, tmux, and CGEvent steps, so it passed while the app pasted into the wrong tmux pane. This model is about those steps.
-
 ## Properties
 
 | Name | Plain sentence | Harm if broken |
@@ -45,6 +43,7 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 | `TmuxPaste` / `TmuxEnter` | `stickyPasteToPane` (`load-buffer`, `paste-buffer -p -d -t <pane>`), then `send-keys -t <pane> Enter` only if `session.enter` |
 | `Activate` | `_ = target.activate()` (may or may not bring the app forward) |
 | `Wait` | `guard await stickyFrontIs(session.pid), stickyFocusIs(session.pid, element)` |
+| between `Wait` and `Post` (Muse only) | `focusMuseComposer` clicks the captured composer, then `current()`, `stickyFocusIs` and `.museEmpty` are checked again before anything is pasted. The click itself is not modelled |
 | `Post` | `stickyDeliverField` から `stillTarget() && postKey(0x09, flags: .maskCommand)` を呼ぶ |
 | `Enter` | 送信許可と貼り付け結果を確認し、Return 直前に再び `stillTarget()` を検査する。Muse の下書きの変化は Swift の試験で扱う |
 | `Here` | CGEvent goes to `.cghidEventTap`, so it lands in the frontmost app's focused element, and in a terminal in the active tmux pane |
@@ -75,4 +74,4 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 | `tests/macos/StickyMode/main.swift` | `stickyCaptureKind`, `stickyStep`, `stickyMayPaste`, `stickyMayEnter`, `stickyAdvanceAge`, `stickyEnabled` in Sources/voice-switch/StickyMode.swift |
 | `verify.sh path` | the PATH the running VoiceSwitch.app inherited |
 
-Sync: `464db40` on `feat/sticky-mode` (verify.sh drive passed there on 2026-11-21). Move this forward only after confirming that the model table and `anchors.tsv` still describe the code at the new commit.
+Sync: `e9798e9` (verify.sh drive passed there). Move this forward only after confirming that the model table and `anchors.tsv` still describe the code at the new commit.
