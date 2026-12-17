@@ -56,7 +56,7 @@ A fix is done only when every row holds.
 
 ## Coverage record
 
-Sync commit: `28d8792`。A 案の表示変更と、#150 の再生音声のエコー除去（再生中の門の切り替え）を反映済み。`HUD.show` のアイコンはモデル外。
+Sync commit: `e9798e9`。A 案の表示変更と、#150 の再生音声のエコー除去（再生中の門の切り替え）を反映済み。`HUD.show` のアイコンはモデル外。
 
 | Model part | Code |
 |---|---|
@@ -84,7 +84,7 @@ Windows で一致認識器がない場合は `Confirmed(session)` が自動セ�
 
 ## Does my change touch this?
 
-Run `git diff 28d8792 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/PlaybackEchoCanceller.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift dotnet/VoiceSwitch.Windows/DictationRuntime.cs` from the repo root and look for: the phase `defer` and `hudView`'s phase table, `playbackActive` / `playbackSuppressed`, `voiceRecentlyActive` / `automaticWakeBlock` / `minVoiceSeconds` / `watchVoiceActivity`, the idle path's `speechFrames` / `phraseHAL` / automatic opening, `Dictation.confirmed` / `wordCheck`, or Windows `PublishPhase` / `Confirmed` / `CheckWords`. Any of these needs the matching model part updated before trusting the result.
+Run `git diff e9798e9 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/PlaybackEchoCanceller.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift dotnet/VoiceSwitch.Windows/DictationRuntime.cs` from the repo root and look for: the phase `defer` and `hudView`'s phase table, `playbackActive` / `playbackSuppressed`, `voiceRecentlyActive` / `automaticWakeBlock` / `minVoiceSeconds` / `watchVoiceActivity`, the idle path's `speechFrames` / `phraseHAL` / automatic opening, `Dictation.confirmed` / `wordCheck`, or Windows `PublishPhase` / `Confirmed` / `CheckWords`. Any of these needs the matching model part updated before trusting the result.
 
 ## When it fails
 
@@ -108,6 +108,7 @@ Variants（2026-10-31。A 案は採用済み、旧規則への退行は今回実
 
 - Superwhisper's own recording (`delivery = .recording`), delivery glyphs (`processing`, `done`, `saved`, `failed`) and their timers, `.ended`, `.followup`, `notify`.
 - The Windows opening gate (`SpeechGate.VoicedWindows`, speaker gate): modeled as always allowing, which only adds behaviors.
+- Mac の `checks.sourceReady` / `seg.sourceReady`：再生中に始まった自動録音は、再生音と別の声を確認するまで HUD を出さない（e3244f7）。その声が確認できない話し手には `VoiceShowsHud` が成り立たない。
 - Held phrases (`MacDictationSession.finishIdlePhrase()` / `takeHeldPhrase()`), early wake, stop words, the window stop check, hotkeys.
 - The floor and `rebaseFloor` (see `../verify-hud-noise`); noise here is always over the threshold.
 - Timing: frames are only an order; 300 ms, 1.5 s and the recognizer delay before `confirmed` are not modeled sizes.

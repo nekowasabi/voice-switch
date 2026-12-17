@@ -51,20 +51,20 @@ Frame(s) ==
         close  == open0 /\ sil1 >= Hang                 \* .utterance or .tail
         head   == open0 /\ ~skipping /\ len1 > Cap /\ ~close
         skip1  == IF close THEN FALSE ELSE skipping \/ head
+        ended  == ~idle /\ ((~speech /\ dsilent + 1 >= EndSilence) \/ age + 1 >= MaxAge)   \* closeForDelivery: seg.reset()
     IN
     /\ sound' = s
-    /\ uttLen' = IF close THEN 0 ELSE Min(len1, Cap + 1)
-    /\ skipping' = skip1
-    /\ silent' = IF close THEN 0 ELSE sil1
+    /\ uttLen' = IF close \/ ended THEN 0 ELSE Min(len1, Cap + 1)
+    /\ skipping' = (skip1 /\ ~ended)
+    /\ silent' = IF close \/ ended THEN 0 ELSE sil1
     /\ IF ~idle
        \* Dictation branch: ends on noWakeWord.endSilenceMs of non-speech or on maxSeconds. It never looks at .head.
        \* The agreement check (wordCheck) can confirm the session only on a voice; modeled as confirming at once.
        THEN LET a  == age + 1
                 ds == IF speech THEN 0 ELSE dsilent + 1
                 c  == confirmed \/ s = "voice"
-            IN IF ds >= EndSilence \/ a >= MaxAge
-               \* A maxSeconds end with no agreed words calls rebaseFloorAfterNoWake (Segmenter.rebaseFloor acts
-               \* only while skipping).
+            IN IF ended
+               \* A maxSeconds end with no agreed words: rebaseFloorAfterNoWake (acts only while skipping), then the reset.
                THEN /\ dict' = "none" /\ speechFrames' = 0 /\ age' = 0 /\ dsilent' = 0 /\ confirmed' = FALSE
                     /\ floorHigh' = (fh1 \/ (a >= MaxAge /\ ~c /\ skip1))
                ELSE /\ dict' = "auto" /\ age' = a /\ dsilent' = ds /\ speechFrames' = speechFrames
@@ -82,7 +82,7 @@ Next == \E s \in Sounds : Frame(s)
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
-\* The phase `defer` shows the gray .waiting for an unconfirmed automatic session since 8316b74 and the blue .autoRecording
+\* The phase `defer` shows the gray .listening for an unconfirmed automatic session since 8316b74 and the blue .autoRecording
 \* once confirmed, so any open automatic session is a visible HUD. No wake waiting here. (The idle phrase gray mic is outside.)
 HudVisible == dict = "auto"
 
