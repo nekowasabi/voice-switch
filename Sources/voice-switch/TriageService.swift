@@ -194,7 +194,7 @@ public final class TriageService {
         guard !museKinds.isEmpty, let kind = saved.kind, let answers = saved.answers else { return false }
         let targets = TriageClassifier.decide(answers, thresholds: thresholds, requireClearContent: true)
         guard targets.contains("action:\(kind.rawValue)"), !TriageClassifier.sessionTalk(answers, text: saved.text),
-              let index = initialRouteIndex(kind, address: recipient) else { return true }
+              let index = initialRouteIndex(kind, address: recipient, text: saved.text) else { return true }
         if kind == .selfTask || kind == .writeText {
             // Why: old pending rows do not say how recording started. Use the stricter threshold on restore.
             return recipient != .unspecified || !TriageClassifier.worthKeeping(answers, automatic: true)
@@ -225,7 +225,7 @@ public final class TriageService {
         }
         // Why: a suggested destination does not grant permission to send an uncertain request.
         if case .named = address {
-            return [TriageKind.delegate, .lookUp].first { initialRouteIndex($0, address: address) != nil } ?? preferred
+            return [TriageKind.delegate, .lookUp].first { initialRouteIndex($0, address: address, text: proposal.text) != nil } ?? preferred
         }
         return preferred
     }
@@ -279,8 +279,7 @@ public final class TriageService {
         guard !request.isEmpty, !Self.withdrawn(request) else { return .blocked }
         if indirect, request.startIndex == afterName.startIndex {
             // Why: the polite ending of a query about a service does not make that service its recipient.
-            let subject = #"^(?:(?:ログイン|サインイン|アクセス|接続|登録|参加|保存|保管|投稿|追加|送信)(?:する|した|された|してある|でき)|詳しい|似た)"#
-            if request.range(of: subject, options: .regularExpression) != nil { return .unspecified }
+            if request.range(of: "^" + Self.subject, options: .regularExpression) != nil { return .unspecified }
             if !body.hasPrefix("へ"), !Self.requestsAction(request) {
                 if !museKinds.isEmpty { return .blocked }
                 return request.range(of: #"^は?(?:送|頼|依頼|お願い)"#, options: .regularExpression) == nil ? .unspecified : .blocked
@@ -289,18 +288,32 @@ public final class TriageService {
         return .named(name)
     }
 
-    private func initialRouteIndex(_ kind: TriageKind, address: Address) -> Int? {
+    /// Every default to Muse passes here, so the whole request is checked for another recipient once, whatever address() saw.
+    private func initialRouteIndex(_ kind: TriageKind, address: Address, text: String) -> Int? {
         let name: String
         switch address {
         case .blocked: return nil
         case .named(let called): name = called
         case .unspecified:
             guard museKinds.contains(kind) else { return 0 }
+            guard !asksAnotherRecipient(text) else { return nil }
             name = "muse"
         }
         let candidates = routes[kind] ?? []
         let matches = candidates.indices.filter { names(candidates[$0]).contains(name) }
         return matches.count == 1 ? matches[0] : nil
+    }
+
+    private static let subject = #"(?:(?:ログイン|サインイン|アクセス|接続|登録|参加|保存|保管|投稿|追加|送信)(?:する|した|された|してある|でき)|詳しい|似た)"#
+
+    /// A destination other than Muse followed by に or へ anywhere outside quotes ("Museの料金をGrok Botに調べてもらって").
+    private func asksAnotherRecipient(_ text: String) -> Bool {
+        guard let request = unquotedInstruction(TriageSettings.Route.callForm(text)) else { return true }
+        let others = Set(routes.values.joined().filter { !names($0).contains("muse") }.flatMap(names))
+        return others.contains { name in
+            let asked = NSRegularExpression.escapedPattern(for: name) + #" ?(?:へ|に(?!ついて|関[しす]|よる)(?! ?"# + Self.subject + "))"
+            return request.range(of: asked, options: .regularExpression) != nil
+        }
     }
 
     // Why: に alone also marks a product in a search, e.g. ミューズにログインする方法を調べて.
@@ -471,7 +484,7 @@ public final class TriageService {
             else if proposal.destinations == ["filler"] { verdict = .filler }
             else if unroutedNote && keep { verdict = .thought }
             else if let kind = initialKind(kinds, address: recipient, keep: keep, proposal: &proposal) {
-                let index = initialRouteIndex(kind, address: recipient)
+                let index = initialRouteIndex(kind, address: recipient, text: entry.text)
                 let destination = index.flatMap { route(kind, at: $0) }
                 if index == nil {
                     verdict = .unjudged
