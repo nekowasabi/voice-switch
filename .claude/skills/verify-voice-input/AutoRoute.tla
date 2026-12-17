@@ -3,7 +3,7 @@ EXTENDS Integers
 
 \* Fixed percentages from routes.py: wants_action, self_task, write_text.
 Samples == {<<95,95,5>>, <<95,85,85>>, <<95,72,69>>, <<95,80,93>>,
-            <<95,60,40>>, <<95,20,20>>, <<50,95,5>>}
+            <<95,60,40>>, <<95,20,20>>, <<50,95,5>>, <<5,95,5>>}
 VARIABLES scores, stage
 vars == <<scores, stage>>
 Intent == scores[1]
@@ -28,8 +28,8 @@ Init == scores \in Samples /\ stage = "said"
 \* TriageService.classify checks competition before selecting a destination.
 Classify ==
     /\ stage = "said"
-    /\ stage' = IF Intent < 70 THEN "listed"
-                ELSE IF Chosen /\ ~Competing THEN "pending" ELSE "review"
+    /\ stage' = IF Intent <= 30 THEN "listed"
+                ELSE IF Intent >= 70 /\ Chosen /\ ~Competing THEN "pending" ELSE "review"
     /\ UNCHANGED scores
 Expire ==
     /\ stage = "pending"
@@ -47,4 +47,5 @@ Done == stage \in {"review", "listed", "ran"} /\ UNCHANGED vars
 Next == Classify \/ Expire \/ Start \/ Run \/ Done
 Spec == Init /\ [][Next]_vars
 OnlyClearTask == stage = "ran" => (Intent >= 70 /\ Task >= 70 /\ Draft <= 30)
+UnsureIntentAsks == stage = "listed" => Intent <= 30
 =========================================================================

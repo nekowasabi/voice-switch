@@ -28,7 +28,7 @@ sh "$v/verify.sh" doctor
 
 ## 依頼のモデル
 
-`OnlyClearTask` は固定例のうち明確な依頼だけを自動送信できるという規則。違反すると、下書きか自分の作業か曖昧な発話が、本人の操作なしで送られる。
+`OnlyClearTask` は固定例のうち明確な依頼だけを自動送信できるという規則。違反すると、下書きか自分の作業か曖昧な発話が、本人の操作なしで送られる。`UnsureIntentAsks` は、依頼かどうか迷う発話を一覧へ流さず確認待ちに残すという規則（f245827 で一覧から変わった）。違反すると、頼んだつもりの依頼に誰も気づかない。
 
 [AutoRoute.tla](AutoRoute.tla) は [routes.py](routes.py) と同じ判定を百分率で表す。初回の自動録音、軽い `self_task` だけを設定、猶予 0 秒、送信成功に限定する。残りの種類は 5%、画面への指示とメモの確率は 0%。再起動、再試行、本人操作、重い送り先は [既存モデル](../verify-triage-execution/SKILL.md) を参照する。
 
@@ -75,6 +75,6 @@ sh "$v/verify.sh" doctor
 
 ## 同期
 
-依頼の同期コミットは `46d5b01754e865a2d1ffb94eae78f3507c0b46da`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
+依頼の同期コミットは `e9798e9`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
 
 このうち[整文が空で確定したときの原文の案内と、前の処理中に次の入力を送れなかったときの再発話案内](features/text.md)は `1ca29f27fceceaaf2b0d96a7d5ce85c6bd2ceb77` に同期。両方とも `sh "$v/preserve.sh"` で検査し、/statechart で読む。
