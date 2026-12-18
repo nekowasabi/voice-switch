@@ -57,12 +57,12 @@ Sync commit: `76ff65c` (`Design` re-mapped row by row against the zero check at 
 | `Reroute` | `Listener.reroute` / `Listener.applySilent`: restart when the route changes, else resync the watchers |
 | `DeviceEvent` | the coalesced device-list listener in `Listener.init` → `Listener.reroute`, which first drops marks of unplugged devices |
 | `Tick` (first branch) | `Listener.checkSilence` on the 1 s timer: buffers arrived within 1 s (no buffers at all is `checkStall`'s case) and `Date() - lastSound >= Listener.zeroSeconds` on the active device |
-| `Tick` (second branch) | a watcher's IOProc in `Listener.watchSilent` seeing a non-zero sample → main queue |
-| `Stop` / `Resume` | `Listener.stop()` (closes every watcher) / `Listener.startRetrying()` |
+| `Tick` (second branch) | a watcher's IOProc in `Listener.watchSilent` seeing a non-zero sample → `Listener.revive` on the 1 s timer (`guard wanted, running`; the device in use is restarted, another one goes through `applySilent`) |
+| `Stop` / `Resume` | `Listener.stop()` (asks to close every watcher) / `Listener.startRetrying()` |
 | `SetCands` | `AppDelegate.selectDevice`, `AppDelegate.toggleFallback`, config.json `microphones` reload |
 | `Follow` | a Default route's engine following the default (verify-mic-fallback's `ConfigChange`) |
 
-Assumptions: only a mic that does not send gives `Listener.zeroSeconds` of exact zeros (one 90 s run, one room, 2026-11-24); `start()` succeeds on a plugged-in device; a replugged device gets a new `AudioDeviceID`, so its mark does not follow it.
+Assumptions: `watch` is the set the main thread asks for; since cfada0a `watchSilent(_:)` opens and closes the IOProcs later on the serial `watchControl` queue, and the model assumes that queue always runs (a CoreAudio call that blocks there for good keeps a mic open while paused, outside `WatchOff`); only a mic that does not send gives `Listener.zeroSeconds` of exact zeros (one 90 s run, one room, 2026-11-24); `start()` succeeds on a plugged-in device; a replugged device gets a new `AudioDeviceID`, so its mark does not follow it.
 
 ## Does my change touch this?
 
