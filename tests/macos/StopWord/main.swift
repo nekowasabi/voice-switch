@@ -439,6 +439,35 @@ func checkSteadyBackground() {
 }
 checkSteadyBackground()
 
+func checkFluctuatingRoom() {
+    let id = UUID(), n = 6 * 16000
+    let levels: [Float] = [0.00020, 0.00030, 0.00045, 0.00037, 0.00029, 0.00008, 0.00020, 0.00047, 0.00057, 0.00048, 0.00036]
+    for threshold: Float in [0.0001, 0.0004] {
+        var stop = StopWordCheck()
+        stop.noteSilero(0.9, threshold: 0.5, energy: true)
+        stop.start(at: n)
+        stop.receive((id, 1, match(body, tailMs: 120, clipped: true)), session: id, generation: 1)
+        var gap = 0
+        for (i, rms) in levels.enumerated() {
+            let at = n + i * frameLen
+            let energy = rms > threshold
+            let onset = energy && gap > 0
+            let transient = onset && stop.possibleTransient([Float](repeating: rms, count: frameLen),
+                threshold: threshold, rms: rms, quietFrames: gap, detectedVoice: false)
+            stop.observeFrame(onset: onset, speaking: energy, possibleEcho: false, at: at,
+                              possibleTransient: transient, backgroundRMS: rms)
+            stop.noteSilero(0.04, threshold: 0.5, energy: energy, at: at)
+            gap = energy ? 0 : gap + 1
+        }
+        let end = n + levels.count * frameLen
+        stop.start(at: end)
+        stop.receive((id, 1, match(body, tailMs: 450, clipped: true)), session: id, generation: 1)
+        check(stop.cut(sampleCount: end, energySilentFrames: gap) != nil,
+              "repeated weak noise must not invalidate the same stop at threshold \(threshold)")
+    }
+}
+checkFluctuatingRoom()
+
 func checkSileroCorrection() {
     let id = UUID(), n = 6 * 16000
     var stop = StopWordCheck()
