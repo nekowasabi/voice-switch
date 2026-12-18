@@ -33,7 +33,7 @@ sh .claude/skills/verify-hud-blip/check.sh windows
 sh .claude/skills/verify-hud-blip/break.sh
 ```
 
-Pinned TLC v1.7.4 (`tla2tools.jar`, sha256 checked by the script, fetched with an authenticated `gh` into `~/.cache/tla2tools-v1.7.4/` on first run, shared with `verify-hud-noise` and `verify-meet-pause`). Needs Java 11+ (`brew install openjdk` on the Mac). 合格時の出力は `Model checking completed. No error has been found.`。`sh check.sh <platform> <other.tla>` で写しを検査できる。`break.sh` は旧規則の写しだけを検査し、検査の非 0 終了と `Invariant NoiseNeverShowsHud is violated` の両方を確認したときだけ終了コード 0 を返す。今回も終了コード 0。
+Pinned TLC v1.7.4 (`tla2tools.jar`, sha256 checked by the script, fetched with an authenticated `gh` into `~/.cache/tla2tools-v1.7.4/` on first run, shared with `verify-hud-noise` and `verify-meet-pause`). Needs Java 11+ (`brew install openjdk` on the Mac). 合格時の出力は `Model checking completed. No error has been found.`。`sh check.sh <platform> <other.tla>` で写しを検査できる。`break.sh` は旧規則の写しだけを検査し、検査の非 0 終了と `Invariant NoiseNeverShowsHud is violated` の両方を確認したときだけ終了コード 0 を返す。
 
 Read every result, pass or fail, with the `/statechart` skill: a violation as its shortest path in plain words, a pass as a chart of the states. `statechart.md` next to this file is a hand-drawn chart of the real code path from sound to judgement on both platforms; keep it in step with the model.
 
@@ -51,8 +51,6 @@ A fix is done only when every row holds.
 | 6 | Mac binary, a real phrase | the same skill with a spoken sentence fixture | `dictation session: automatic ... confirmed by agreed words` and a mic HUD line, delivery as before |
 | 7 | Windows exe, short sounds | `../verify-voice-switch` with the same burst fixture | no `dictation phase: Recording` or `Waiting` in the log |
 | 8 | 日常利用のログ | 1 日の利用後に `~/Library/Logs/voice-switch.log` を確認 | マイク HUD の表示が語の一致確認・ウェイク開始に対応する（`.hearing` は削除済みなので、そのログがないだけでは合格にしない） |
-
-項目 1–4 は今回合格。項目 5–8 は実際のアプリでの確認が必要で、今回未実施。
 
 ## Coverage record
 
@@ -78,7 +76,7 @@ Sync commit: `28d8792`。A 案の表示変更と、#150 の再生音声のエコ
 
 Bounds (`HudBlip-*.cfg`): `MinSpeech = 1`, `BlipMax = 2`, `MinVoice = 1`, `Recent = 3`, `EndSilence = 2`, `MaxAge = 4` frames. They keep the code's order (`minSpeechMs` 300 ms, `minVoiceSeconds` 0.09 s since f4bf3e9, both below the measured blips 725-1236 ms; before it the gate was 1.5 s, above them), not its sizes. Since #141 the blip rejection moved to Silero via `MacDictationSession.readyForAutomaticStart` / `heardVoice`, which the model does not have; `NoiseNeverShowsHud` still rests on `confirmed`.
 
-Assumptions: `dictation.echoCancellation` is not `false` (the user's config), so the voice activity gate is on and the detector exists; `noWakeWord` is on; `lastAutomaticBlock` is nil or `noVoiceActivity` (no app holds the mic); the detector is on for every voice frame and never on in silence; a blip on noise lasts less than `minVoiceSeconds`; the agreement recognizers work and agree on no words for noise, and a voice says more than fillers (since #143 a filler-only transcript counts as no words and never confirms) (a recognizer that throws confirms the session on both platforms, which would show the HUD on noise); on Windows `agreedCharacters != null`; a wake word needs a voice; a voice over playback counts as double talk (`PlaybackEchoCanceller.processBlock`: `strongNearEnd`, `nearJump` or `resSurvived`; a voice that meets none of them is suppressed and shows no HUD, which breaks `VoiceShowsHud` without this assumption. The real canceller did this on synthetic audio: headphones, so no echo to lock the delay on, see `VO12` in `../verify-voice-switch-mac/features/playback-silence.md`); no speaker gate is configured or the voice is the enrolled speaker (since #141 a rejected speaker ends the automatic session with a cooldown, a path the model does not have).
+Assumptions: `dictation.echoCancellation` is not `false` (the user's config), so the voice activity gate is on and the detector exists; `noWakeWord` is on; `lastAutomaticBlock` is nil or `noVoiceActivity` (no app holds the mic); the detector is on for every voice frame and never on in silence; a blip on noise lasts less than `minVoiceSeconds`; the agreement recognizers work and agree on no words for noise, and a voice says more than fillers (since #143 a filler-only transcript counts as no words and never confirms) (on Windows a recognizer that throws confirms the session, which would show the HUD on noise; on the Mac the session stays unconfirmed); on Windows `agreedCharacters != null`; a wake word needs a voice; a voice over playback counts as double talk (`PlaybackEchoCanceller.processBlock`: `strongNearEnd`, `nearJump` or `resSurvived`; a voice that meets none of them is suppressed and shows no HUD, which breaks `VoiceShowsHud` without this assumption. The real canceller did this on synthetic audio: headphones, so no echo to lock the delay on, see `VO12` in `../verify-voice-switch-mac/features/playback-silence.md`); no speaker gate is configured or the voice is the enrolled speaker (since #141 a rejected speaker ends the automatic session with a cooldown, a path the model does not have).
 
 Windows で一致認識器がない場合は `Confirmed(session)` が自動セッション開始時から真となり、物音でも表示され得る。この構成はモデルの仮定外。
 
@@ -96,12 +94,11 @@ Run `git diff 28d8792 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/
 
 Mirror the code change in `HudMac` / `HudWindows` or `Frame`, run both platforms, and expect a pass. Then put the old rule back in a scratch copy and confirm it fails again (item 4). Move the sync commit only then.
 
-Variants（2026-10-31。A 案は採用済み、旧規則への退行は今回実行、その他は過去の試行）:
+Variants:
 
 - **Fix A 採用済み**（`HudMac == dict = "wake" \/ (dict = "auto" /\ confirmed)`）：両性質に合格。確認前の自動セッションでもマイクを出し続ける旧挙動を廃止した。
-- **旧 Mac 規則への退行**：今回の `break.sh` が `NoiseNeverShowsHud` 違反を検出し、終了コード 0。元モデルは書き換えない。
-- **Fix B、待機中の `.hearing` だけを声活動条件で制限**（`... (speechFrames > 0 /\ phraseHAL /\ (halRun >= MinVoice \/ sinceVoice < Recent))`）：過去の試行では、未確認の自動セッションによる経路 2 が残って失敗した。今回の採用案ではない。
-- **Break, Windows shows an unconfirmed session** (`HudWindows == dict # "none"`, i.e. `Confirmed` always true at DictationRuntime.cs:978): fails `NoiseNeverShowsHud` in 2 states.
+- **旧 Mac 規則への退行**：`break.sh` が `NoiseNeverShowsHud` 違反を検出する。元モデルは書き換えない。
+- **Break, Windows shows an unconfirmed session** (`HudWindows == dict # "none"`, i.e. `Confirmed` always true): fails `NoiseNeverShowsHud` in 2 states.
 - **Break, Windows never shows an automatic session** (`HudWindows == dict = "wake"`): passes the invariant and fails `VoiceShowsHud`, which is why the liveness property is there.
 
 ## Not covered

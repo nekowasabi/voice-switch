@@ -127,12 +127,15 @@ def fail(message):
 if item == "awl-mac-early":
     mac = strip_line_comments(read("Sources/voice-switch/MacApp.swift"))
     marker = "wakeVerdict(tr, sets: wakeSets(config.cfg), tailSilentFrames: seg.probeSilentFrames, closed: false)"
-    start = mac.find(marker)
-    if start < 0:
+    probe = mac.find(marker)
+    if probe < 0:
         fail("missing listener wakeVerdict probe call")
-    end = mac.find("guard let event else", start)
+    start = mac.find("= earlyMatch {", probe)
+    if start < 0:
+        fail("missing the block that opens the early match")
+    end = mac.find("guard let event, seg.wakeAllowed else", start)
     if end < 0:
-        fail("missing guard let event else after the early-wake block")
+        fail("missing guard let event after the early-wake block")
     block = mac[start:end]
     for token in ("actionWakeChime", "handoffBusy", "deafFrames", "action:", "action="):
         if token not in block:
