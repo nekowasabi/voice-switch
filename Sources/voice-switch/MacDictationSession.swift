@@ -396,7 +396,10 @@ package struct StopWordCheck {
             unverifiedOnset = nil
             if speaking { resumeSpeech(at: start) }
         }
-        if onset {
+        // Why: a whisper threshold crossing inside the same quiet background is not a new syllable.
+        let weakBackground = background.map { $0.rms <= 0.001 && $0.quietMs > 0 } ?? false
+        let roomNoise = (sileroTail || weakBackground) && backgroundRMS.map { $0 <= 0.001 } == true
+        if onset && !roomNoise {
             // Why: a transient invalidates the cut, but need not flash the recording glyph during revalidation.
             recheckingPreview = possibleTransient && previewShown && (heard || (pending && recheckingPreview))
             let requiresFreshRecognition = (possibleEcho && heard) || (possibleTransient && (pending || heard))
