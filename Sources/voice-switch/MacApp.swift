@@ -1512,11 +1512,16 @@ final class Listener {
         Task { @MainActor [weak self] in for await next in phases { self?.onPhase?(next.phase, next.icon) } }
         if Replay.enabled { return }
         Listener.watchStart() // before the first CoreAudio call below, which hung a relaunched process for good (2026-12-16)
-        // Input device switches stop the tap silently; restart on the engine's own signal.
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] note in
-            guard let self, self.wanted, note.object as? AVAudioEngine === self.engine else { return }
-            log("audio configuration changed, restarting input")
-            self.restart()
+            guard let self, self.wanted, let engine = note.object as? AVAudioEngine, engine === self.engine else { return }
+            // Why: pinning also posts this notification. Reopening a live input can block on HAL format negotiation.
+            let changed = Date()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak engine] in
+                guard let self, self.wanted, engine === self.engine,
+                      self.lastSound.withLock({ $0 }) <= changed else { return }
+                log("audio configuration changed, restarting input")
+                self.restart()
+            }
         }
         // Unplugging the saved mic moves to the built-in one and plugging it back returns to it; neither always posts a configuration change.
         for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
@@ -1573,7 +1578,13 @@ final class Listener {
     private func revive(_ id: AudioDeviceID) {
         guard wanted, running, silent.contains(id) else { return }
         log("input \(audioDeviceName(id)) sends sound again")
-        applySilent(silent.subtracting([id]))
+        // Why: the HAL watcher can hear a mic while its engine tap is still delivering zeros.
+        if activeRoute?.deviceID == id {
+            silent.remove(id)
+            restart()
+        } else {
+            applySilent(silent.subtracting([id]))
+        }
     }
 
     /// Keeps one IOProc open on each plugged-in demoted device while listening, and none otherwise.
