@@ -27,6 +27,7 @@ dotnet/VoiceSwitch.Windows.Tests/UnknownConfigKeyTests.cs part of the Windows te
 dotnet/VoiceSwitch.Windows.Tests/VoiceControlTests.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/VoiceTargetTests.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows.Tests/WindowFocusStub.cs part of the Windows test runner
+dotnet/VoiceSwitch.Windows.Tests/WindowsVoiceTargetStub.cs part of the Windows test runner
 dotnet/VoiceSwitch.Windows/ChildProcessJob.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows/ImeReadings.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows/InputActivity.cs tested by dotnet/VoiceSwitch.Windows.Tests

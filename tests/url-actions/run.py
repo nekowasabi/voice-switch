@@ -15,12 +15,7 @@ root = pathlib.Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument("--require-swift", action="store_true")
 args = parser.parse_args()
-# shortcut: both pane-routing call forms are accepted while the DeliveredNotListed fix lands (docs/renewal-2026-11-29); drop the old one once MacApp.swift uses deliverWakeDictation.
-ROUTE_MARKERS = ("let route = await routeDictation(result)", "let route = await deliverWakeDictation(")
-
-
-def route_marker(source):
-    return next((m for m in ROUTE_MARKERS if m in source), ROUTE_MARKERS[0])
+ROUTE_CALL = "let route = await deliverWakeDictation("
 
 
 def check_wiring(repo):
@@ -67,10 +62,9 @@ def check_wiring(repo):
     add_action = "guard DictationHistory.shared.add(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) else { return .delivered }\n        " + run_action
     assert note_action in handoff and add_action in handoff
     assert handoff.index(note_action) < handoff.index(add_action)
-    route_call = route_marker(handoff)
-    assert run_action in handoff and route_call in handoff
+    assert run_action in handoff and ROUTE_CALL in handoff
     action_pos = handoff.index(run_action)
-    route_pos = handoff.index(route_call)
+    route_pos = handoff.index(ROUTE_CALL)
     assert action_pos < route_pos and "return .delivered" in handoff[action_pos:route_pos]
     assert "func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: Bool = false" in mac, \
         "a wake action must not hold up the handoff"
@@ -120,7 +114,7 @@ mutations = [
     ("MacApp.swift", "delivered: state.deliveries > 0"),
     ("MacApp.swift", "return .reached(.paste, delivered:"),
     ("MacApp.swift", "if isHead && start == nil"),
-    ("MacApp.swift", route_marker(mac_source)),
+    ("MacApp.swift", ROUTE_CALL),
 ]
 for filename, marker in mutations:
     path = "Sources/voice-switch/" + filename
