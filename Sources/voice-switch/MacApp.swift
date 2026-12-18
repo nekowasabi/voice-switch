@@ -1749,11 +1749,15 @@ final class Listener {
                 pending.removeFirst(frameLen)
             }
         }
+        // Why: Enabling HAL voice detection on a running input can race playback tap startup and block engine.stop().
+        watchVoiceActivity(on: route.deviceID)
         engine.prepare()
-        try engine.start()
+        do { try engine.start() } catch {
+            watchVoiceActivity(on: nil)
+            throw error
+        }
         running = true
         wanted = true
-        watchVoiceActivity(on: route.deviceID)
         if let playback {
             playback.start()
         } else {
