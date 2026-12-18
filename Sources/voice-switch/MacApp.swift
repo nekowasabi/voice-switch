@@ -2247,7 +2247,8 @@ final class Listener {
                 let transient = local && onset && d.heardSpeech && d.stop.possibleTransient(
                     f, threshold: seg.threshold, rms: seg.lastRms, quietFrames: d.silentFrames, detectedVoice: detectedVoice)
                 let frameStart = d.heardSpeech ? d.samples.count : 0
-                d.stop.observeFrame(onset: onset, speaking: speaking || (!playbackActive && detectedVoice),
+                let newVoice = !playbackActive && detectedVoice && !(local && d.stop.sileroTail)
+                d.stop.observeFrame(onset: onset, speaking: speaking || newVoice,
                                     possibleEcho: possibleEcho, at: frameStart,
                                     possibleTransient: transient, previewShown: shown == .stopping, backgroundRMS: local ? seg.lastRms : nil)
                 d.samples += audioFrame
