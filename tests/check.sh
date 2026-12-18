@@ -39,6 +39,11 @@ step "swift core boundary" python3 tests/core_sources.py check
 step "journal boundary entries" python3 tests/boundary_entries.py
 step "os boundary entries" python3 tests/boundary_os_entries.py
 step "boundary list matches the code" python3 tests/boundary_list.py
+# Why: nothing ran these drives of the verify skills, so #162 broke them and they stayed broken until the next nightly run.
+# One scratch root per checkout: two worktrees may run this file at once.
+export VS_VERIFY_ROOT="${PWD}/.build/verify" VS_AWL_VERIFY_ROOT="${PWD}/.build/verify-awl"
+step "early wake markers (verify skill)" bash .claude/skills/verify-action-wake-latency/verify.sh drive awl-mac-early
+step "hud glyph names (verify skill)" sh .claude/skills/verify-voice-switch-mac/hud-names.sh .build/verify/hud
 # Why: nothing ran this proof, so it went stale for seven weeks (a18e184 dropped the paste it required).
 step "pane route proof (source anchors, fixtures)" python3 scripts/pane_route_proof.py
 # Why: nothing ran these either, and 281bab0 and cdc939d left two of them failing on main (R11).
@@ -46,6 +51,8 @@ step "superwhisper mode proof (source anchors)" python3 scripts/superwhisper_mod
 step "grokbot swift mirror (baseline)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py baseline
 step "grokbot swift mirror (grokbot)" python3 .claude/skills/verify-voice-switch-grokbot/swift_mirror.py grokbot
 step "sticky anchors (model to code)" sh .claude/skills/verify-sticky-mode/anchors.sh
+# Why: f4bf3e9 cut minVoiceSeconds below the blip and the cfg kept the old order until a0f50a5; needs no Java.
+step "hud blip cfg order (model to code)" python3 .claude/skills/verify-hud-blip/order.py
 model "voice control statecharts and Swift traces" python3 tests/voice-control/check.py
 model "stop-word deadline and recovery" python3 -B .claude/skills/verify-stop-word/verify.py models
 # Why: each model takes 1-5 s, so every change runs them all instead of choosing. Run one at a time, and before the
@@ -116,6 +123,9 @@ wait
 step "swift --check names unknown keys (real binary)" sh tests/macos/ConfigUnknownKeys/binary.sh
 step "isolated replay and HUD timing" python3 tests/voice-control/replay_test.py
 step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
+wait
+# Why: it builds VoiceSwitch.Windows.Core into the same obj/ as windows.sh, so it starts after that ends.
+step "windows cli on this host (verify skill)" bash .claude/skills/verify-voice-switch-dotnet/verify.sh cli -- --self-test
 wait
 failed=""
 for f in "${logs}"/*.name; do

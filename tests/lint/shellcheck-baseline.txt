@@ -1127,10 +1127,7 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2012:Use find instead of ls to better handle non-alphanumeric filenames.:ls -t "$HOME/Documents/superwhisper/recordings" | while IFS= read -r d; do
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2015:Note that A && B || C is not if-then-else. C may run when A is true.:[ -f "$out/wake.marker" ] && echo "ok wake.marker re-created after the break: the old wake word still works" || { echo "FAIL the old wake word stopped working"; rc=1; }
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2015:Note that A && B || C is not if-then-else. C may run when A is true.:grep -q 'config reload failed, keeping previous' "$out/stdout.txt" && echo "ok log has config reload failed, keeping previous" || { echo "FAIL no reload-failed line"; rc=1; }
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2018:Use '[:lower:]' to support accents and foreign alphabets.:| tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/windows-glyphs.txt"
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2019:Use '[:upper:]' to support accents and foreign alphabets.:| tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/windows-glyphs.txt"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2248:Prefer double quoting even when variables don't contain special characters.:exit $ok
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2248:Prefer double quoting even when variables don't contain special characters.:return $rc
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2248:Prefer double quoting even when variables don't contain special characters.:return $rc
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2248:Prefer double quoting even when variables don't contain special characters.:while [ ! -f "$out/wake.marker" ] && kill -0 "$pid" 2>/dev/null && [ $i -lt 60 ]; do sleep 1; i=$((i + 1)); done
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2248:Prefer double quoting even when variables don't contain special characters.:while kill -0 "$pid" 2>/dev/null && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
@@ -1139,9 +1136,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$BIN" --enroll-speaker "$spk/own.json" $(cat "$spk/own.txt") || echo "warn enrollment failed; speaker gate stays unavailable"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$BIN" --enroll-speaker "$spk/own.json" $(cat "$spk/own.txt") || echo "warn enrollment failed; speaker gate stays unavailable"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$BIN" --enroll-speaker "$spk/own.json" $(cat "$spk/own.txt") || echo "warn enrollment failed; speaker gate stays unavailable"
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$BIN" --hud-labels "$out" || rc=1
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$BIN" --hud-labels "$out" || rc=1
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" | grep -v '^[[:space:]]*{' | sed 's/[[:space:],]//g' | sed '/^$/d' \
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:*) die "unknown command $c" ;;
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:: > "$spk/own.txt"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:BIN=$BUILD/release/voice-switch
@@ -1225,8 +1219,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "exit=$(cat "$out/exitcode.txt") evidence=$out"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "exit=$(cat "$out/exitcode.txt") evidence=$out"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "exit=$(cat "$out/exitcode.txt") evidence=$out"
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "exit=$rc evidence=$out"
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "exit=$rc evidence=$out"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "info built-from $(cat "$BUILD/built-from.txt") dirty=$(cat "$BUILD/built-dirty.txt") | repo HEAD $(git -C "$REPO" rev-parse --short HEAD) dirty=$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "info built-from $(cat "$BUILD/built-from.txt") dirty=$(cat "$BUILD/built-dirty.txt") | repo HEAD $(git -C "$REPO" rev-parse --short HEAD) dirty=$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "info built-from $(cat "$BUILD/built-from.txt") dirty=$(cat "$BUILD/built-dirty.txt") | repo HEAD $(git -C "$REPO" rev-parse --short HEAD) dirty=$(git -C "$REPO" status --porcelain | wc -l | tr -d ' ')"
@@ -1265,12 +1257,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -x "$BIN" ]; then
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -x "$BIN" ]; then echo "ok binary $BIN"; else echo "FAIL binary missing: run build"; ok=1; fi
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -x "$BIN" ]; then echo "ok binary $BIN"; else echo "FAIL binary missing: run build"; ok=1; fi
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if diff "$out/mac-glyphs.txt" "$out/windows-glyphs.txt" > "$out/parity.diff"; then
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if diff "$out/mac-glyphs.txt" "$out/windows-glyphs.txt" > "$out/parity.diff"; then
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if diff "$out/mac-glyphs.txt" "$out/windows-glyphs.txt" > "$out/parity.diff"; then
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if grep -nE 'label\.Text|labelWithString' "$REPO/Sources/voice-switch/MacApp.swift" "$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" > "$out/text-labels.txt"; then
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if grep -nE 'label\.Text|labelWithString' "$REPO/Sources/voice-switch/MacApp.swift" "$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" > "$out/text-labels.txt"; then
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if grep -nE 'label\.Text|labelWithString' "$REPO/Sources/voice-switch/MacApp.swift" "$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" > "$out/text-labels.txt"; then
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if kill -0 "$pid" 2>/dev/null; then kill "$pid"; echo timeout > "$out/exitcode.txt"; else wait "$pid" && echo 0 > "$out/exitcode.txt" || echo $? > "$out/exitcode.txt"; fi
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if kill -0 "$pid" 2>/dev/null; then kill "$pid"; echo timeout > "$out/exitcode.txt"; else wait "$pid" && echo 0 > "$out/exitcode.txt" || echo $? > "$out/exitcode.txt"; fi
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if kill -0 "$pid" 2>/dev/null; then kill "$pid"; echo timeout > "$out/exitcode.txt"; else wait "$pid" && echo 0 > "$out/exitcode.txt" || echo $? > "$out/exitcode.txt"; fi
@@ -1307,7 +1293,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:mkdir -p "$ROOT"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:mkdir -p "$out"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:mkdir -p "$out"
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:mkdir -p "$out"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:mkdir -p "$out" "$FIX"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:mkdir -p "$out" "$FIX"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:mkdir -p "$spk"
@@ -1317,7 +1302,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:out=$EVID/$run/$fixture
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:out=$EVID/$run/$fixture
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:out=$EVID/$run/$fixture
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:out=$EVID/${VS_RUN_ID:-$(date +%Y%m%d-%H%M%S)}/hud
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:out=$EVID/${VS_RUN_ID:-config-reject-$(date +%Y%m%d-%H%M%S)}/config-reject
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:out=$EVID/${VS_RUN_ID:-config-reload-$(date +%Y%m%d-%H%M%S)}/config-reload
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:phrase=$(grep -m 1 'voice: phrase' "$out/stdout.txt" || true)
@@ -1332,7 +1316,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:printf '{ "wakeWords": [' > "$out/config.json"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:r=$HOME/Documents/superwhisper/recordings/$d
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:r=$HOME/Documents/superwhisper/recordings/$d
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:return $rc
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:return $rc
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:rm -f "$out/wake.marker"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:rm -rf "$BUILD"
@@ -1374,7 +1357,6 @@
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:while kill -0 "$pid" 2>/dev/null && [ $i -lt 90 ]; do sleep 1; i=$((i + 1)); done
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:while kill -0 "$pid" 2>/dev/null && [ $i -lt 90 ]; do sleep 1; i=$((i + 1)); done
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:while kill -0 "$pid" 2>/dev/null && [ $i -lt 90 ]; do sleep 1; i=$((i + 1)); done
-.claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:| tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/windows-glyphs.txt"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:}' "$log"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:"$BIN" --enroll-speaker "$spk/own.json" $(cat "$spk/own.txt") || echo "warn enrollment failed; speaker gate stays unavailable"
 .claude/skills/verify-voice-switch-mac/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:[ "$(plutil -extract duration raw "$r/meta.json" 2>/dev/null | cut -d. -f1)" -ge 3000 ] 2>/dev/null || continue
