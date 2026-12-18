@@ -1,0 +1,9 @@
+Sources/voice-switch/MacApp.swift AppDelegate.menuNeedsUpdate
+Sources/voice-switch/MacApp.swift AppDelegate.selectDevice
+Sources/voice-switch/MacApp.swift AppDelegate.toggleFallback
+Sources/voice-switch/MacApp.swift inputDeviceIDs
+Sources/voice-switch/MacApp.swift InputRoute.resolve
+Sources/voice-switch/MacApp.swift Listener.fallbackUIDs
+Sources/voice-switch/MacApp.swift Listener.reroute
+Sources/voice-switch/MacApp.swift Listener.checkStall
+Sources/voice-switch/MacApp.swift Listener.start
