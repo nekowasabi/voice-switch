@@ -1,15 +1,6 @@
 using VoiceSwitch.Windows;
 using VoiceSwitch.Windows.Core;
 
-namespace VoiceSwitch.Windows
-{
-    // The portable tests never access a live desktop.
-    internal static class WindowsVoiceTarget
-    {
-        public static VoiceTargetField? Resolve(VoiceTarget target, Func<bool> stillCurrent) => throw new PlatformNotSupportedException();
-    }
-}
-
 internal static class VoiceTargetTests
 {
     private const string Destination = """

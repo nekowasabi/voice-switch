@@ -21,7 +21,7 @@ cases = [
     ("runner-up", .95, .80, .93, "review"),
     ("uncertain", .95, .60, .40, "review"),
     ("no-kind", .95, .20, .20, "review"),
-    ("no-intent", .50, .95, .05, "listed"),
+    ("no-intent", .50, .95, .05, "review"),
 ]
 
 trials = [(name, {"wants_action": intent, "kind_self_task": task, "kind_write_text": draft}, expected, False)

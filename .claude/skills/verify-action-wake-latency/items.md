@@ -121,7 +121,7 @@ kind: builtin
 
 kind: builtin
 
-In `MacApp.swift`, the listener block that starts at `cfg: config.cfg, tailSilentFrames` and ends at the next `guard let event else` contains `actionWakeChime`, `handoffBusy`, `deafFrames`, `action:`, and `action=`. The body of `func check(` contains `action=`.
+In `MacApp.swift`, the listener calls `wakeVerdict` on the probe, and the later block that opens `earlyMatch`, up to `guard let event, seg.wakeAllowed else`, contains `actionWakeChime`, `handoffBusy`, `deafFrames`, `action:`, and `action=`. The body of `func check(` contains `action=`.
 
 ## awl-readme
 
