@@ -270,6 +270,10 @@ func checkStopAfterClick() {
     check(!accepted(click, continues: true), "a click followed by speech cancels the earlier word")
     click[180] = -0.006
     check(!accepted(click), "a quiet continuation extends the onset beyond five ms")
+    let room = [Float](repeating: 0.000692, count: frameLen)
+    check(accepted(room, threshold: 0.0003), "recover a stop after one quiet non-speech frame above the whisper threshold")
+    check(!accepted(room, threshold: 0.0003, continues: true), "continued sound invalidates the earlier stop")
+    check(!accepted(room, threshold: 0.0003, voice: 0.6), "a quiet spoken correction invalidates the earlier stop")
     let threshold: Float = 0.001048
     let noise = [Float](repeating: 0.00118, count: frameLen)
     check(accepted(noise, threshold: threshold), "a fresh stop survives one weak crossing of the whisper threshold")
