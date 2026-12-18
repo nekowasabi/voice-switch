@@ -1,0 +1,8 @@
+Sources/voice-switch/MacApp.swift Listener.start
+Sources/voice-switch/MacApp.swift Listener.halt
+Sources/voice-switch/MacApp.swift Listener.watchVoiceActivity
+Sources/voice-switch/MacApp.swift Listener.setVoiceActivityDetection
+Sources/voice-switch/MacApp.swift AppDelegate.followDirectSuperwhisper
+Sources/voice-switch/MacApp.swift AppDelegate.showDirectSuperwhisper
+Sources/voice-switch/SystemAudioTap.swift SystemAudioTap.startTap
+Sources/voice-switch/SystemAudioTap.swift SystemAudioTap.stopTap
