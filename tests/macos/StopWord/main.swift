@@ -250,10 +250,10 @@ func checkStopAfterClick() {
     var click = [Float](repeating: 0, count: frameLen)
     for i in 80..<144 { click[i] = 800.0 / 32768 }
     func accepted(_ frame: [Float], threshold: Float = 0.005, continues: Bool = false, voice: Float = 0.02,
-                  gap: Int = 2) -> Bool {
+                  gap: Int = 2, trailingVoice: Bool = false) -> Bool {
         var stop = StopWordCheck()
         stop.noteSilero(0.7987, threshold: 0.5, energy: true)
-        for _ in 1..<gap { stop.noteSilero(0.02, threshold: 0.5, energy: false) }
+        for _ in 1..<gap { stop.noteSilero(trailingVoice ? 0.94 : 0.02, threshold: 0.5, energy: false) }
         stop.start(at: onset - frameLen)
         let rms = (frame.reduce(0) { $0 + $1 * $1 } / Float(frameLen)).squareRoot()
         let transient = stop.possibleTransient(frame, threshold: threshold, rms: rms, quietFrames: gap, detectedVoice: voice >= 0.5)
@@ -268,6 +268,9 @@ func checkStopAfterClick() {
     }
     check(accepted(click), "a fresh stop recognition survives an isolated four-ms click")
     check(!accepted(click, continues: true), "a click followed by speech cancels the earlier word")
+    check(accepted(click, voice: 0.642, trailingVoice: true), "a click during the Silero tail permits fresh recognition")
+    check(!accepted(click, voice: 0.642, gap: 4), "a new voice after silence overrides a click")
+    check(!accepted(click, continues: true, voice: 0.642, trailingVoice: true), "speech after a click overrides the Silero tail")
     click[180] = -0.006
     check(!accepted(click), "a quiet continuation extends the onset beyond five ms")
     let room = [Float](repeating: 0.000692, count: frameLen)
