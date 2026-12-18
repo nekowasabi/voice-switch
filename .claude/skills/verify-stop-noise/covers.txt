@@ -1,0 +1,5 @@
+Sources/voice-switch/MacApp.swift Listener
+Sources/voice-switch/MacDictationSession.swift StopWordCheck
+Sources/voice-switch/MacDictationSession.swift StopWordMatch
+Sources/voice-switch/Segmenter.swift Segmenter
+Sources/voice-switch/Transcript.swift stopWordStart
