@@ -517,9 +517,7 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
             "transcriptReplacements: cfg.transcriptReplacements",
             "superwhisper://mode?key=",
             "superwhisper mode restored from recovery state",
-            # shortcut: accept either pane-routing call form until the DeliveredNotListed fix lands; then keep only the new one.
-            next((m for m in ("let route = await routeDictation(result)", "let route = await deliverWakeDictation(") if m in mac),
-                 "let route = await routeDictation(result)"),
+            "let route = await deliverWakeDictation(",
             "decideDictationDelivery(modeRequested: false, route: route.disposition)",
             "dictation delivered: superwhisper",
             # B2: modeRequested only after post-switch activeMode == key (failed poll → no paste).
