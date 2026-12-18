@@ -30,6 +30,15 @@ description: macOSの停止語が一瞬オレンジ表示になって録音に�
 - 再現時は09:35の保存音声を16 kHz・モノラル・16ビットに変換し、5.760秒から400 Hz、ピーク32の正弦波を30ミリ秒重ねた。修正前は無加工とピーク6で停止し、32で無音終了した。修正後はすべて停止語で終了し、本文に停止語が残らないことを確認する。`tests/voice-control/replay.py` の隔離設定と100ミリ秒供給を使い、必ず `--simulate 音声ファイル replay` で再生する。通常起動や実送信は禁止。個人音声は登録しない。
 - マイク切替時は `falling back to`、認識失敗時は `recognizer=failed` の行を確認。Sileroが利用不能でHALに切り替わった場合と推論失敗時も、それぞれ経路が分かるログを最低1行要求する。現行の `SileroStream.push` は失敗時に空・部分結果を返し得る。行がなければ判別不能と報告し、無音の証拠にしない。
 
+## 同じプロセスで録音を繰り返す
+
+2026年12月18日10:13の実機ログでは自動録音が順に停止語、停止語、手動で終了した。2回目の文字起こしには「ED」が残った。一度ずつ起動する試験だけでは録音間のしきい値の違いを見落とす。
+
+- 10:13の3回目の保存録音から最初の停止語を含む先頭6.3秒を取り、無音3秒を足す。ウェイクワードありの試験では、`quoted.wav` の先頭2秒を各回の前に付ける。各条件で同じ区間を3回連結した1ファイルを作り、1プロセスで最後まで再生する。個人の録音がない場合は同意を得た録音を使い、最初の停止語の後の弱い物音を残す。
+- 小声モード、100ミリ秒供給、無音終了2500ミリ秒。自動録音とウェイクワード必須の2条件で実行する。後者は `noWakeWord` を省き `earlyWakeMs` を300にする。修正前のウェイクワード必須の試験では初回だけ停止語で終了し、残りは無音終了した。
+- どの回も `cut StandaloneStop` と `phase ended` で終了し、再生が最後まで完了すること。最後の本文に停止語が残らないこと。現行の再生機能では本文を確認できるのは最終回のみ。保存録音は圧縮済みで、マイクのHAL判定は再現できない。
+- `tests/macos/StopWord/main.swift` の `checkFluctuatingRoom` は、実測した音量変動と新たな声による取り消しの両方を検査する。以下の単発音の全探索とは別に実行する。
+
 ## 探索範囲と反例
 
 `main.swift` は実装の有限入力全探索。Swiftの判定を別モデルに写さず、実際の `Segmenter` と `StopWordCheck` を呼ぶ。6秒の入力後、3秒窓の語末を固定。小声モードでしきい値は約0.0003。語末後30ミリ秒で検査開始、60ミリ秒で候補成立。以降を直積で探索する。
@@ -43,7 +52,7 @@ description: macOSの停止語が一瞬オレンジ表示になって録音に�
 
 ## 同期記録
 
-同期コミット `b34a934b2412232ace401765e99a8c096c97e11f`。対象は `Sources/voice-switch/` 以下。
+同期コミット `1b249f75e4feb669bf8450bf9b794fb137414434`。対象は `Sources/voice-switch/` 以下。
 
 - `Segmenter.swift` の `threshold`、`isSpeech`、`push`、`stopWindow`。窓は長い発話の末尾に限定。
 - `Transcript.swift` の `stopWordStart`、`MacDictationSession.swift` の `StopWordMatch.init`、`StopWordCheck` の `shouldProbe/start/receive/sileroTail/possibleTransient/observeFrame/resumeSpeech/noteSilero/shouldPreview/cut/mayBeResuming`。
