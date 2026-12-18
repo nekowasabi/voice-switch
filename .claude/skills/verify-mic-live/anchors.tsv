@@ -1,4 +1,4 @@
-DeviceEvent	silent.formIntersection(inputDeviceIDs()) guard wanted,
-Reroute	silent = s if wanted, InputRoute.resolve(candidates: candidates, silent: silent).route != activeRoute { restart() } else { watchSilent() }
+DeviceEvent	silent.formIntersection(plugged) enabledVoiceDevices.formIntersection(plugged) guard wanted,
+Reroute	silent = s if wanted, InputRoute.resolve(candidates: candidates, silent: silent, current: activeRoute).route != activeRoute { restart() } else { watchSilent() }
 Tick	applySilent(silent.union([id]))
 Stop	func stop() { wanted = false; halt(); watchVoiceActivity(on: nil); watchSilent() }
