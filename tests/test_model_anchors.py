@@ -1,5 +1,6 @@
 """A TLA+ model rests on a few lines of code (anchors.tsv in its skill: name<TAB>text). When one changes, the model may
-describe code that no longer exists and still pass, so this fails until the model and the anchor are updated together."""
+describe code that no longer exists and still pass, so this fails until the model and the anchor are updated together.
+order.tsv beside it (before<TAB>after, anchor names in the same file) fails when two separately anchored steps swap."""
 
 from pathlib import Path
 import tempfile
@@ -17,11 +18,18 @@ def stale_anchors(root):
     for table in sorted(root.glob(".claude/skills/verify-*/anchors.tsv")):
         covers = [line.split()[0] for line in table.with_name("covers.txt").read_text(encoding="utf-8").splitlines() if line.strip()]
         code = "\0".join(squeeze((root / path).read_text(encoding="utf-8")) for path in sorted(set(covers)))
+        at = {}
         for line in table.read_text(encoding="utf-8").splitlines():
             name, text = line.split("\t", 1)
             found = code.count(squeeze(text))
             if found != 1:
                 stale.append(f"{table.relative_to(root)}: {name} found {found} times: {text}")
+            at[name] = code.find(squeeze(text))
+        order = table.with_name("order.tsv")
+        for line in order.read_text(encoding="utf-8").splitlines() if order.exists() else []:
+            first, then = line.split("\t")
+            if not 0 <= at[first] < at[then]:
+                stale.append(f"{order.relative_to(root)}: {first} must come before {then}")
     return stale
 
 
@@ -39,6 +47,18 @@ class ModelAnchors(unittest.TestCase):
             self.assertEqual(stale_anchors(Path(tmp)), [])
             Path(tmp, "a.swift").write_text("reset()\n  rebase()\n")
             self.assertEqual(len(stale_anchors(Path(tmp))), 1)
+
+    def test_two_anchored_steps_swapped_are_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp, ".claude/skills/verify-x")
+            skill.mkdir(parents=True)
+            (skill / "covers.txt").write_text("a.swift\n")
+            (skill / "anchors.tsv").write_text("MuseRecheck\tguard current() else {\nPost\tpostKey(0x09)\n")
+            (skill / "order.tsv").write_text("MuseRecheck\tPost\n")
+            Path(tmp, "a.swift").write_text("guard current() else {\n}\npostKey(0x09)\n")
+            self.assertEqual(stale_anchors(Path(tmp)), [])
+            Path(tmp, "a.swift").write_text("postKey(0x09)\nguard current() else {\n}\n")
+            self.assertEqual(stale_anchors(Path(tmp)), [".claude/skills/verify-x/order.tsv: MuseRecheck must come before Post"])
 
 
 if __name__ == "__main__":

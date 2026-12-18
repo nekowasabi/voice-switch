@@ -2,3 +2,4 @@ DeviceEvent	silent.formIntersection(plugged) enabledVoiceDevices.formIntersectio
 Reroute	silent = s if wanted, InputRoute.resolve(candidates: candidates, silent: silent, current: activeRoute).route != activeRoute { restart() } else { watchSilent() }
 Tick	applySilent(silent.union([id]))
 Stop	func stop() { wanted = false; halt(); watchVoiceActivity(on: nil); watchSilent() }
+PlugOrMakeDefault	for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
