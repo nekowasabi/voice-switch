@@ -17,7 +17,7 @@ Users reported the mic HUD staying on screen for good after dictating (2026-10-2
 
 ## Status
 
-**A 案の表示規則に同期し、今回の検査で性質に合格**（60 状態、終了コード 0、2026-10-31）。`HudVisible` は `dict = "auto"`（8316b74 以降、未確認の自動セッションは灰色の波形 `.listening`、確認後は青 `.autoRecording`。2026-12-08 に確認後だけの式から直した）。待機中のフレーズの灰色の波形はモデル外。`maxSeconds` 終了時の `rebaseFloorAfterNoWake(&seg)` は維持している。2026-12-08 から表示式が未確認の自動セッションも含むので、この再調整を外す変異は `HUD の性質` に違反する（下の変異検査）。
+**A 案の表示規則に同期し、今回の検査で性質に合格**。`HudVisible` は `dict = "auto"`（8316b74 以降、未確認の自動セッションは灰色の波形 `.listening`、確認後は青 `.autoRecording`。2026-12-08 に確認後だけの式から直した）。待機中のフレーズの灰色の波形はモデル外。`maxSeconds` 終了時の `rebaseFloorAfterNoWake(&seg)` は維持している。2026-12-08 から表示式が未確認の自動セッションも含むので、この再調整を外す変異は `HUD の性質` に違反する（下の変異検査）。
 
 過去の実機確認（今回の再実行ではない）：`../verify-voice-switch-mac` の定常雑音音源では、再調整ありで `dictation vad: floor rebased floor=0.0010->0.0080 threshold=0.0240` の後に `hud: hidden` が続き、新しいセッションが開かなかった。再調整なしでは `ended by maxSeconds` の直後に再開するセッションが続いた。
 
@@ -29,7 +29,7 @@ Users reported the mic HUD staying on screen for good after dictating (2026-10-2
 4. No non-speech frame ever comes, so the session ends only by `maxSeconds` (`dictation ended by maxSeconds`, then `dropped: automatic audio had no speech`).
 5. On the next frame the idle path sees noise as speech again and reopens a session. The utterance is still open and already skipping, so no new `.head` reaches the idle path. Back to step 3, with the HUD showing the mic glyph throughout.
 
-過去の別の反例では、`.head` がセッション開始と同じフレームに来ると、開始処理の `continue` により処理されなかった。このため録音分岐内の `.head` だけを見る修正も、旧表示式では失敗した（後述の変異 1）。
+過去の別の反例では、`.head` がセッション開始と同じフレームに来ると、開始処理の `continue` により処理されなかった。このため録音分岐内の `.head` だけを見る修正も、旧表示式では失敗した。
 
 ## Run
 
@@ -81,15 +81,7 @@ Run `git diff e9798e9 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/
 
 - `maxSeconds` 終了時の `floorHigh' = (fh1 \/ (a >= MaxAge /\ ~c /\ skip1))` を `floorHigh' = fh1` に戻して `sh .claude/skills/verify-hud-noise/check.sh <写し>` を実行。2026-12-08 に写しで再実行: 終了コード 13（`Temporal properties were violated`）。現在の `HudVisible = dict = "auto"` では検出する。旧式（確認後だけ）では終了コード 0 で検出しなかった。
 
-以下は旧表示式での過去の試行（今回の再実行・現在の検出力の証拠ではない）:
-
-- **再調整の条件を反転**（`a >= MaxAge /\ c /\ skip1`）：旧表示式では再開ループで失敗した。現在の表示式の退行検査には使えない。
-- **再調整を削除**（`de4c434` より前の `ce14722`）：旧表示式では上記の再開ループで失敗した。現在の表示式では今回の検査のとおり合格する。
-
-- **Variant 1, rebase on `.head` inside the dictation branch** (`floorHigh' = (head \/ fh1)` in the dictation branch): still fails. The head can fall on the frame that opens the session, or in an earlier session, so the dictation branch never sees it.
-- **Variant 2, demo only: no automatic reopening inside an unbroken utterance, and lift the floor while skipping** (idle path opens only when `~skipping`, and `floorHigh' = (head \/ skipping \/ fh1)`): passes, 57 distinct states. Removing `~skipping` from it fails again. This shows the property can be met; it is not a recommended fix (it would also block a session the user starts mid-utterance).
-
-The user prefers a code-level fix over threshold or floor tuning (2026-10-29): variant 1 is a floor tweak and is the kind of fix that breaks when the situation shifts.
+The user prefers a code-level fix over threshold or floor tuning (2026-10-29), because a tuned floor breaks when the situation shifts.
 
 ## Not covered
 

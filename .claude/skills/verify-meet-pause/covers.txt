@@ -1,6 +1,10 @@
+Sources/voice-switch/ListeningPolicy.swift
 Sources/voice-switch/MacApp.swift AppDelegate.applicationDidFinishLaunching
+Sources/voice-switch/MacApp.swift AppDelegate.applyMeet
 Sources/voice-switch/MacApp.swift AppDelegate.followMeet
+Sources/voice-switch/MacApp.swift AppDelegate.followPauseMicrophone
 Sources/voice-switch/MacApp.swift AppDelegate.meetBrowsers
+Sources/voice-switch/MacApp.swift AppDelegate.reconcileListening
 Sources/voice-switch/MacApp.swift AppDelegate.selectDevice
 Sources/voice-switch/MacApp.swift AppDelegate.togglePause
 Sources/voice-switch/MacApp.swift Listener.attemptStart

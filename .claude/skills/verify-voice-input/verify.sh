@@ -25,7 +25,9 @@ if [ "${mode}" != model ]; then
   git rev-parse HEAD
   [ "${mode}" != doctor ] || exit 0
 fi
-out=$(mktemp -d "${TMPDIR:-/tmp}/voice-input.XXXXXXXX")
+# macOS sets TMPDIR with a trailing slash; NSHomeDirectory() drops the double one and the HOME check below failed.
+tmp=${TMPDIR:-/tmp}
+out=$(mktemp -d "${tmp%/}/voice-input.XXXXXXXX")
 echo "evidence=${out}"
 mkdir "${out}/home"
 export HOME="${out}/home" CFFIXED_USER_HOME="${out}/home" VOICE_SWITCH_DISABLE_SPEECH_CPP=1

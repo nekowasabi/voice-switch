@@ -108,35 +108,23 @@ cmd_run() {
   grep -E 'heard|dictation|phase|fatal|command|whisper' "$out/stdout.txt" || true
 }
 
-# hud: shows every glyph of the built binary's real HUD (no microphone, no Superwhisper), then compares
-# the glyph names of the Mac and Windows HUD sources. Exit 0 only when every check passes.
+# hud: shows every glyph of the built binary's real HUD (no microphone, no Superwhisper), then runs hud-names.sh.
+# Exit 0 only when every check passes.
 cmd_hud() {
-  out=$EVID/${VS_RUN_ID:-$(date +%Y%m%d-%H%M%S)}/hud
-  mkdir -p "$out"
-  rc=0
-  "$BIN" --hud-labels "$out" || rc=1
-  # Glyph names cover Windows, which this Mac cannot render. Both HUDs draw vector paths now, so a shared
-  # name contract is what keeps the two platforms showing the same eleven states.
-  awk '/^(public )?enum HUDLabel/ { inside = 1 } inside && /case / { gsub(/^[ \t]*case[ \t]+/, ""); gsub(/[ \t]*\{.*/, ""); n = split($0, names, /,[ \t]*/); for (i = 1; i <= n; i++) print names[i] } inside && /^}/ { inside = 0 }' \
-    "${REPO}/Sources/voice-switch/HudView.swift" | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort > "${out}/mac-glyphs.txt"
-  awk '/^public enum HudGlyph/ { inside = 1; next } inside && /^}/ { inside = 0 } inside { print }' \
-    "$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" | grep -v '^[[:space:]]*{' | sed 's/[[:space:],]//g' | sed '/^$/d' \
-    | tr 'A-Z' 'a-z' | LC_ALL=C sort > "$out/windows-glyphs.txt"
-  if diff "$out/mac-glyphs.txt" "$out/windows-glyphs.txt" > "$out/parity.diff"; then
-    echo "ok   Mac and Windows HUD glyph names match"
+  out=${EVID}/${VS_RUN_ID:-$(date +%Y%m%d-%H%M%S)}/hud
+  mkdir -p "${out}"
+  hud_rc=0
+  "${BIN}" --hud-labels "${out}" || hud_rc=1
+  sh "${SKILL}/hud-names.sh" "${out}" || hud_rc=1
+  # The binary shows every glyph the source names, so neither list needs a count here.
+  sed -n 's/^phase=.* glyph=\([A-Za-z]*\) .*/\1/p' "${out}/glyphs.txt" | tr '[:upper:]' '[:lower:]' | LC_ALL=C sort > "${out}/shown-glyphs.txt"
+  if diff "${out}/mac-glyphs.txt" "${out}/shown-glyphs.txt"; then
+    echo "ok   the binary showed every HUDLabel case"
   else
-    echo "FAIL Mac and Windows HUD glyph names differ (parity.diff)"; rc=1
+    echo "FAIL the binary did not show every HUDLabel case: add it to --hud-labels in main.swift"; hud_rc=1
   fi
-  glyphs=$(wc -l < "${out}/mac-glyphs.txt")
-  [ "${glyphs}" -eq 11 ] || { echo "FAIL expected 11 Mac HUD glyphs; narrow the awk"; rc=1; }
-  # Regression guard: the HUD must not go back to emoji or text labels.
-  if grep -nE 'label\.Text|labelWithString' "$REPO/Sources/voice-switch/MacApp.swift" "$REPO/dotnet/VoiceSwitch.Windows/Tray/DictationHud.cs" > "$out/text-labels.txt"; then
-    echo "FAIL the HUD still draws text labels (text-labels.txt)"; rc=1
-  else
-    echo "ok   both HUDs draw vector glyphs, not text"
-  fi
-  echo "exit=$rc evidence=$out"
-  return $rc
+  echo "exit=${hud_rc} evidence=${out}"
+  return "${hud_rc}"
 }
 
 # latency sim [word]: a lone action wake word through --simulate at each hangoverMs in VS_HANGOVERS, then the
