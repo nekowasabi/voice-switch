@@ -460,6 +460,12 @@ func checkFluctuatingRoom() {
             gap = energy ? 0 : gap + 1
         }
         let end = n + levels.count * frameLen
+        var correction = stop
+        correction.noteSilero(0.9, threshold: 0.5, energy: true, at: end)
+        correction.start(at: end + frameLen)
+        correction.receive((id, 1, match(body, tailMs: 480, clipped: true)), session: id, generation: 1)
+        check(correction.cut(sampleCount: end + 10 * frameLen, energySilentFrames: 9) == nil,
+              "a new voice over fluctuating noise must invalidate an earlier stop")
         stop.start(at: end)
         stop.receive((id, 1, match(body, tailMs: 450, clipped: true)), session: id, generation: 1)
         check(stop.cut(sampleCount: end, energySilentFrames: gap) != nil,
