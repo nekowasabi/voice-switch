@@ -25,8 +25,14 @@ if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
   echo "FAIL python3 is ${pyver}; tests need 3.11+ (macOS CI uses 3.11): put a newer python3 first on PATH" >&2
   exit 1
 fi
+# Why: the .NET steps check the Windows port, which macOS does not ship, so a Mac skips them and needs no dotnet.
+mac=false; if [ "$(uname -s)" = Darwin ]; then mac=true; fi
+dotnet_step() {
+  if [ "${mac}" = true ]; then printf '== %s: SKIP on macOS (Windows port)\n' "$1"; else step "$@"; fi
+}
+tools="java -version"; if [ "${mac}" = false ]; then tools="${tools};dotnet --version"; fi
 # Why: macOS ships a /usr/bin/java stub that exists without any Java, so run each tool instead of looking for it.
-for tool in "java -version" "dotnet --version"; do
+IFS=';'; for tool in ${tools}; do unset IFS
   if ! sh -c "${tool}" >/dev/null 2>&1; then
     echo "FAIL '${tool}' does not run; tests need ${tool%% *} on PATH (with mise: mise exec java dotnet -- sh tests/check.sh)" >&2
     exit 1
@@ -91,7 +97,7 @@ spawn() { # spawn <name> <cmd...>: run in the background; writes <n>.name, <n>.l
 }
 side=true
 step "build" make build
-step "wake allowances" sh .claude/skills/verify-wake-allowances/check.sh
+dotnet_step "wake allowances" sh .claude/skills/verify-wake-allowances/check.sh
 step "python tests" python3 -m unittest discover -s tests -p 'test_*.py'
 step "swift triage (truth table, reducer, request, routes)" sh tests/triage/run.sh
 step "journal append" bash .claude/skills/verify-journal-append/run.sh check
@@ -122,10 +128,10 @@ step "config launch compat" sh .claude/skills/verify-config-launch/check.sh
 wait
 step "swift --check names unknown keys (real binary)" sh tests/macos/ConfigUnknownKeys/binary.sh
 step "isolated replay and HUD timing" python3 tests/voice-control/replay_test.py
-step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
+dotnet_step "config launch compat (windows)" sh .claude/skills/verify-config-launch/windows.sh
 wait
 # Why: it builds VoiceSwitch.Windows.Core into the same obj/ as windows.sh, so it starts after that ends.
-step "windows cli on this host (verify skill)" bash .claude/skills/verify-voice-switch-dotnet/verify.sh cli -- --self-test
+dotnet_step "windows cli on this host (verify skill)" bash .claude/skills/verify-voice-switch-dotnet/verify.sh cli -- --self-test
 wait
 failed=""
 for f in "${logs}"/*.name; do

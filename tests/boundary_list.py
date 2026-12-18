@@ -118,13 +118,13 @@ def ran(root: Path, command: list[str]) -> set[str]:
 def check_sh(root: Path) -> tuple[set[str], set[str], bool]:
     step, model, discover = set(), set(), False
     for line in (root / "tests/check.sh").read_text(encoding="utf-8").splitlines():
-        if not re.match(r"(step|model) ", line):
+        if not re.match(r"(step|dotnet_step|model) ", line):  # dotnet_step skips only on macOS
             continue  # shortcut: step/model inside an if or a function body is not seen; none sits there today
         first = segments(line)[:1]
         if not first or len(first[0]) < 3:
             continue
         kind, command = first[0][0], first[0][2:]
-        (step if kind == "step" else model).update(ran(root, command))
+        (model if kind == "model" else step).update(ran(root, command))
         if kind == "step" and command[:1] == ["python3"] and command[1:] == DISCOVER:
             discover = True
             step.update(str(p.relative_to(root)) for p in (root / "tests").glob("test_*.py"))
