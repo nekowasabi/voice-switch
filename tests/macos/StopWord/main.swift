@@ -250,10 +250,10 @@ func checkStopAfterClick() {
     var click = [Float](repeating: 0, count: frameLen)
     for i in 80..<144 { click[i] = 800.0 / 32768 }
     func accepted(_ frame: [Float], threshold: Float = 0.005, continues: Bool = false, voice: Float = 0.02,
-                  gap: Int = 2) -> Bool {
+                  gap: Int = 2, trailingVoice: Bool = false) -> Bool {
         var stop = StopWordCheck()
         stop.noteSilero(0.7987, threshold: 0.5, energy: true)
-        for _ in 1..<gap { stop.noteSilero(0.02, threshold: 0.5, energy: false) }
+        for _ in 1..<gap { stop.noteSilero(trailingVoice ? 0.94 : 0.02, threshold: 0.5, energy: false) }
         stop.start(at: onset - frameLen)
         let rms = (frame.reduce(0) { $0 + $1 * $1 } / Float(frameLen)).squareRoot()
         let transient = stop.possibleTransient(frame, threshold: threshold, rms: rms, quietFrames: gap, detectedVoice: voice >= 0.5)
@@ -268,8 +268,15 @@ func checkStopAfterClick() {
     }
     check(accepted(click), "a fresh stop recognition survives an isolated four-ms click")
     check(!accepted(click, continues: true), "a click followed by speech cancels the earlier word")
+    check(accepted(click, voice: 0.642, trailingVoice: true), "a click during the Silero tail permits fresh recognition")
+    check(!accepted(click, voice: 0.642, gap: 4), "a new voice after silence overrides a click")
+    check(!accepted(click, continues: true, voice: 0.642, trailingVoice: true), "speech after a click overrides the Silero tail")
     click[180] = -0.006
     check(!accepted(click), "a quiet continuation extends the onset beyond five ms")
+    let room = [Float](repeating: 0.000692, count: frameLen)
+    check(accepted(room, threshold: 0.0003), "recover a stop after one quiet non-speech frame above the whisper threshold")
+    check(!accepted(room, threshold: 0.0003, continues: true), "continued sound invalidates the earlier stop")
+    check(!accepted(room, threshold: 0.0003, voice: 0.6), "a quiet spoken correction invalidates the earlier stop")
     let threshold: Float = 0.001048
     let noise = [Float](repeating: 0.00118, count: frameLen)
     check(accepted(noise, threshold: threshold), "a fresh stop survives one weak crossing of the whisper threshold")
@@ -315,21 +322,23 @@ func checkTransientPreview() {
     stop.start(at: n + 6 * frameLen)
     check(!stop.shouldPreview(quietFrames: 6), "the next probe cannot revive a failed preview")
 
-    var delayed = StopWordCheck()
-    delayed.noteSilero(0.9, threshold: 0.5, energy: true)
-    for _ in 0..<3 { delayed.noteSilero(0.02, threshold: 0.5, energy: false) }
-    delayed.start(at: n)
-    delayed.receive((id, 1, match(body)), session: id, generation: 1)
-    delayed.observeFrame(onset: true, speaking: true, possibleEcho: false, at: n, possibleTransient: true, previewShown: true)
-    delayed.noteSilero(0.02, threshold: 0.5, energy: true)
-    delayed.observeFrame(onset: false, speaking: false, possibleEcho: false, at: n + frameLen)
-    delayed.noteSilero(0.2, threshold: 0.5, energy: false)
-    delayed.start(at: n + 2 * frameLen)
-    delayed.noteSilero(0.9, threshold: 0.5, energy: false, at: n + 2 * frameLen)
-    delayed.start(at: n + 10 * frameLen)
-    delayed.receive((id, 1, match(body, tailMs: 330)), session: id, generation: 1)
-    check(delayed.cut(sampleCount: n + 10 * frameLen, energySilentFrames: 9) == nil,
-          "late voice after an isolated transient must revoke a stale stop")
+    for quietWindows in 1...3 {
+        var delayed = StopWordCheck()
+        delayed.noteSilero(0.9, threshold: 0.5, energy: true)
+        for _ in 0..<quietWindows { delayed.noteSilero(0.02, threshold: 0.5, energy: false) }
+        delayed.start(at: n)
+        delayed.receive((id, 1, match(body)), session: id, generation: 1)
+        delayed.observeFrame(onset: true, speaking: true, possibleEcho: false, at: n, possibleTransient: true, previewShown: true)
+        delayed.noteSilero(0.02, threshold: 0.5, energy: true)
+        delayed.observeFrame(onset: false, speaking: false, possibleEcho: false, at: n + frameLen)
+        delayed.noteSilero(0.2, threshold: 0.5, energy: false)
+        delayed.start(at: n + 2 * frameLen)
+        delayed.noteSilero(0.9, threshold: 0.5, energy: false, at: n + 2 * frameLen)
+        delayed.start(at: n + 10 * frameLen)
+        delayed.receive((id, 1, match(body, tailMs: 330)), session: id, generation: 1)
+        check(delayed.cut(sampleCount: n + 10 * frameLen, energySilentFrames: 9) == nil,
+              "late voice after an isolated transient must revoke a stale stop")
+    }
 }
 checkTransientPreview()
 
@@ -429,6 +438,41 @@ func checkSteadyBackground() {
     check(cut(newWord: true) == nil, "a resumed word still revokes the match")
 }
 checkSteadyBackground()
+
+func checkFluctuatingRoom() {
+    let id = UUID(), n = 6 * 16000
+    let levels: [Float] = [0.00020, 0.00030, 0.00045, 0.00037, 0.00029, 0.00008, 0.00020, 0.00047, 0.00057, 0.00048, 0.00036]
+    for threshold: Float in [0.0001, 0.0004] {
+        var stop = StopWordCheck()
+        stop.noteSilero(0.9, threshold: 0.5, energy: true)
+        stop.start(at: n)
+        stop.receive((id, 1, match(body, tailMs: 120, clipped: true)), session: id, generation: 1)
+        var gap = 0
+        for (i, rms) in levels.enumerated() {
+            let at = n + i * frameLen
+            let energy = rms > threshold
+            let onset = energy && gap > 0
+            let transient = onset && stop.possibleTransient([Float](repeating: rms, count: frameLen),
+                threshold: threshold, rms: rms, quietFrames: gap, detectedVoice: false)
+            stop.observeFrame(onset: onset, speaking: energy, possibleEcho: false, at: at,
+                              possibleTransient: transient, backgroundRMS: rms)
+            stop.noteSilero(0.04, threshold: 0.5, energy: energy, at: at)
+            gap = energy ? 0 : gap + 1
+        }
+        let end = n + levels.count * frameLen
+        var correction = stop
+        correction.noteSilero(0.9, threshold: 0.5, energy: true, at: end)
+        correction.start(at: end + frameLen)
+        correction.receive((id, 1, match(body, tailMs: 480, clipped: true)), session: id, generation: 1)
+        check(correction.cut(sampleCount: end + 10 * frameLen, energySilentFrames: 9) == nil,
+              "a new voice over fluctuating noise must invalidate an earlier stop")
+        stop.start(at: end)
+        stop.receive((id, 1, match(body, tailMs: 450, clipped: true)), session: id, generation: 1)
+        check(stop.cut(sampleCount: end, energySilentFrames: gap) != nil,
+              "repeated weak noise must not invalidate the same stop at threshold \(threshold)")
+    }
+}
+checkFluctuatingRoom()
 
 func checkSileroCorrection() {
     let id = UUID(), n = 6 * 16000
