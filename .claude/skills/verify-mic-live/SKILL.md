@@ -15,6 +15,7 @@ The DJI Wireless Mic Rx receiver stays plugged in by USB. With its transmitter o
 |---|---|---|
 | `LiveMic` (LM-1) | When at least one plugged-in mic sends real samples and the app has caught up, a listening voice-switch records from the first sending mic of the candidate list; with no list, the sending system default; then the sending built-in mic; else any sending mic. | Wake words and dictation silently do nothing while the Rx transmitter is off, although the webcam or built-in mic would hear the user. |
 | `WatchOff` (LM-2) | No zero watcher holds a mic open while the listener is stopped. | The mic indicator stays on during a Google Meet call or a manual pause (breaks verify-meet-pause). |
+| `KeepLast` (LM-3) | 全入力がゼロ値になった場合、接続中の入力を維持する。 | 予備入力が一時的に無音になるたびに充電中のRXに戻る。 |
 
 "Caught up" (`Settled`) means no queued device notice, and the 1 s timer and the zero watchers have looked since the last change. A transmitter left off forever with every other mic also silent is outside LM-1 (nothing sends).
 
@@ -50,7 +51,7 @@ Sync commit: `76ff65c` (`Design` re-mapped row by row against the zero check at 
 | Model part | Code (Sources/voice-switch/MacApp.swift) |
 |---|---|
 | `Mics` / `Builtin` | `inputDeviceIDs()` / `builtInInputDeviceID()` |
-| `Choose` / `Resolve` | `InputRoute.choose` / `InputRoute.resolve(candidates:silent:)`: skip `silent`; if that would leave a silent default, choose again with every mic |
+| `Choose` / `Resolve` | `InputRoute.choose` / `InputRoute.resolve(candidates:silent:current:)`: skip `silent`; if all are silent, keep the current connected route before retrying the full list |
 | `send` | the world: whether the device's raw samples are all exactly 0.0 |
 | `AttemptStart` | `Listener.attemptStart` → `start()`, which ends with `watchSilent()` |
 | `Reroute` | `Listener.reroute` / `Listener.applySilent`: restart when the route changes, else resync the watchers |
