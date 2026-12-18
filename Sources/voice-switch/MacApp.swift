@@ -1478,8 +1478,12 @@ final class Listener {
     private(set) var silent: Set<AudioDeviceID> = []
     // Why: HAL start/stop can block and wait for callbacks, so neither the main nor callback queue can own them.
     private let watchControl = DispatchQueue(label: "voice-switch.zero-watch.control")
-    private var watchers: [AudioDeviceID: AudioDeviceIOProcID] = [:]
-    private var watchFailed: Set<AudioDeviceID> = []
+    /// Open IOProcs and devices whose watcher failed; used on watchControl only, so the worker needs no Listener.
+    private let watchState = OSAllocatedUnfairLock(initialState: (watchers: [AudioDeviceID: AudioDeviceIOProcID](), failed: Set<AudioDeviceID>()))
+    /// Demoted devices a watcher heard; checkSilence revives them on the main thread.
+    private let heardAgain = OSAllocatedUnfairLock(initialState: Set<AudioDeviceID>())
+    /// The last configuration change of the running engine; checkSilence restarts after 0.5 s without sound (main thread).
+    private var pendingConfigChange: (at: Date, engine: AVAudioEngine)?
     private let watchQueue = DispatchQueue(label: "voice-switch.zero-watch")
     // Measured 2026-11-24: a sending DJI transmitter never gave even 0.5 s of exact zeros; switched off, only zeros within ~1 s.
     static let zeroSeconds: TimeInterval = 2
@@ -1513,15 +1517,9 @@ final class Listener {
         if Replay.enabled { return }
         Listener.watchStart() // before the first CoreAudio call below, which hung a relaunched process for good (2026-12-16)
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] note in
-            guard let self, self.wanted, let engine = note.object as? AVAudioEngine, engine === self.engine else { return }
+            guard let self, self.wanted, note.object as? AVAudioEngine === self.engine else { return }
             // Why: pinning also posts this notification. Reopening a live input can block on HAL format negotiation.
-            let changed = Date()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self, weak engine] in
-                guard let self, self.wanted, engine === self.engine,
-                      self.lastSound.withLock({ $0 }) <= changed else { return }
-                log("audio configuration changed, restarting input")
-                self.restart()
-            }
+            self.pendingConfigChange = (Date(), self.engine)
         }
         // Unplugging the saved mic moves to the built-in one and plugging it back returns to it; neither always posts a configuration change.
         for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
@@ -1562,6 +1560,15 @@ final class Listener {
     }
 
     private func checkSilence() {
+        for id in heardAgain.withLock({ heard in defer { heard = [] }; return heard }) { revive(id) }
+        if let change = pendingConfigChange, Date().timeIntervalSince(change.at) >= 0.5 {
+            pendingConfigChange = nil
+            if wanted, change.engine === engine, lastSound.withLock({ $0 }) <= change.at {
+                log("audio configuration changed, restarting input")
+                restart()
+                return
+            }
+        }
         // Buffers must still be arriving: no buffers at all (display sleep) is checkStall's case, not a silent mic.
         guard running, let id = activeRoute?.deviceID, !silent.contains(id),
               Date().timeIntervalSince(lastBuffer.withLock { $0 }) < 1,
@@ -1590,10 +1597,18 @@ final class Listener {
     /// Keeps one IOProc open on each plugged-in demoted device while listening, and none otherwise.
     private func watchSilent() {
         let target = wanted && running ? silent : []
-        watchControl.async { [self] in watchSilent(target) }
+        watchControl.async { [watchState, heardAgain, watchQueue] in
+            Listener.watchSilent(target, state: watchState, heard: heardAgain, queue: watchQueue)
+        }
     }
 
-    private func watchSilent(_ target: Set<AudioDeviceID>) {
+    private static func watchSilent(_ target: Set<AudioDeviceID>,
+                                    state: OSAllocatedUnfairLock<(watchers: [AudioDeviceID: AudioDeviceIOProcID], failed: Set<AudioDeviceID>)>,
+                                    heard heardAgain: OSAllocatedUnfairLock<Set<AudioDeviceID>>, queue: DispatchQueue) {
+        // Copied out so no HAL call runs under the lock.
+        let saved = state.withLock { $0 }
+        var watchers = saved.watchers, watchFailed = saved.failed
+        defer { state.withLock { [watchers, watchFailed] in $0 = (watchers: watchers, failed: watchFailed) } }
         for (id, proc) in watchers where !target.contains(id) {
             AudioDeviceStop(id, proc)
             AudioDeviceDestroyIOProcID(id, proc)
@@ -1602,9 +1617,9 @@ final class Listener {
         for id in target where watchers[id] == nil {
             let heard = OSAllocatedUnfairLock(initialState: false)
             var proc: AudioDeviceIOProcID?
-            var status = AudioDeviceCreateIOProcIDWithBlock(&proc, id, watchQueue) { [weak self] _, input, _, _, _ in
+            var status = AudioDeviceCreateIOProcIDWithBlock(&proc, id, queue) { _, input, _, _, _ in
                 guard Listener.hasSound(input), heard.withLock({ seen in defer { seen = true }; return !seen }) else { return }
-                DispatchQueue.main.async { self?.revive(id) }
+                heardAgain.withLock { _ = $0.insert(id) }
             }
             if status == noErr, let proc {
                 status = AudioDeviceStart(id, proc)
