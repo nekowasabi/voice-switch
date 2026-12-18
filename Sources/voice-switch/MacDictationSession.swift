@@ -383,8 +383,10 @@ package struct StopWordCheck {
         if rms < 0.0025, rms > threshold, rms <= threshold * 1.15 {
             return !detectedVoice || (sileroSawVoice && sileroSilentMs == 0)
         }
-        guard !detectedVoice, quietFrames >= 2,
-              let first = frame.firstIndex(where: { abs($0) > threshold }), first > 0,
+        guard !detectedVoice, quietFrames >= 2 else { return false }
+        // Why: one frame below the quiet-room noise floor can still exceed the whisper threshold severalfold.
+        if rms > threshold, rms <= 0.001 { return true }
+        guard let first = frame.firstIndex(where: { abs($0) > threshold }), first > 0,
               let last = frame.lastIndex(where: { abs($0) > threshold }), last < frameLen - 1 else { return false }
         return last - first < Int(rate) * 5 / 1000
     }
