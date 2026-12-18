@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+import datetime, os, pathlib, re, subprocess, sys, tempfile, time
+
+home = pathlib.Path.home()
+exe = home / "Applications/VoiceSwitch.app/Contents/MacOS/voice-switch"
+log = home / "Library/Logs/voice-switch.log"
+root = home / "Library/Caches/voice-switch-verify/evidence"
+
+def run(*args):
+    return subprocess.check_output(args, text=True, timeout=8).strip()
+
+def identity():
+    pid = int(run("pgrep", "-x", "voice-switch"))
+    if run("ps", "-p", str(pid), "-o", "comm=") != str(exe):
+        raise SystemExit("対象がインストール済みアプリと異なります")
+    if int(os.environ.get("VS_PID", pid)) != pid:
+        raise SystemExit("検証中にプロセスが変わりました")
+    return pid
+
+def ax(code):
+    return run("osascript", "-e", f'''tell application "System Events"
+    tell (first application process whose unix id is {pid})
+    tell menu bar item 1 of menu bar 1
+    {code}
+    end tell
+    end tell
+    end tell''')
+
+def route():
+    lines = run("tail", "-n", "5000", str(log))
+    hits = re.findall(r"^([0-9T:.Z-]+) (?:listening on (.+?) at [0-9.]+ Hz|paused|main thread hung)", lines, re.M)
+    if not hits or not hits[-1][1]:
+        raise SystemExit("直近の待ち受けを確認できません")
+    launched = time.mktime(time.strptime(run("ps", "-p", str(pid), "-o", "lstart=")))
+    if datetime.datetime.fromisoformat(hits[-1][0].replace("Z", "+00:00")).timestamp() < launched:
+        raise SystemExit("待ち受けログが起動より古いです")
+    return hits[-1]
+
+if sys.argv[1:] not in (["doctor"], ["menu"], ["cycle"], ["charge"]):
+    raise SystemExit("verify doctor | menu | cycle | charge")
+pid = identity()
+uuid = run("dwarfdump", "--uuid", str(exe)).split()[1]
+if uuid != run("dwarfdump", "--uuid", ".build/release/voice-switch").split()[1]:
+    raise SystemExit("ビルドとインストール済みアプリのUUIDが異なります")
+if sys.argv[1] == "doctor":
+    print(pid, uuid, route(), flush=True)
+    if ax('return enabled') != "true":
+        raise SystemExit("メニューバーが無効です")
+    print("READY")
+    sys.exit()
+
+root.mkdir(parents=True, exist_ok=True)
+out = pathlib.Path(tempfile.mkdtemp(prefix=f"mic-{sys.argv[1]}-", dir=root))
+print(out, flush=True)
+def menu(expected=None):
+    start = time.monotonic()
+    with (out / "menu.txt").open("a") as proof:
+        print(datetime.datetime.now().astimezone(), pid, uuid, "マイク → 使用中・選択可否", file=proof, flush=True)
+        try:
+            result = ax('''
+            if size of menu 1 is not {0, 0} then error "menu already open"
+            click
+            delay 0.35
+            try
+                click menu item "マイク" of menu 1
+                delay 0.25
+                set m to menu 1 of menu item "マイク" of menu 1
+                set currentMic to name of menu item 1 of m
+                set choices to name of every menu item of m whose enabled is true
+                set AppleScript's text item delimiters to linefeed
+                set answer to currentMic & linefeed & (choices as text)
+            on error msg
+                perform action "AXCancel" of menu 1
+                error msg
+            end try
+            perform action "AXCancel" of menu 1
+            return answer''')
+            print(result, "seconds", time.monotonic()-start, file=proof)
+            stamp, name = route()
+            print(stamp, name, file=proof)
+            items = result.splitlines()
+            if (identity() != pid or (expected and name != expected)
+                    or items[0] != "使用中: " + name or "システムのデフォルト" not in items[1:]
+                    or name not in items[1:]):
+                raise SystemExit("再起動・表示不一致・手動選択無効のいずれか")
+            print("PASS", file=proof)
+        except BaseException as error:
+            print("FAIL", error, file=proof, flush=True)
+            if isinstance(error, subprocess.TimeoutExpired) and identity() == pid:
+                subprocess.run(["sample", str(pid), "1", "10", "-file", str(out/"sample.txt")], timeout=8)
+            raise
+
+def cycle():
+    rx = "Wireless Mic Rx"
+    def receiver():
+        match = re.search(r"Wireless Mic Rx@\w+.*?id (0x\w+)", run("ioreg", "-p", "IOUSB"))
+        if not match:
+            raise SystemExit("USB受信機がありません")
+        return match[1]
+
+    original = receiver()
+    menu(rx)
+    with log.open() as stream, (out/"cycle.txt").open("w", buffering=1) as proof:
+        print("USB", original, file=proof)
+        stream.seek(0, 2)
+
+        def wait(pattern):
+            end = time.monotonic() + 60
+            while time.monotonic() < end:
+                line = stream.readline()
+                if not line:
+                    if identity() != pid:
+                        raise SystemExit("自動再起動を検出")
+                    time.sleep(0.2)
+                    continue
+                if "main thread hung" in line or "zero watcher on" in line:
+                    raise SystemExit(line.strip())
+                match = re.search(pattern, line)
+                if match:
+                    print(line.split()[0], match[0], file=proof)
+                    return match
+            raise SystemExit("未観測: " + pattern)
+
+        actions = ("送信機を充電ケースに入れ、充電表示を確認", "ケースから出し送信を再開") if sys.argv[1] == "charge" else ("送信機をオフ", "送信機をオン")
+        for returning, action in enumerate(actions):
+            if returning:
+                pending = stream.read()
+                if re.search(r"main thread hung|zero watcher on|listening on Wireless Mic Rx", pending):
+                    raise SystemExit("操作前の復帰または監視エラー")
+            print(action, flush=True)
+            print(datetime.datetime.now().astimezone(), action, file=proof)
+            if returning:
+                device = wait(r"listening on (Wireless Mic Rx) at [0-9.]+ Hz")[1]
+            else:
+                wait(r"input Wireless Mic Rx sends only exact zeros|input stalled: no audio")
+                device = wait(r"listening on ((?!Wireless Mic Rx at ).+?) at [0-9.]+ Hz")[1]
+            if receiver() != original or (device == rx) != bool(returning):
+                raise SystemExit("入力先が不正: " + device)
+            wait(r"tap: buffer [1-9][0-9]* frames")
+            menu(device)
+            if not returning:
+                time.sleep(25)
+                menu(device)
+            if receiver() != original:
+                raise SystemExit("USB受信機が再接続されました")
+            print("USB", original, device, file=proof)
+        print("PASS", file=proof)
+
+if sys.argv[1] in ("cycle", "charge"):
+    cycle()
+else:
+    menu()
+print("PASS")

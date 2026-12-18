@@ -1,0 +1,4 @@
+[tools]
+# Why: tests/check.sh (pre-push) runs java and dotnet; the projects target net8.0.
+dotnet = "8"
+java = "temurin-25"
