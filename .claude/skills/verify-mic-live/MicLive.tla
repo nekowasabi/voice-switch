@@ -38,14 +38,16 @@ Choose(cs, pl, bi, skipD) ==
     ELSE IF skipD /\ pl # {} THEN CHOOSE m \in pl : TRUE
     ELSE Default
 
-\* InputRoute.resolve(candidates:silent:): skip silent mics; when every mic is silent, today's choice.
+Device(r) == IF r = Default THEN dflt ELSE r
+
+\* InputRoute.resolve(candidates:silent:current:): skip silent mics; keep the current connected route if all are silent.
 Resolve(s) ==
     LET skipD == dflt \in s
         live  == Choose(cands, conn \ s, IF Builtin \in conn \ s THEN Builtin ELSE None, skipD)
     IN IF live # Default \/ ~skipD THEN live
+       ELSE IF Device(route) \in conn THEN route
        ELSE Choose(cands, conn, IF Builtin \in conn THEN Builtin ELSE None, FALSE)
 
-Device(r) == IF r = Default THEN dflt ELSE r
 \* A Default route follows the default at once (its restart path is verify-mic-fallback's ConfigChange).
 Follow == active' = IF route = Default /\ running /\ dflt' # None THEN dflt' ELSE active
 
@@ -147,4 +149,8 @@ LiveMic == (Settled /\ wanted /\ Live # {}) =>
 
 \* LM-2 (the Meet-pause promise of verify-meet-pause): no zero watcher keeps a mic open while paused.
 WatchOff == ~wanted => watch = {}
+
+\* LM-3: marking the last input silent must not select another known-silent mic.
+KeepLast == (running /\ active \in conn /\ conn \subseteq (silent \cup {active})) =>
+    Device(Resolve(silent \cup {active})) = active
 ====
