@@ -1395,14 +1395,15 @@ enum InputRoute: Equatable {
         }
     }
 
-    /// Like choose, skipping mics that send only exact zeros; when every mic is silent, today's choice.
-    static func resolve(candidates: [String], silent: Set<AudioDeviceID> = []) -> (route: InputRoute, fallback: String?) {
+    /// Keep the current input if every connected mic sends zeros; a silent RX has not recovered.
+    static func resolve(candidates: [String], silent: Set<AudioDeviceID>, current: InputRoute?) -> (route: InputRoute, fallback: String?) {
         let plugged = inputDeviceIDs()
         let builtIn = builtInInputDeviceID()
         let skipDefault = defaultInputDeviceID().map(silent.contains) ?? false
         let live = choose(candidates, plugged: plugged.filter { !silent.contains($0) },
                           builtIn: builtIn.flatMap { silent.contains($0) ? nil : $0 }, skipDefault: skipDefault)
         if live.route != .systemDefault || !skipDefault { return live }
+        if let current, let id = current.deviceID, plugged.contains(id) { return (current, nil) }
         return choose(candidates, plugged: plugged, builtIn: builtIn, skipDefault: false)
     }
 
@@ -1466,6 +1467,7 @@ final class Listener {
     /// and when the last voice long enough to count ended.
     private let voiceActivity = OSAllocatedUnfairLock(initialState: (device: AudioDeviceID(0), onSince: Date?.none, lastVoiceEnd: Date.distantPast))
     private var voiceActivitySubscriptions = VoiceActivitySubscriptions()
+    private var enabledVoiceDevices = Set<AudioDeviceID>()
     /// When the tap last delivered audio. Display sleep can make coreaudiod drop the input without
     /// AVAudioEngineConfigurationChange (2026-10-13 log), and every end condition counts frames, so a dictation open then never ends.
     private let lastBuffer = OSAllocatedUnfairLock(initialState: Date())
@@ -1474,9 +1476,14 @@ final class Listener {
     private let lastSound = OSAllocatedUnfairLock(initialState: Date())
     /// Devices demoted for sending only exact zeros (main thread). IDs, not UIDs: a replugged device gets a new ID.
     private(set) var silent: Set<AudioDeviceID> = []
-    /// Open IOProcs on demoted devices, waiting for their first non-zero sample.
-    private var watchers: [AudioDeviceID: AudioDeviceIOProcID] = [:]
-    private var watchFailed: Set<AudioDeviceID> = []
+    // Why: HAL start/stop can block and wait for callbacks, so neither the main nor callback queue can own them.
+    private let watchControl = DispatchQueue(label: "voice-switch.zero-watch.control")
+    /// Open IOProcs and devices whose watcher failed; used on watchControl only, so the worker needs no Listener.
+    private let watchState = OSAllocatedUnfairLock(initialState: (watchers: [AudioDeviceID: AudioDeviceIOProcID](), failed: Set<AudioDeviceID>()))
+    /// Demoted devices a watcher heard; checkSilence revives them on the main thread.
+    private let heardAgain = OSAllocatedUnfairLock(initialState: Set<AudioDeviceID>())
+    /// The last configuration change of the running engine; checkSilence restarts after 0.5 s without sound (main thread).
+    private var pendingConfigChange: (at: Date, engine: AVAudioEngine)?
     private let watchQueue = DispatchQueue(label: "voice-switch.zero-watch")
     // Measured 2026-11-24: a sending DJI transmitter never gave even 0.5 s of exact zeros; switched off, only zeros within ~1 s.
     static let zeroSeconds: TimeInterval = 2
@@ -1509,11 +1516,10 @@ final class Listener {
         Task { @MainActor [weak self] in for await next in phases { self?.onPhase?(next.phase, next.icon) } }
         if Replay.enabled { return }
         Listener.watchStart() // before the first CoreAudio call below, which hung a relaunched process for good (2026-12-16)
-        // Input device switches stop the tap silently; restart on the engine's own signal.
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] note in
             guard let self, self.wanted, note.object as? AVAudioEngine === self.engine else { return }
-            log("audio configuration changed, restarting input")
-            self.restart()
+            // Why: pinning also posts this notification. Reopening a live input can block on HAL format negotiation.
+            self.pendingConfigChange = (Date(), self.engine)
         }
         // Unplugging the saved mic moves to the built-in one and plugging it back returns to it; neither always posts a configuration change.
         for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
@@ -1545,13 +1551,24 @@ final class Listener {
 
     /// Restarts only when the saved mic and fallback list now pick another device than the one in use.
     func reroute(_ reason: String) {
-        silent.formIntersection(inputDeviceIDs())
-        guard wanted, InputRoute.resolve(candidates: candidates, silent: silent).route != activeRoute else { watchSilent(); return }
+        let plugged = inputDeviceIDs()
+        silent.formIntersection(plugged)
+        enabledVoiceDevices.formIntersection(plugged)
+        guard wanted, InputRoute.resolve(candidates: candidates, silent: silent, current: activeRoute).route != activeRoute else { watchSilent(); return }
         log("\(reason), restarting input")
         restart()
     }
 
     private func checkSilence() {
+        for id in heardAgain.withLock({ heard in defer { heard = [] }; return heard }) { revive(id) }
+        if let change = pendingConfigChange, Date().timeIntervalSince(change.at) >= 0.5 {
+            pendingConfigChange = nil
+            if wanted, change.engine === engine, lastSound.withLock({ $0 }) <= change.at {
+                log("audio configuration changed, restarting input")
+                restart()
+                return
+            }
+        }
         // Buffers must still be arriving: no buffers at all (display sleep) is checkStall's case, not a silent mic.
         guard running, let id = activeRoute?.deviceID, !silent.contains(id),
               Date().timeIntervalSince(lastBuffer.withLock { $0 }) < 1,
@@ -1562,18 +1579,36 @@ final class Listener {
 
     private func applySilent(_ s: Set<AudioDeviceID>) {
         silent = s
-        if wanted, InputRoute.resolve(candidates: candidates, silent: silent).route != activeRoute { restart() } else { watchSilent() }
+        if wanted, InputRoute.resolve(candidates: candidates, silent: silent, current: activeRoute).route != activeRoute { restart() } else { watchSilent() }
     }
 
     private func revive(_ id: AudioDeviceID) {
-        guard silent.contains(id) else { return }
+        guard wanted, running, silent.contains(id) else { return }
         log("input \(audioDeviceName(id)) sends sound again")
-        applySilent(silent.subtracting([id]))
+        // Why: the HAL watcher can hear a mic while its engine tap is still delivering zeros.
+        if activeRoute?.deviceID == id {
+            silent.remove(id)
+            restart()
+        } else {
+            applySilent(silent.subtracting([id]))
+        }
     }
 
     /// Keeps one IOProc open on each plugged-in demoted device while listening, and none otherwise.
     private func watchSilent() {
-        let target = wanted && running ? silent.intersection(inputDeviceIDs()) : []
+        let target = wanted && running ? silent : []
+        watchControl.async { [watchState, heardAgain, watchQueue] in
+            Listener.watchSilent(target, state: watchState, heard: heardAgain, queue: watchQueue)
+        }
+    }
+
+    private static func watchSilent(_ target: Set<AudioDeviceID>,
+                                    state: OSAllocatedUnfairLock<(watchers: [AudioDeviceID: AudioDeviceIOProcID], failed: Set<AudioDeviceID>)>,
+                                    heard heardAgain: OSAllocatedUnfairLock<Set<AudioDeviceID>>, queue: DispatchQueue) {
+        // Copied out so no HAL call runs under the lock.
+        let saved = state.withLock { $0 }
+        var watchers = saved.watchers, watchFailed = saved.failed
+        defer { state.withLock { [watchers, watchFailed] in $0 = (watchers: watchers, failed: watchFailed) } }
         for (id, proc) in watchers where !target.contains(id) {
             AudioDeviceStop(id, proc)
             AudioDeviceDestroyIOProcID(id, proc)
@@ -1582,9 +1617,9 @@ final class Listener {
         for id in target where watchers[id] == nil {
             let heard = OSAllocatedUnfairLock(initialState: false)
             var proc: AudioDeviceIOProcID?
-            var status = AudioDeviceCreateIOProcIDWithBlock(&proc, id, watchQueue) { [weak self] _, input, _, _, _ in
+            var status = AudioDeviceCreateIOProcIDWithBlock(&proc, id, queue) { _, input, _, _, _ in
                 guard Listener.hasSound(input), heard.withLock({ seen in defer { seen = true }; return !seen }) else { return }
-                DispatchQueue.main.async { self?.revive(id) }
+                heardAgain.withLock { _ = $0.insert(id) }
             }
             if status == noErr, let proc {
                 status = AudioDeviceStart(id, proc)
@@ -1672,7 +1707,7 @@ final class Listener {
         // Test seam for the hang watchdog: VOICE_SWITCH_TEST_START_HANG=<seconds> blocks start() like the CoreAudio spin.
         if let s = ProcessInfo.processInfo.environment["VOICE_SWITCH_TEST_START_HANG"].flatMap(Double.init) { Thread.sleep(forTimeInterval: s) }
         InputRoute.steerDefault(off: ignoredMicrophones, candidates: candidates)
-        let (route, fallback) = InputRoute.resolve(candidates: candidates, silent: silent)
+        let (route, fallback) = InputRoute.resolve(candidates: candidates, silent: silent, current: activeRoute)
         // A pinned unit never follows the system default again, so a different route needs a fresh engine.
         if route != activeRoute { engine = AVAudioEngine(); activeRoute = route }
         if case .pinned(var id) = route {
@@ -1729,11 +1764,15 @@ final class Listener {
                 pending.removeFirst(frameLen)
             }
         }
+        // Why: Enabling HAL voice detection on a running input can race playback tap startup and block engine.stop().
+        watchVoiceActivity(on: route.deviceID)
         engine.prepare()
-        try engine.start()
+        do { try engine.start() } catch {
+            watchVoiceActivity(on: nil)
+            throw error
+        }
         running = true
         wanted = true
-        watchVoiceActivity(on: route.deviceID)
         if let playback {
             playback.start()
         } else {
@@ -1749,13 +1788,12 @@ final class Listener {
     /// Windows twin: MicCapture.Open. HAL voice activity detection runs on an echo-cancelled copy of the input,
     /// so speaker playback never turns it on (0 of 240 polls, measured 2026-10-28), and other apps keep the raw mic.
     private func watchVoiceActivity(on id: AudioDeviceID?) {
-        let previous = voiceActivity.withLock { state in
-            let old = state.device
-            state = (0, nil, .distantPast)
-            return old
+        voiceActivity.withLock { $0 = (0, nil, .distantPast) }
+        // Why: disabling the old detector during a route change stalls CoreAudio's synchronous notifications.
+        guard let id else {
+            for device in enabledVoiceDevices { setVoiceActivityDetection(device, on: false) }
+            return
         }
-        if previous != 0, previous != id { setVoiceActivityDetection(previous, on: false) }
-        guard let id else { return }
         guard setVoiceActivityDetection(id, on: true) else {
             log("echo cancellation unavailable, raw input: no voice activity detection on \(audioDeviceName(id))")
             return
@@ -1794,8 +1832,10 @@ final class Listener {
         var addr = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyVoiceActivityDetectionEnable,
                                               mScope: kAudioDevicePropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
         var value: UInt32 = on ? 1 : 0
-        return AudioObjectHasProperty(id, &addr)
-            && AudioObjectSetPropertyData(id, &addr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr
+        guard AudioObjectHasProperty(id, &addr),
+              AudioObjectSetPropertyData(id, &addr, 0, nil, UInt32(MemoryLayout<UInt32>.size), &value) == noErr else { return false }
+        if on { enabledVoiceDevices.insert(id) } else { enabledVoiceDevices.remove(id) }
+        return true
     }
 
     // 90 ms (< 0.1 s) HAL + Silero voice gate so own speech opens immediately while speaker playback stays blocked.
