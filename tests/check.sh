@@ -32,6 +32,12 @@ for tool in "java -version" "dotnet --version"; do
     exit 1
   fi
 done
+# Why: CI skips the TLA+ models, so a clone without the pre-push hook never runs them and they drift from the code unseen.
+hooks=$(git config --get core.hooksPath) || hooks=""
+if [ "${CI:-}" != true ] && [ "${hooks}" != .githooks ]; then
+  echo "FAIL the pre-push hook is off, so nothing runs the TLA+ models before a push: run make hooks" >&2
+  exit 1
+fi
 step "budget (model size)" sh tests/budget.sh
 step "diff rules" sh tests/diff_rules.sh
 step "verification coverage" sh tests/coverage_gate.sh

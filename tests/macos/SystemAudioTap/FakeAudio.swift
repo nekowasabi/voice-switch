@@ -21,6 +21,8 @@ func AudioHardwareCreateProcessTap(_ desc: CATapDescription, _ id: inout AudioOb
 }
 
 func AudioHardwareCreateAggregateDevice(_ desc: CFDictionary, _ id: inout AudioObjectID) -> OSStatus {
+    let waitsForPlayback = (desc as NSDictionary)[kAudioAggregateDeviceTapAutoStartKey] as? Bool ?? false
+    check(!waitsForPlayback, "microphone startup must not wait for speaker audio")
     nextID += 1
     id = nextID
     return noErr

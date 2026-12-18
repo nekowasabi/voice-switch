@@ -24,12 +24,10 @@ VARIABLES
     watch,      \* ghost: mics with an open zero watcher (Listener.watchers)
     devPending, \* a device-list notice (or a candidate edit) is queued for Listener.reroute
     stale       \* ghost: something changed since the 1 s timer and the watchers last looked
-
 vars == <<conn, send, dflt, cands, wanted, running, route, active, silent, watch, devPending, stale>>
 
 First(cs, s) == cs[CHOOSE i \in 1..Len(cs) : cs[i] \in s /\ \A j \in 1..(i - 1) : cs[j] \notin s]
 Hit(cs, s)   == \E i \in 1..Len(cs) : cs[i] \in s
-
 \* InputRoute.choose: first plugged candidate, then the built-in mic, then (avoiding a silent default) any mic.
 Choose(cs, pl, bi, skipD) ==
     IF cs = <<>> /\ ~skipD THEN Default
@@ -38,14 +36,15 @@ Choose(cs, pl, bi, skipD) ==
     ELSE IF skipD /\ pl # {} THEN CHOOSE m \in pl : TRUE
     ELSE Default
 
-\* InputRoute.resolve(candidates:silent:): skip silent mics; when every mic is silent, today's choice.
+Device(r) == IF r = Default THEN dflt ELSE r
+\* InputRoute.resolve(candidates:silent:current:): skip silent mics; keep the current connected route if all are silent.
 Resolve(s) ==
     LET skipD == dflt \in s
         live  == Choose(cands, conn \ s, IF Builtin \in conn \ s THEN Builtin ELSE None, skipD)
     IN IF live # Default \/ ~skipD THEN live
+       ELSE IF Device(route) \in conn THEN route
        ELSE Choose(cands, conn, IF Builtin \in conn THEN Builtin ELSE None, FALSE)
 
-Device(r) == IF r = Default THEN dflt ELSE r
 \* A Default route follows the default at once (its restart path is verify-mic-fallback's ConfigChange).
 Follow == active' = IF route = Default /\ running /\ dflt' # None THEN dflt' ELSE active
 
@@ -126,7 +125,6 @@ Resume ==
 Next ==
     \/ \E d \in Mics : PlugOrMakeDefault(d) \/ Unplug(d) \/ Toggle(d)
     \/ SetCands \/ DeviceEvent \/ Tick \/ Stop \/ Resume
-
 Spec == Init /\ [][Next]_vars
 
 \* The app has caught up: no queued notice, and the timer and watchers have looked since the last change.
@@ -144,7 +142,9 @@ Expected ==
 \* LM-1: when some mic sends and the app has caught up, it records from the top mic that sends.
 LiveMic == (Settled /\ wanted /\ Live # {}) =>
     (running /\ active \in Live /\ (Expected = "any" \/ active = Expected))
-
 \* LM-2 (the Meet-pause promise of verify-meet-pause): no zero watcher keeps a mic open while paused.
 WatchOff == ~wanted => watch = {}
+\* LM-3: marking the last input silent must not select another known-silent mic.
+KeepLast == (running /\ active \in conn /\ conn \subseteq (silent \cup {active})) =>
+    Device(Resolve(silent \cup {active})) = active
 ====
