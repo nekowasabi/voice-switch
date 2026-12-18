@@ -184,7 +184,8 @@ final class SystemAudioTap: Sendable {
             kAudioAggregateDeviceUIDKey: "local.voice-switch.playback.\(UUID().uuidString)",
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,
-            kAudioAggregateDeviceTapAutoStartKey: true,
+            // Why: waiting for playback also blocks microphone startup when no app is playing audio.
+            kAudioAggregateDeviceTapAutoStartKey: false,
             kAudioAggregateDeviceTapListKey: [tapEntry],
         ]
         if let outUID {
