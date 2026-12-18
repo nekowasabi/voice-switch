@@ -28,7 +28,7 @@ jobs:
         run: git rev-parse -q --verify refs/heads/main >/dev/null || git branch main origin/main
 
       # The floor tests/check.sh requires: running CI on it catches syntax newer than the floor.
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
 
@@ -57,9 +57,12 @@ jobs:
         run: sh tests/check.sh
 
       # Pinned tools for tests/lint/ratchet.sh. GitHub sets CI=true, so a missing tool or another version fails.
-      - uses: astral-sh/setup-uv@v6
+      # setup-uv publishes no major tags since v8, so pin the full version.
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.4"
+          # No lockfile here: the uvx tool pins (ruff, pyright) live in ratchet.sh, so key the cache on it.
+          cache-dependency-glob: tests/lint/ratchet.sh
 
       - name: Install shellcheck 0.11.0
         run: |
@@ -111,7 +114,7 @@ jobs:
 
       - name: Upload the regenerated baseline
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lint-baseline
           path: tests/lint/*-baseline.txt
