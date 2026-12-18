@@ -338,6 +338,7 @@ package struct StopWordCheck {
     package var heard: Bool { match != nil }
     package var proposedCut: Int? { match?.cut }
     package var sileroQuiet: Bool { sileroSilentMs >= 96 }
+    package var sileroTail: Bool { sileroSawVoice && sileroSilentMs == 0 && !quietBeforeTransient }
 
     package init() {}
 
@@ -378,13 +379,13 @@ package struct StopWordCheck {
     }
 
     package func possibleTransient(_ frame: [Float], threshold: Float, rms: Float, quietFrames: Int, detectedVoice: Bool) -> Bool {
-        guard frame.count == frameLen, quietFrames > 0 else { return false }
         // Why: Silero can still be releasing the last syllable. A renewed voice after silence must win.
-        if rms < 0.0025, rms > threshold, rms <= threshold * 1.15 {
-            return !detectedVoice || (sileroSawVoice && sileroSilentMs == 0)
-        }
-        guard !detectedVoice, quietFrames >= 2,
-              let first = frame.firstIndex(where: { abs($0) > threshold }), first > 0,
+        guard frame.count == frameLen, quietFrames > 0, !detectedVoice || sileroTail else { return false }
+        if rms < 0.0025, rms > threshold, rms <= threshold * 1.15 { return true }
+        guard quietFrames >= 2 else { return false }
+        // Why: one frame below the quiet-room noise floor can still exceed the whisper threshold severalfold.
+        if !detectedVoice, rms > threshold, rms <= 0.001 { return true }
+        guard let first = frame.firstIndex(where: { abs($0) > threshold }), first > 0,
               let last = frame.lastIndex(where: { abs($0) > threshold }), last < frameLen - 1 else { return false }
         return last - first < Int(rate) * 5 / 1000
     }
@@ -395,11 +396,14 @@ package struct StopWordCheck {
             unverifiedOnset = nil
             if speaking { resumeSpeech(at: start) }
         }
-        if onset {
+        // Why: a whisper threshold crossing inside the same quiet background is not a new syllable.
+        let weakBackground = background.map { $0.rms <= 0.001 && $0.quietMs > 0 } ?? false
+        let roomNoise = (sileroTail || weakBackground) && backgroundRMS.map { $0 <= 0.001 } == true
+        if onset && !roomNoise {
             // Why: a transient invalidates the cut, but need not flash the recording glyph during revalidation.
             recheckingPreview = possibleTransient && previewShown && (heard || (pending && recheckingPreview))
             let requiresFreshRecognition = (possibleEcho && heard) || (possibleTransient && (pending || heard))
-            if possibleTransient && requiresFreshRecognition && sileroQuiet { quietBeforeTransient = true }
+            if possibleTransient && requiresFreshRecognition && sileroSilentMs > 0 { quietBeforeTransient = true }
             unverifiedOnset = requiresFreshRecognition ? sample : nil
             resumeSpeech(at: unverifiedOnset == nil ? sample : nil)
         }
