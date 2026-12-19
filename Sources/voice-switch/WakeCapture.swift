@@ -20,14 +20,21 @@ final class WakeCapture {
 
     deinit { prefix?.text.cancel() }
 
+    /// Why: the local prefix is raw Apple Speech text. A mode that rewrites text (anonymize, translate, script, untrusted LLM)
+    /// would get raw words merged back into its output, so wake merging is refused and the normal handoff runs instead.
+    static func supports(_ cfg: DictationConfig) -> Bool {
+        DirectMode(cfg.superwhisperMode, modeJsons: readSuperwhisperModeJsons(), preserveTranscriptModeNames: cfg.preserveTranscriptModeNames) != nil
+    }
+
     func observe(_ samples: [Float], heardSpeech: Bool, capturedAt: ContinuousClock.Instant) {
         // Why: queued silence from before mic activation must not suppress the prefix.
         guard prefix == nil, recording.recordingBegan(by: capturedAt) else { return }
         if micAt == nil { micAt = heardSpeech ? samples.count : 0 }
         guard let micAt, micAt > 0, samples.count >= micAt + 2 * Int(rate) else { return }
-        prefix = (samples.count, Task { [lead, words, locale] in
+        let text = Task { [lead, words, locale] in
             await Self.recognize(lead: lead, body: samples, words: words, locale: locale)
-        })
+        }
+        prefix = (samples.count, text)
     }
 
     private static func recognize(lead: [Float], body: [Float], words: [String], locale: Locale) async -> String? {

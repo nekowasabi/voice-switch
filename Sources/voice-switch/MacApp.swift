@@ -960,7 +960,9 @@ private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin,
         case .sent: return .pane
         case .sendFailed, .skippedNoBody: return .history
         case .notRouted:
-            let pasted = await MainActor.run { current() && pasteDictation(text, target: target, pane: pane) }
+            // Why: `current` is not Sendable; check it here, right before the hop to the main actor.
+            let still = current()
+            let pasted = await MainActor.run { still && pasteDictation(text, target: target, pane: pane) }
             return .reached(.paste, delivered: pasted)
         }
     }
@@ -2045,7 +2047,7 @@ final class Listener {
             guard let d = dictation else { return }
             let sessionID = d.sessionID
             if let wakeAudio, !Replay.enabled, config.cfg.macOS?.wakeMerge == true,
-               let cfg = config.cfg.dictation, d.action == nil, d.sticky == nil {
+               let cfg = config.cfg.dictation, d.action == nil, d.sticky == nil, WakeCapture.supports(cfg) {
                 let lead = Array(wakeAudio.dropLast(d.samples.count))
                 dictation?.wakeCapture = WakeCapture(config: config.cfg, cfg: cfg, target: d.target, sessionID: sessionID, lead: lead)
             }
@@ -2399,7 +2401,7 @@ final class Listener {
                    !Replay.enabled, config.cfg.macOS?.wakeMerge == true, config.cfg.macOS?.autoWakeMerge == true,
                    speakerEval == nil, speaking, !playbackActive,
                    !NoWakePolicy.belowMinHandoff(sampleCount: NoWakePolicy.activeSampleCount(d.samples), rate: rate, options: dc.noWakeWord),
-                   (try? SpeechGate.voicedWindows(d.samples)) ?? 0 >= 2 {
+                   (try? SpeechGate.voicedWindows(d.samples)) ?? 0 >= 2, WakeCapture.supports(dc) {
                     d.wakeCapture = WakeCapture(config: config.cfg, cfg: dc, target: d.target, sessionID: d.sessionID, lead: [])
                 }
                 if d.origin.isAutomatic, d.checks.sourceReady, let speakerEval, !d.speakerConfirmed, !speakerCheck.pending {

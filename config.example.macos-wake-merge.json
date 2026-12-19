@@ -9,6 +9,8 @@
     "superwhisperMode": "input",
     "startTimeoutMs": 3000,
     "endSilenceMs": 1200,
-    "maxSeconds": 60
+    "maxSeconds": 60,
+    "journalDir": "~/Documents/voice-switch/journal",
+    "journalTaskFile": null
   }
 }
