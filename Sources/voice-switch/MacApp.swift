@@ -1449,7 +1449,7 @@ final class Listener {
     private var engine = AVAudioEngine()
     private let localHistoryState = OSAllocatedUnfairLock(initialState: (busy: false, generation: 0))
     private enum CaptureFrame {
-        case audio([Float], generation: Int, playback: SystemAudioTap.Frame? = nil, voice: Bool = false)
+        case audio([Float], generation: Int, playback: SystemAudioTap.Frame? = nil, voice: Bool = false, capturedAt: ContinuousClock.Instant = .now)
         case stopResult(Int)
         case command(UUID)
         case shortcut(String?, generation: Int)
@@ -2049,8 +2049,10 @@ final class Listener {
             let reference: SystemAudioTap.Frame?
             let capturedVoice: Bool
             let stopSequence: Int?
+            var capturedAt: ContinuousClock.Instant?
             switch frame {
-            case let .audio(samples, captured, playback, voice):
+            case let .audio(samples, captured, playback, voice, time):
+                capturedAt = time
                 guard captured == currentGeneration else { continue }
                 rawFrame = samples
                 reference = config.cfg.dictation?.echoCancellation == false ? nil : playback
@@ -2398,7 +2400,7 @@ final class Listener {
                     }
                     if d.deafFrames > 0 { d.deafFrames -= 1 }
                 }
-                d.wakeCapture?.observe(d.samples, heardSpeech: d.heardSpeech)
+                if let capturedAt { d.wakeCapture?.observe(d.samples, heardSpeech: d.heardSpeech, capturedAt: capturedAt) }
                 let silenceMs = d.silentFrames * frameLen * 1000 / Int(rate)
                 let endSilence = (d.origin.isAutomatic ? dc.noWakeWord?.endSilenceMs : nil) ?? dc.endSilenceMs ?? 1200
                 if !d.stop.heard, !d.stop.pending, silenceMs >= 300, silenceMs < endSilence, endSilence - silenceMs <= 300 {

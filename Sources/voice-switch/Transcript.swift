@@ -104,12 +104,8 @@ func stopWordIndex(_ t: Transcript, stopWords: [String]) -> Int? {
     return i
 }
 
-/// Where to cut the audio so it starts after any leading wake words, plus the normalized text heard after them.
-/// nil if the transcript does not start with a wake word or has nothing after it.
-/// longerWords is every configured wake word: a word that starts any of them needs a pause before the body.
-func dictationStart(_ t: Transcript, wakeWords: [String], longerWords: [String]) -> (cutAt: Double, rest: String)? {
+func leadingWake(_ t: Transcript, wakeWords: [String]) -> (next: Int, end: Double?, word: String)? {
     let targets = Set(wakeWords.map(normalize))
-    let longer = Set(longerWords.map(normalize))
     let longest = targets.map(\.count).max() ?? 0
     var next = 0 // first run not yet consumed by a wake word
     var wakeEnd: Double?
@@ -132,6 +128,15 @@ func dictationStart(_ t: Transcript, wakeWords: [String], longerWords: [String])
         lastWord = word
     }
     guard next > 0 else { return nil }
+    return (next, wakeEnd, lastWord)
+}
+
+/// Where to cut the audio so it starts after any leading wake words, plus the normalized text heard after them.
+/// nil if the transcript does not start with a wake word or has nothing after it.
+/// longerWords is every configured wake word: a word that starts any of them needs a pause before the body.
+func dictationStart(_ t: Transcript, wakeWords: [String], longerWords: [String]) -> (cutAt: Double, rest: String)? {
+    guard let (next, wakeEnd, lastWord) = leadingWake(t, wakeWords: wakeWords) else { return nil }
+    let longer = Set(longerWords.map(normalize))
     let rest = normalize(t.runs[next...].map(\.text).joined())
     guard !rest.isEmpty else { return nil }
     // A wake word that also starts a longer one ("音声" / "音声入力") is an ordinary noun too: "音声認識" is not a wake.

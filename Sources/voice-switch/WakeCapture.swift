@@ -19,8 +19,9 @@ final class WakeCapture {
 
     deinit { prefix?.text.cancel() }
 
-    func observe(_ samples: [Float], heardSpeech: Bool) {
-        guard prefix == nil, recording.recordingBegan else { return }
+    func observe(_ samples: [Float], heardSpeech: Bool, capturedAt: ContinuousClock.Instant) {
+        // Why: queued silence from before mic activation must not suppress the prefix.
+        guard prefix == nil, recording.recordingBegan(by: capturedAt) else { return }
         if micAt == nil { micAt = heardSpeech ? samples.count : 0 }
         guard let micAt, micAt > 0, samples.count >= micAt + Int(rate) else { return }
         prefix = (samples.count, Task { [lead, words, locale] in

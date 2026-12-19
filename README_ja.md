@@ -156,6 +156,8 @@ Superwhisper に録音開始を要求する。Apple Speech が並行して冒頭
 
 1. Superwhisper で日本語の直接録音ができることを確認する。表示名が重複しない専用モードで自動貼り付けを明示的にオフにする。
 2. [設定例](config.example.macos-wake-merge.json) の `dictation.superwhisperMode` をそのモードのキーか表示名に合わせる。例の `input` は固定値ではない。
+   言語モデルを使う場合は、原文を残してよい整文専用モードの表示名を `dictation.preserveTranscriptModeNames` に指定する。
+   Apple Speech の原文を補うため、匿名化・翻訳モードは指定しない。英訳やスクリプトが有効なモード、未指定の言語モデル付きモードでは録音を開始しない。
 3. 起動中の VoiceSwitch を終了し、次のコマンドで検証版を起動する。既存の設定ファイルは変更しない。
 
 ```sh

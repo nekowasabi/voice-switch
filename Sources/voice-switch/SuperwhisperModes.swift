@@ -92,16 +92,21 @@ public struct DirectMode: Equatable {
     public let name: String
     public let waitForLLM: Bool
 
-    public init?(_ wanted: String?, modeJsons: [String]) {
+    public init?(_ wanted: String?, modeJsons: [String], preserveTranscriptModeNames: [String]? = nil) {
         // Why: a recording identifies its mode by display name, which need not equal its key.
         guard let wanted, let key = resolveSuperwhisperModeKey(wanted.trimmingCharacters(in: .whitespacesAndNewlines), modeJsons: modeJsons),
               superwhisperAutoPasteDisabled(key, modeJsons: modeJsons),
               let json = modeJsons.first(where: { jsonStringField($0, "key") == key }),
               let name = jsonStringField(json, "name"), !name.allSatisfy(\.isWhitespace),
               modeJsons.filter({ jsonStringField($0, "name") == name }).count == 1 else { return nil }
+        // Why: a raw prefix can undo redaction. Only explicitly trusted cleanup modes may rewrite text.
+        let usesLLM = superwhisperModeUsesLLM(key, modeJsons: modeJsons)
+        guard let settings = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              settings["translateToEnglish"] as? Bool != true, settings["scriptEnabled"] as? Bool != true,
+              !usesLLM || protectedTranscriptModes(preserveTranscriptModeNames).contains(name) else { return nil }
         self.key = key
         self.name = name
-        waitForLLM = superwhisperModeUsesLLM(key, modeJsons: modeJsons)
+        waitForLLM = usesLLM
     }
 }
 

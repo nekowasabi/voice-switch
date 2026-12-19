@@ -2,15 +2,7 @@ import Foundation
 
 package enum WakeMerge {
     package static func afterWake(_ t: Transcript, words: [String]) -> String? {
-        let names = Set(words.map(normalize))
-        var heard = ""
-        var cut: Int?
-        for (i, run) in t.runs.enumerated() {
-            heard += normalize(run.text)
-            if names.contains(heard) { cut = i + 1 }
-            if !names.contains(where: { $0.hasPrefix(heard) }) { break }
-        }
-        guard let cut else { return nil }
+        guard let cut = leadingWake(t, wakeWords: words)?.next else { return nil }
         let text = t.runs[cut...].map(\.text).joined()
         return text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "、。,.!?！？")))
     }

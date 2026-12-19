@@ -14,13 +14,15 @@ final class DirectRecording: Sendable {
     static let pending = DispatchGroup()
 
     private struct State {
-        var began = false
+        var began: ContinuousClock.Instant?
         var stop: AsyncStream<Void>.Continuation?
     }
 
     private let state: OSAllocatedUnfairLock<State>
     private let result: Task<String?, Never>
-    var recordingBegan: Bool { state.withLock { $0.began } }
+    func recordingBegan(by time: ContinuousClock.Instant = .now) -> Bool {
+        state.withLock { $0.began.map { $0 <= time } ?? false }
+    }
 
     init(cfg: DictationConfig, target: NSRunningApplication?, sessionID: UUID) {
         let (stream, stop) = AsyncStream<Void>.makeStream()
@@ -65,8 +67,8 @@ final class DirectRecording: Sendable {
         func note(_ event: String) { log("direct recording: \(event) \(sidField(sessionID))") }
         func elapsed(_ start: TimeInterval) -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
         let dir = Platform.expandPath(settings.directory)
-        guard let mode = DirectMode(settings.mode, modeJsons: readSuperwhisperModeJsons()) else {
-            note("a unique mode with auto-paste disabled is required")
+        guard let mode = DirectMode(settings.mode, modeJsons: readSuperwhisperModeJsons(), preserveTranscriptModeNames: settings.protectedNames) else {
+            note("a unique no-paste transcription mode or explicitly protected cleanup mode is required")
             return nil
         }
         guard state.withLock({ $0.stop != nil }), let owner = try? MacModeRestoreStore.acquire(),
@@ -86,7 +88,7 @@ final class DirectRecording: Sendable {
             guard await switchSuperwhisperMode(mode.key, target: target) else { return nil }
         }
         func modeConfirmed() -> Bool {
-            readSuperwhisperActiveMode() == mode.key && DirectMode(mode.key, modeJsons: readSuperwhisperModeJsons()) == mode
+            readSuperwhisperActiveMode() == mode.key && DirectMode(mode.key, modeJsons: readSuperwhisperModeJsons(), preserveTranscriptModeNames: settings.protectedNames) == mode
         }
         let files = FileManager.default
         let existing = files.fileExists(atPath: dir) ? try? files.contentsOfDirectory(atPath: dir) : []
@@ -111,17 +113,18 @@ final class DirectRecording: Sendable {
         let deadline = ContinuousClock.now + .seconds(10)
         while ContinuousClock.now < deadline {
             if micInUse(by: [bundle]) == bundle {
-                if !state.withLock({ $0.began }) {
-                    state.withLock { $0.began = true }
+                if state.withLock({ $0.began == nil }) {
+                    state.withLock { $0.began = .now }
                     note("microphone active wakeMs=\(elapsed(wake)) requestMs=\(elapsed(requested))")
                 }
                 let current = folders()
                 if current.count == 1 { id = current.first; break }
-                if current.count > 1 || state.withLock({ $0.stop == nil }) { break }
+                // Why: during cold launch Superwhisper can ignore stop until its recording folder exists.
+                if current.count > 1 { break }
             }
             try? await Task.sleep(for: .milliseconds(20))
         }
-        guard state.withLock({ $0.began }) else {
+        guard state.withLock({ $0.began != nil }) else {
             note("microphone never observed, not stopping another session")
             return nil
         }
