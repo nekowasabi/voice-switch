@@ -61,11 +61,16 @@ package enum WakeMerge {
         let result = normalize(candidate)
         guard result.hasPrefix(head) else { return prefix + transcript }
         if result.hasSuffix(body) { return candidate }
+
+        // Why: the mic may omit the prefix's final kana. Require a shared phrase and the entire remaining transcript.
+        let overlap = head.count + body.count - result.count
+        if overlap >= 4, let last = head.last, ("ぁ"..."ゖ").contains(last),
+           body == head.dropLast().suffix(overlap) + result.dropFirst(head.count) { return candidate }
+
         guard let first = body.first, ("ぁ"..."ゖ").contains(first) else { return prefix + transcript }
         if result == head && body.count == 1 && (transcript.hasSuffix("?") || transcript.hasSuffix("？")) { return candidate }
 
         // Why: a clipped mic can add a stray first character. The rest must still overlap the prefix.
-        let overlap = head.count + body.count - result.count
         if overlap > 1, result.hasSuffix(body.dropFirst()) { return candidate }
         return prefix + transcript
     }
