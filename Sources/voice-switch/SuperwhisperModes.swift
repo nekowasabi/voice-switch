@@ -225,6 +225,13 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                 onRun("result id=\(name) kind=polished")
                 return text
             case let .transcribed(text):
+                // Why: a completed direct run may have no rewrite. Only trusted cleanup modes can release raw text.
+                if direct != nil, matches, let elapsed = meta["roundTripTime"] as? NSNumber,
+                   CFGetTypeID(elapsed) != CFBooleanGetTypeID(), elapsed.doubleValue > 0 {
+                    onRetained()
+                    onRun("result id=\(name) kind=retained")
+                    return text
+                }
                 // Superwhisper pastes only at the language model's write; a run that can still paste is not
                 // done, whichever mode the dictation ran in. (Waiting used to need a temporary mode switch.)
                 let needsTransformation = !protected.isEmpty && !matches
