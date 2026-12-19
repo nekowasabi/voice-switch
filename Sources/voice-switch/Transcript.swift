@@ -60,6 +60,13 @@ public struct Transcript: Sendable {
 /// Seconds into the audio where a trailing stop word starts, or nil when the transcript does not end with one.
 /// "…思っています入力ストップ" stops; "入力ストップです" does not.
 public func stopWordStart(_ t: Transcript, stopWords: [String]) -> Double? {
+    guard let i = stopWordIndex(t, stopWords: stopWords) else { return nil }
+    guard i > 0 else { return 0 }
+    guard let start = t.runs[i].start, start.isFinite, start >= 0 else { return nil }
+    return max(start, t.runs[i - 1].end ?? 0)
+}
+
+func stopWordIndex(_ t: Transcript, stopWords: [String]) -> Int? {
     let words = Set(stopWords.map(normalizeStop).filter { !$0.isEmpty })
     var suffix = ""
     var match: Int?
@@ -94,9 +101,7 @@ public func stopWordStart(_ t: Transcript, stopWords: [String]) -> Double? {
         if (first == "ス" || first == "す"), normalizeStop(command) == "すとっぷ",
            previous == "を" || ("ァ"..."ヶ").contains(previous) { return nil }
     }
-    guard i > 0 else { return 0 }
-    guard let start = t.runs[i].start, start.isFinite, start >= 0 else { return nil }
-    return max(start, t.runs[i - 1].end ?? 0)
+    return i
 }
 
 /// Where to cut the audio so it starts after any leading wake words, plus the normalized text heard after them.

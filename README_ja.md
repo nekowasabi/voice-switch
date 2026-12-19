@@ -148,6 +148,32 @@ Grok Bot 向けの例（既定のフィールドをそのまま書いたもの�
 
 macOS でマイクの接続に合わせて待ち受けを止めるには、`config.json` の最上位に `"pauseWhenMicrophoneConnected": "Wireless Mic Rx"` を追加してアプリを再起動します。マイク名はメニューバーの **マイク** に表示される名前をそのまま指定します。接続中は待ち受けを止め、切断すると再開します。手動で一時停止した場合は、切断後も停止したままです。この項目を省略するか `null` にすると無効です。
 
+### macOS で呼びかけ直後から Superwhisper に録音させる
+
+「音声入力明日の会議の資料を作って」と続けて話すと、VoiceSwitch は呼びかけを検出した時点で
+Superwhisper に録音開始を要求する。Apple Speech が並行して冒頭を読み、重複を除いて本文を一度だけ入力する。
+通常のウェイクワードが対象。呼びかけなしの自動録音、アクション、固定入力、手動開始は従来どおり。
+
+1. Superwhisper で日本語の直接録音ができることを確認する。表示名が重複しない専用モードで自動貼り付けを明示的にオフにする。
+2. [設定例](config.example.macos-wake-merge.json) の `dictation.superwhisperMode` をそのモードのキーか表示名に合わせる。例の `input` は固定値ではない。
+3. 起動中の VoiceSwitch を終了し、次のコマンドで検証版を起動する。既存の設定ファイルは変更しない。
+
+```sh
+make app
+open --env "VOICE_SWITCH_CONFIG=$PWD/config.example.macos-wake-merge.json" .build/VoiceSwitch.app
+```
+
+4. マイク、音声認識、アクセシビリティの権限を確認する。入力ソースを ABC にし、テキストエディットの空の書類で試す。
+   無音で終了するまでキー操作せず、呼びかけを除いた本文が一度だけ入ることを確認する。
+5. 常用するには既存の設定に `macOS.wakeMerge` を `true` として追加し、同じ専用モードを指定する。省略時は従来のファイル渡し。
+   `speakerEnrollment` を使う場合は直接録音を無効にする。録音先を変更した場合は `dictation.recordingsDir` も指定する。
+
+録音を特定できない場合は入力を見送る。直接録音で無音が確認できたときだけ、手元の全文認識で補う。
+入力直後、変換中、保護された欄など貼り付けの安全を確認できない場合は履歴を確認する。
+`make logs` の `direct recording: microphone active` と `wake merge: delivery=` を同じ `sid` で照合できる。
+録音要求の成功だけでは録音開始を判定できない。[合成音声と実機の検証手順](.claude/skills/verify-wake-merge/SKILL.md)も参照。
+
+
 ## ペインへの振り分け（tmux と Jev）
 
 入力の本文は、`tmux list-panes -a -F '#{pane_id}\t#{window_name}\t#{pane_title}\t#{pane_current_command}'` から作る閉じたカタログと照合する。macOS では `/usr/bin/env` 経由で実行する。Windows では `wsl.exe -e tmux ...` として実行するので、対象は WSL の中の tmux。アプリは tmux サーバを起動しない。tmux が失敗したか、サーバが無いときは、何も送らず失敗をログする。本文に、空でないラベルが大文字小文字を無視した部分文字列として含まれると、そのペインはヒットする。ラベルは、ペインのタイトル、ウィンドウ名、現在のコマンド。Linux では、`/proc` からそのペインに見つけた許可リストのエージェント名（`claude`、`aider`、`gemini`、`copilot`、`codex`、`devin`、`hermes`、`opencode`、`pi`、`grok`、`cursor-agent`）もラベルになる。Mac と Windows には `/proc` の走査が無いので、タイトル、ウィンドウ名、コマンドだけが一致する。

@@ -25,6 +25,7 @@ let coreSources = [
     "TriageFiles.swift",
     "TriageRequest.swift",
     "TriageService.swift",
+    "WakeMerge.swift",
     "WakeSafety.swift",
     "WhisperGate.swift",
 ]
@@ -53,7 +54,7 @@ let package = Package(
                 .target(name: "whisper", condition: .when(platforms: [.macOS])),
             ],
             path: "Sources/voice-switch",
-            exclude: ["MacApp.swift", "MacWakeUI.swift", "SystemAudioTap.swift", "TriagePanel.swift", "VoiceTarget.swift", "main.swift", "Resources"],
+            exclude: ["DirectRecording.swift", "WakeCapture.swift", "MacApp.swift", "MacWakeUI.swift", "SystemAudioTap.swift", "TriagePanel.swift", "VoiceTarget.swift", "main.swift", "Resources"],
             sources: coreSources
         ),
         .executableTarget(

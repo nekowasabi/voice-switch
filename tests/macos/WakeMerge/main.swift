@@ -1,0 +1,83 @@
+import Foundation
+
+let config = try ConfigFile(path: "config.example.macos-wake-merge.json", strict: true).cfg
+precondition(config.macOS?.wakeMerge == true)
+var seg = Segmenter(cfg: config)
+func phrase(_ text: String) -> Transcript {
+    Transcript(runs: text.enumerated().map { (String($0.element), Double($0.offset) / 10, Double($0.offset + 1) / 10) })
+}
+func duringSpeech(_ text: String) -> WakeVerdict? {
+    seg.confirmedProbe(wakeVerdict(phrase(text), sets: wakeSets(seg.cfg), tailSilentFrames: 0, closed: false))
+}
+for text in ["音声入力に", "音声入力につい", "音声入力という", "音声入力力", "音声入力の設定"] {
+    precondition(duringSpeech(text) == nil, text)
+}
+precondition(duringSpeech("音声入力はい")?.start?.rest == "はい")
+let withAction = #"{"wakeWords":["音声入力"],"command":"false","macOS":{"wakeMerge":true,"actions":[{"name":"memo","wakeWords":["メモ"],"command":"false"}]},"dictation":{"superwhisperMode":"input"}}"#
+seg = Segmenter(cfg: try JSONDecoder().decode(Config.self, from: Data(withAction.utf8)))
+let voiced = [Float](repeating: 0.1, count: frameLen)
+for _ in 0..<10 { _ = seg.push(voiced) }
+precondition(seg.probe() != nil)
+precondition(duringSpeech("メモ明日の予定") == nil)
+for _ in 0..<2 { _ = seg.push([Float](repeating: 0, count: frameLen)) }
+precondition(seg.probe() != nil)
+precondition(duringSpeech("メモ明日の予定")?.action?.name == "memo")
+print("PASS wake context and action separation")
+
+let path = CommandLine.arguments.dropFirst().first ?? ".claude/skills/verify-wake-merge/features/merge.md"
+let table = try String(contentsOfFile: path, encoding: .utf8)
+let fixtures = table.split(separator: "\n").compactMap { row -> (String, String, String, String)? in
+    let fields = row.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+    guard fields.count == 5, fields.first?.first == "M" else { return nil }
+    return (fields[0], fields[2] == "（空）" ? "" : fields[2], fields[3], fields[4])
+}
+precondition(fixtures.map { $0.0 } == (1...10).map { "M\($0)" })
+let extra = [
+    ("unstable-tail", "明日の会議の資料は", "の会議の資料を作って", "明日の会議の資料を作って"),
+    ("kanji-number", "第十五回", "第十六回の案内", "第十五回第十六回の案内"),
+    ("digit-tail", "受付番号は1", "受付番号は2です", "受付番号は1受付番号は2です"),
+    ("adjacent", "何度も", "もっと話す", "何度ももっと話す"),
+    ("word-fragments", "a team ", "amber lights", "a team amber lights"),
+    ("adjacent-latin", "a cat ", "the voice", "a cat the voice"),
+    ("kanji-reading", "橘", "たちばなさん", "たちばなさん"),
+    ("unsafe-punctuation", "15.0", "150件", "15.0150件"),
+    ("whole-number", "数値は12", "123です", "数値は12123です"),
+    ("missing-prefix", "", "確認してください", "確認してください"),
+    ("missing-right", "メモして", "", "メモして"),
+    ("missing-both", "", "", ""),
+    ("missing-both-middle", "明日", "資料を作って", "明日資料を作って"),
+    ("punctuation", "明日は、東京です。", "東京ですか？", "明日は、東京ですか？"),
+    ("kana-edge", "今日はとうきょう", "東京に行く", "今日は東京に行く"),
+    ("reverse-kanji", "今日の会議", "かいぎの日です", "今日のかいぎの日です"),
+    ("honorary", "連絡先は鈴木さん", "鈴木さんです。", "連絡先は鈴木さんです。"),
+    ("latin", "Next is apple", "Apple Watch.", "Next is Apple Watch."),
+    ("number", "15番に", "15番に電話して", "15番に電話して"),
+    ("whole-numeric", "123", "1234番の予定", "1234番の予定"),
+    ("numeric-conflict", "第1回", "第2回の予定", "第1回第2回の予定"),
+    ("repeat", "ゆっくりゆっくり", "ゆっくり話して", "ゆっくりゆっくり話して"),
+    ("katakana", "明日のカイギ", "会議の話", "明日の会議の話"),
+    ("mixed-kana", "次のミーティング", "みーてぃんぐの準備", "次のみーてぃんぐの準備"),
+    ("width", "次のＡＰＩ", "APIを更新", "次のAPIを更新"),
+    ("number-boundary", "123", "345を記録", "123345を記録"),
+    ("digit-suffix", "計15", "5番の話", "計155番の話"),
+    ("long", "前半を録音", "録音した" + String(repeating: "お知らせ", count: 1000), "前半を録音した" + String(repeating: "お知らせ", count: 1000)),
+]
+let initial = Transcript(runs: ["音声", "入力", "、", "今日の", "音声入力を試す", "。"].map { ($0, nil, nil) })
+precondition(WakeMerge.afterWake(initial, words: ["音声", "音声入力"]) == "今日の音声入力を試す")
+precondition(WakeMerge.afterWake(initial, words: ["開始"]) == nil)
+let stops = ["入力ストップ", "ストップ"]
+precondition(WakeMerge.withoutStop("そのまま。入力ストップ！", words: stops) == "そのまま。")
+precondition(WakeMerge.withoutStop("「入力ストップ」", words: stops) == "「入力ストップ」")
+precondition(WakeMerge.withoutStop("入力ストップです", words: stops) == "入力ストップです")
+var failures = 0
+for (id, prefix, transcript, expected) in fixtures + extra {
+    let actual = WakeMerge.merge(prefix: prefix, transcript: transcript)
+    if actual == expected {
+        print("PASS", id)
+    } else {
+        failures += 1
+        print("FAIL", id, actual.prefix(80), "expected", expected.prefix(80))
+    }
+}
+print("total=\(fixtures.count + extra.count) failures=\(failures)")
+exit(failures == 0 ? 0 : 1)

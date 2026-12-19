@@ -1,0 +1,156 @@
+#if os(macOS)
+import AppKit
+import VoiceSwitchCore
+import os
+
+final class DirectRecording: Sendable {
+    private struct Settings: Sendable {
+        let directory: String
+        let mode: String?
+        let protectedNames: [String]?
+        let replacements: [String: String]?
+    }
+
+    static let pending = DispatchGroup()
+
+    private struct State {
+        var began = false
+        var stop: AsyncStream<Void>.Continuation?
+    }
+
+    private let state: OSAllocatedUnfairLock<State>
+    private let result: Task<String?, Never>
+    var recordingBegan: Bool { state.withLock { $0.began } }
+
+    init(cfg: DictationConfig, target: NSRunningApplication?, sessionID: UUID) {
+        let (stream, stop) = AsyncStream<Void>.makeStream()
+        let state = OSAllocatedUnfairLock(initialState: State(stop: stop))
+        self.state = state
+        let wake = ProcessInfo.processInfo.systemUptime
+        let settings = Settings(directory: cfg.recordingsDir ?? Platform.defaultRecordingsDir, mode: cfg.superwhisperMode,
+                                protectedNames: cfg.preserveTranscriptModeNames, replacements: cfg.transcriptReplacements)
+        Self.pending.enter()
+        result = Task(priority: .userInitiated) {
+            defer { Self.pending.leave() }
+            return await Self.record(settings, target: target, sessionID: sessionID, wake: wake, state: state, stream: stream)
+        }
+    }
+
+    deinit { cancel() }
+
+    private func stop() -> Bool {
+        let signal = state.withLock { state in
+            defer { state.stop = nil }
+            return state.stop
+        }
+        signal?.finish()
+        return signal != nil
+    }
+
+    func cancel() { _ = stop() }
+
+    func finish() async -> String? {
+        guard stop() else { return nil }
+        return await result.value
+    }
+
+    private static let bundle = "com.superduper.superwhisper"
+
+    private static func send(_ command: String) -> Bool {
+        (try? openSuperwhisperURL("superwhisper://record/\(command)", wait: true)) == true
+    }
+
+    private static func record(_ settings: Settings, target: NSRunningApplication?, sessionID: UUID, wake: TimeInterval,
+                               state: OSAllocatedUnfairLock<State>, stream: AsyncStream<Void>) async -> String? {
+        func note(_ event: String) { log("direct recording: \(event) \(sidField(sessionID))") }
+        func elapsed(_ start: TimeInterval) -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
+        let dir = Platform.expandPath(settings.directory)
+        guard let mode = DirectMode(settings.mode, modeJsons: readSuperwhisperModeJsons()) else {
+            note("a unique mode with auto-paste disabled is required")
+            return nil
+        }
+        guard state.withLock({ $0.stop != nil }), let owner = try? MacModeRestoreStore.acquire(),
+              micInUse(by: [bundle], failClosed: true) == nil else {
+            note("busy or cancelled before start")
+            return nil
+        }
+        defer { withExtendedLifetime(owner) {} }
+        if (try? MacModeRestoreStore.read()) != nil, !(await awaitRunsSettled(in: dir)) {
+            note("previous recording is still in flight")
+            return nil
+        }
+        guard await recoverSuperwhisperMode(target: target), state.withLock({ $0.stop != nil }) else { return nil }
+        let entered = await enterSuperwhisperMode(mode.key, target: target)
+        // Why: activeModeKey can outlive the effective mode after a Superwhisper relaunch.
+        if entered.requested && entered.previous == nil {
+            guard await switchSuperwhisperMode(mode.key, target: target) else { return nil }
+        }
+        func modeConfirmed() -> Bool {
+            readSuperwhisperActiveMode() == mode.key && DirectMode(mode.key, modeJsons: readSuperwhisperModeJsons()) == mode
+        }
+        let files = FileManager.default
+        let existing = files.fileExists(atPath: dir) ? try? files.contentsOfDirectory(atPath: dir) : []
+        guard entered.requested, modeConfirmed(), let existing, micInUse(by: [bundle], failClosed: true) == nil,
+              state.withLock({ $0.stop != nil }) else {
+            note("mode, folder or microphone not ready, or cancelled")
+            _ = await recoverSuperwhisperMode(target: target)
+            return nil
+        }
+        let previous = Set(existing)
+        let since = Int(Date().timeIntervalSince1970) - 1
+        func folders() -> [String] { recordingFolders(in: dir, since: since, excluding: previous) }
+        let requested = ProcessInfo.processInfo.systemUptime
+        note("start requested wakeMs=\(elapsed(wake))")
+        guard send("start") else {
+            note("start failed")
+            _ = await recoverSuperwhisperMode(target: target)
+            return nil
+        }
+        await restoreFocusIfSuperwhisper(target)
+        var id: String?
+        let deadline = ContinuousClock.now + .seconds(10)
+        while ContinuousClock.now < deadline {
+            if micInUse(by: [bundle]) == bundle {
+                if !state.withLock({ $0.began }) {
+                    state.withLock { $0.began = true }
+                    note("microphone active wakeMs=\(elapsed(wake)) requestMs=\(elapsed(requested))")
+                }
+                let current = folders()
+                if current.count == 1 { id = current.first; break }
+                if current.count > 1 || state.withLock({ $0.stop == nil }) { break }
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        guard state.withLock({ $0.began }) else {
+            note("microphone never observed, not stopping another session")
+            return nil
+        }
+        var end = stream.makeAsyncIterator()
+        _ = await end.next()
+        let current = folders()
+        // Why: stop has no recording ID. Never stop a replacement after a manual cancel and restart.
+        guard current.count <= 1, id == current.first else {
+            note("recording replaced, not stopping another session")
+            return nil
+        }
+        if let holder = micInUse(by: [bundle], failClosed: true) {
+            guard holder == bundle else { note("microphone owner unknown"); return nil }
+            guard send("stop") else { note("stop failed"); return nil }
+            note("stop requested")
+        }
+        guard let id else { note("recording folder not confirmed"); return nil }
+        let text = await awaitResult(in: dir, since: since, excluding: previous, waitForLLM: mode.waitForLLM,
+                                     preserveTranscriptModeNames: settings.protectedNames,
+                                     transcriptReplacements: settings.replacements, direct: (id, mode.name),
+                                     restoreFocus: { await restoreFocusIfSuperwhisper(target) }, onRun: note)
+        guard let text else {
+            note("no trusted result, keeping temporary mode until recovery")
+            return nil
+        }
+        let confirmed = modeConfirmed()
+        if entered.previous != nil { _ = await recoverSuperwhisperMode(target: target) }
+        guard confirmed else { note("mode changed, withholding result"); return nil }
+        return text
+    }
+}
+#endif

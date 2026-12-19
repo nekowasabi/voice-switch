@@ -1,0 +1,45 @@
+import Foundation
+
+@main
+struct DirectResultTests {
+    static func main() async throws {
+        func check(_ ok: Bool, _ label: String) {
+            guard ok else { fatalError(label) }
+            print("PASS \(label)")
+        }
+        let direct = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        defer { try? FileManager.default.removeItem(atPath: direct) }
+        func write(_ id: String, _ json: String) throws {
+            try FileManager.default.createDirectory(atPath: "\(direct)/\(id)", withIntermediateDirectories: true)
+            try json.write(toFile: "\(direct)/\(id)/meta.json", atomically: true, encoding: .utf8)
+        }
+        let polished = #"{"duration":1200,"result":"原文","llmResult":"整文済み"}"#
+        let safe = #"{"key":"input","name":"整文","autoPaste":false,"languageModelID":"local"}"#
+        let directMode = DirectMode("input", modeJsons: [safe])
+        check(directMode?.name == "整文" && directMode?.waitForLLM == true, "direct mode resolves its display name and waits for the language model")
+        check(DirectMode("整文", modeJsons: [safe]) == directMode, "direct mode also accepts a display name")
+        check(DirectMode("input", modeJsons: [safe, #"{"key":"other","name":"整文"}"#]) == nil,
+              "duplicate names cannot identify the recording mode")
+        for unsafe in [#"{"key":"input","name":"整文"}"#, #"{"key":"input","name":"整文","autoPaste":true}"#,
+                       #"{"key":"input","name":"整文","autoPaste":0}"#, #"{"key":"input","autoPaste":false}"#] {
+            check(DirectMode("input", modeJsons: [unsafe]) == nil, "direct recording requires a named no-paste mode")
+        }
+        let expected = (id: "101", modeName: "整文")
+        try write("100", polished)
+        try write("101", #"{"modeName":"整文","duration":1200,"result":"原文","llmResult":"整文済み"}"#)
+        check(await awaitResult(in: direct, since: 100, excluding: ["100"], direct: expected) == "整文済み",
+              "a matching direct recording ignores earlier captures")
+        check(await awaitResult(in: direct, since: 100, direct: expected) == nil, "a concurrent capture invalidates a direct result")
+        check(await awaitResult(in: direct, since: 100, excluding: ["100"], direct: ("102", "整文")) == nil,
+              "a different folder cannot stand in for a lost direct recording")
+        for invalid in [polished, #"{"modeName":"別モード","duration":1200,"result":"原文","llmResult":"整文済み"}"#,
+                        #"{"modeName":"整文","duration":1200,"result":"原文","llmResult":"","languageModelProcessingTime":100}"#] {
+            try write("101", invalid)
+            check(await awaitResult(in: direct, since: 100, excluding: ["100"], direct: expected) == nil,
+                  "a mismatched or withheld result cannot release a local prefix")
+        }
+        try write("101", #"{"modeName":"整文","duration":1200,"result":""}"#)
+        check(await awaitResult(in: direct, since: 100, excluding: ["100"], direct: expected) == "",
+              "only a verified silent recording returns an empty direct result")
+    }
+}
