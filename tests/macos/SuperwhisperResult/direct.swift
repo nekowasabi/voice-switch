@@ -38,6 +38,20 @@ struct DirectResultTests {
             }
         })
         check(settled == "確定", "direct recording stays in no-paste mode until processing completes")
+        let raw = #"{"modeName":"整文","duration":5533,"result":"午後の予定","languageModelKey":"local","appVersion":"test","roundTripTime":9329}"#
+        for protected in [true, false] {
+            try write("101", raw)
+            polls = 0
+            let fallback = await awaitResult(in: direct, since: 100, waitForLLM: true,
+                preserveTranscriptModeNames: protected ? ["整文"] : nil, direct: expected, restoreFocus: {
+                    polls += 1
+                    if polls == 2 {
+                        do { try write("101", #"{"modeName":"整文","duration":5533,"result":"午後の予定","llmResult":"変換済み"}"#) }
+                        catch { fatalError("cannot finalize test recording: \(error)") }
+                    }
+                })
+            check(polls == (protected ? 1 : 2) && fallback == (protected ? "午後の予定" : "変換済み"), "only a verified cleanup mode can use a completed raw result")
+        }
         try write("100", polished)
         try write("101", #"{"modeName":"整文","duration":1200,"result":"原文","llmResult":"整文済み"}"#)
         check(await awaitResult(in: direct, since: 100, excluding: ["100"], direct: expected) == "整文済み",
