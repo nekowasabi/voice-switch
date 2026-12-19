@@ -31,10 +31,12 @@ final class WakeCapture {
         guard prefix == nil, recording.recordingBegan(by: capturedAt) else { return }
         if micAt == nil { micAt = heardSpeech ? samples.count : 0 }
         guard let micAt, micAt > 0, samples.count >= micAt + 2 * Int(rate) else { return }
-        let text = Task { [lead, words, locale] in
-            await Self.recognize(lead: lead, body: samples, words: words, locale: locale)
-        }
-        prefix = (samples.count, text)
+        prefix = (samples.count, Self.start(lead: lead, body: samples, words: words, locale: locale))
+    }
+
+    // Why: Swift 6.3 region isolation cannot check a capture list in a Task built inside this non-Sendable class.
+    private static func start(lead: [Float], body: [Float], words: [String], locale: Locale) -> Task<String?, Never> {
+        Task { await recognize(lead: lead, body: body, words: words, locale: locale) }
     }
 
     private static func recognize(lead: [Float], body: [Float], words: [String], locale: Locale) async -> String? {
