@@ -11,8 +11,8 @@ log = P.home() / "Library/Logs/voice-switch.log"
 helper = P(__file__).with_name("windows.swift")
 text = "明日の会議の資料を作って。来週の予定を教えてください。よろしくお願いします。"
 mode = sys.argv[1] if len(sys.argv) == 2 else "doctor"
-if mode not in ("doctor", "repeat", "history"):
-    sys.exit("doctor | repeat | history")
+if mode not in ("doctor", "repeat", "history", "wezterm"):
+    sys.exit("doctor | repeat | history | wezterm")
 
 def run(*args):
     return subprocess.check_output(args, text=True, timeout=25).strip()
@@ -32,6 +32,10 @@ def doctor():
             if not check(): errors.append(name)
         except Exception as e:
             errors.append(f"{name} ({e})")
+    if mode=="wezterm":
+        test("VS_TEST_SESSION に WezTerm の tmux セッションを指定",lambda: os.environ.get("VS_TEST_SESSION") and
+             run("tmux","display-message","-p","-t","="+os.environ["VS_TEST_SESSION"]+":","#{session_name}")==os.environ["VS_TEST_SESSION"])
+        test("WezTerm を起動",lambda: run("pgrep","-x","wezterm-gui").isdigit())
     test("make app", lambda: binary.is_file() and not run("codesign", "-v", str(app)))
     test("VoiceSwitch を終了", lambda: subprocess.call(["pgrep","-x","voice-switch"], stdout=subprocess.DEVNULL) == 1)
     test("open -a superwhisper", lambda: run("pgrep","-x","superwhisper").isdigit())
@@ -65,7 +69,31 @@ def snap(label, bundle, exclude=()):
 def rows():
     return [json.loads(line) for line in journal.read_text().splitlines()] if journal.exists() else []
 
+def wezterm_trial(tag):
+    target = "="+os.environ["VS_TEST_SESSION"]+":"
+    original = run("tmux","display-message","-p","-t",target,"#{window_id}")
+    dest = out/(tag+".raw")
+    sink = """import os,sys,tty
+tty.setraw(0)
+with open(sys.argv[1],"xb",buffering=0) as f:
+    while data:=os.read(0,4096): f.write(data)
+"""
+    pane = run("tmux","new-window","-dP","-F","#{pane_id}","-t",target,sys.executable,"-c",sink,str(dest))
+    def active():
+        return run("tmux","display-message","-p","-t",target,"#{pane_id}")==pane
+    def focused():
+        return active() and apple('tell application "System Events" to return bundle identifier of first process whose frontmost is true')=="com.github.wez.wezterm"
+    try:
+        run("tmux","select-window","-t",pane)
+        run("open","-b","com.github.wez.wezterm")
+        time.sleep(1)
+        drive(tag, focused, lambda: dest.read_text())
+    finally:
+        if active(): run("tmux","select-window","-t",original)
+        run("tmux","kill-pane","-t",pane)
+
 def trial(tag):
+    if mode=="wezterm": return wezterm_trial(tag)
     path = out/(out.name+"-"+tag+".txt")
     path.touch()
     run("open","-a","TextEdit",str(path))
@@ -84,7 +112,7 @@ def trial(tag):
 def drive(tag, focused, body):
     require(focused() and not body(), "空の試験書類が前面にない")
     run(str(out/"windows"), os.environ["VS_TEST_IME"] if tag=="blocked" else "com.apple.keylayout.ABC")
-    snap(tag+"-before","com.apple.TextEdit")
+    if mode!="wezterm": snap(tag+"-before","com.apple.TextEdit")
     prior = {w[1] for w in windows() if w[0]==sw}
     for _ in range(45):
         last = session().split("dictation session: automatic rule=")
@@ -93,6 +121,7 @@ def drive(tag, focused, body):
         time.sleep(.4)
     else:
         raise RuntimeError("別の発話が進行中")
+    previous = len(rows())
     pos = log.stat().st_size
     def events():
         with log.open("rb") as f:
@@ -109,7 +138,8 @@ def drive(tag, focused, body):
             time.sleep(.35)
         before = events()
         player.wait(timeout=15)
-        require(focused() and not body(), "終了前に本文またはフォーカスが変化")
+        require(focused(), "終了前にフォーカスが変化")
+        premature = body()
         start = time.monotonic()
         if tag != "silence":
             require("dictation session: automatic rule=" in before and "dictation session: end" not in events()
@@ -128,20 +158,27 @@ def drive(tag, focused, body):
             time.sleep(.1)
         value = body()
         if value != (changes[-1] if changes else ""): changes.append(value)
-        snap(tag+"-after","com.apple.TextEdit")
+        if mode!="wezterm": snap(tag+"-after","com.apple.TextEdit")
         trace = events()
         (out/(tag+".json")).write_text(json.dumps(dict(changes=changes,seconds=elapsed),ensure_ascii=False))
         sid = re.findall(r"session: end reason=(\w+).*?sid=([a-f0-9-]+)",trace)
+        require(not premature, "終了前に本文が変化")
         require(len(sid)==1 and sid[0][0]==("Silence" if tag=="silence" else "FinishCommand"), "終了操作が一致しない")
         ident = sid[0][1]
-        records = [r for r in rows() if r["id"]==ident]
+        require(ident not in sessions and len(rows())==previous+1, "新しい発話IDと新規履歴一件が必要")
+        sessions.add(ident)
+        records = [r for r in rows()[previous:] if r["id"]==ident]
         print(tag, "sid",ident,"seconds",elapsed,"changes",len(changes),"rows",len(records),flush=True)
-        require(live and "direct recording: microphone active" in before and "superwhisper handoff: open audio" not in trace, "R1 発話中の直接録音なし")
+        require(live and any("direct recording: microphone active" in line and "sid="+ident in line for line in before.splitlines()) and "superwhisper handoff: open audio" not in trace, "R1 発話中の直接録音なし")
         ids = re.findall(r"direct recording: started id=(\d+) sid="+ident,trace)
         require(len(ids)==1 and ids[0] not in used,"録音の重複または欠落")
         used.add(ids[0])
         meta=json.loads((recordings/ids[0]/"meta.json").read_text())
         require(meta.get("realtimeEnabled") and meta.get("modeName")=="input-voice-switch","リアルタイム専用モードではない")
+        if mode=="wezterm":
+            raw = norm(meta.get("result",""))
+            require(raw and "明日の会議" not in raw, "途中からの録音を確認できない")
+            require(norm(value).startswith("明日の会議") and norm(value).count("明日の会議")==1, "録音開始前の冒頭が欠落または重複")
         require(len(records)==1 and norm(records[0]["text"])==norm(text),"履歴に正解が一件必要")
         if tag in ("blocked","silence"):
             require(not changes and records[0]["delivery"]=="history", "履歴だけに残ること")
@@ -158,6 +195,7 @@ out=P(tempfile.mkdtemp(prefix="vs-realtime-",dir="/tmp")).resolve()
 print("Evidence",out,flush=True)
 journal=out/"journal.jsonl"
 used=set()
+sessions=set()
 run("swiftc",str(helper),"-o",str(out/"windows"))
 run("say","-v","Kyoko","-r","145","-o",str(out/"speech.aiff"),text)
 cfg=json.loads((root/"config.example.macos-wake-merge.json").read_text())
@@ -179,7 +217,7 @@ try:
         time.sleep(.1)
     require(proc.poll() is None and "listening on" in session() and run("defaults","read",sw,"activeModeKey")=="input","起動失敗")
     time.sleep(2)
-    for tag in (["one","two","three"] if mode=="repeat" else ["silence","blocked"]):
+    for tag in (["one","two","three"] if mode in ("repeat","wezterm") else ["silence","blocked"]):
         trial(tag)
     print("PASS automated checks; inspect live images for R1")
 finally:
