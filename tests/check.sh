@@ -33,8 +33,8 @@ for tool in "java -version" "dotnet --version"; do
   fi
 done
 # Why: CI skips the TLA+ models, so a clone without the pre-push hook never runs them and they drift from the code unseen.
-hooks=$(git config --get core.hooksPath) || hooks=""
-if [ "${CI:-}" != true ] && [ "${hooks}" != .githooks ]; then
+hook=$(git rev-parse --git-path hooks/pre-push)
+if [ "${CI:-}" != true ] && { [ ! -x "${hook}" ] || [ ! "${hook}" -ef .githooks/pre-push ]; }; then
   echo "FAIL the pre-push hook is off, so nothing runs the TLA+ models before a push: run make hooks" >&2
   exit 1
 fi
