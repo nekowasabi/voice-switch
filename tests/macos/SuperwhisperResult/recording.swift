@@ -13,7 +13,7 @@ struct TestState {
     var launch = true
     var start = 0
     var stop = 0
-    var ignoreFirstStop = false
+    var ignoredStops = 0
     var activeID: String?
     var omitFolder = false
     var noMic = false
@@ -107,7 +107,7 @@ func openSuperwhisperURL(_ url: String, wait: Bool = false) throws -> Bool {
     case "superwhisper://record/stop":
         let (id, name) = fake.withLock { st in
             st.stop += 1
-            if st.ignoreFirstStop && st.stop == 1 { return (nil as String?, st.finalMode) }
+            if st.stop <= st.ignoredStops { return (nil as String?, st.finalMode) }
             st.mic = false
             return (st.activeID, st.finalMode)
         }
@@ -169,14 +169,11 @@ struct Tests {
             "one start stop and verified transcript")
         check(await d.finish() == nil && stats(1, 1), "second finish cannot deliver")
         try await reset()
-        fake.withLock { $0.ignoreFirstStop = true }
+        fake.withLock { $0.ignoredStops = 2 }
         d = make()
         await wait { d.recordingBegan() }
-        let finishing = Task { await d.finish() }
-        await wait { fake.withLock { $0.stop >= 1 } }
-        try await Task.sleep(for: .seconds(2))
-        check(stats(1, 2) && !fake.withLock { $0.mic }, "retry ignored stop for the same recording")
-        check(await finishing.value == "明日の会議", "retry delivers once")
+        check(await d.finish() == "明日の会議" && stats(1, 3) && !fake.withLock { $0.mic },
+              "retry ignored stops only for the same recording and deliver once")
         try await reset()
         fake.withLock { $0.switchLag = 100 }
         d = make()
