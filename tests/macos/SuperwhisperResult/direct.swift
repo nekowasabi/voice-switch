@@ -15,12 +15,15 @@ struct DirectResultTests {
         }
         let polished = #"{"duration":1200,"result":"原文","llmResult":"整文済み"}"#
         let safe = #"{"key":"input","name":"整文","autoPaste":false,"languageModelID":"local"}"#
-        let directMode = DirectMode("input", modeJsons: [safe])
+        check(DirectMode("input", modeJsons: [safe]) == nil, "unapproved LLM may redact text")
+        let directMode = DirectMode("input", modeJsons: [safe], preserveTranscriptModeNames: ["整文"])
         check(directMode?.name == "整文" && directMode?.waitForLLM == true, "direct mode resolves its display name and waits for the language model")
-        check(DirectMode("整文", modeJsons: [safe]) == directMode, "direct mode also accepts a display name")
-        check(DirectMode("input", modeJsons: [safe, #"{"key":"other","name":"整文"}"#]) == nil,
+        check(DirectMode("整文", modeJsons: [safe], preserveTranscriptModeNames: ["整文"]) == directMode, "direct mode also accepts a display name")
+        check(DirectMode("input", modeJsons: [safe, #"{"key":"other","name":"整文"}"#], preserveTranscriptModeNames: ["整文"]) == nil,
               "duplicate names cannot identify the recording mode")
-        for unsafe in [#"{"key":"input","name":"整文"}"#, #"{"key":"input","name":"整文","autoPaste":true}"#,
+        for unsafe in [#"{"key":"input","name":"翻訳","autoPaste":false,"translateToEnglish":true}"#,
+                       #"{"key":"input","name":"加工","autoPaste":false,"scriptEnabled":true}"#,
+                       #"{"key":"input","name":"整文"}"#, #"{"key":"input","name":"整文","autoPaste":true}"#,
                        #"{"key":"input","name":"整文","autoPaste":0}"#, #"{"key":"input","autoPaste":false}"#] {
             check(DirectMode("input", modeJsons: [unsafe]) == nil, "direct recording requires a named no-paste mode")
         }

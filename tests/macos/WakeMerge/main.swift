@@ -65,6 +65,7 @@ let extra = [
 let initial = Transcript(runs: ["音声", "入力", "、", "今日の", "音声入力を試す", "。"].map { ($0, nil, nil) })
 precondition(WakeMerge.afterWake(initial, words: ["音声", "音声入力"]) == "今日の音声入力を試す")
 precondition(WakeMerge.afterWake(initial, words: ["開始"]) == nil)
+precondition(WakeMerge.afterWake(phrase("音声入力、音声入力、明日の会議"), words: ["音声入力"]) == "明日の会議")
 let stops = ["入力ストップ", "ストップ"]
 precondition(WakeMerge.withoutStop("そのまま。入力ストップ！", words: stops) == "そのまま。")
 precondition(WakeMerge.withoutStop("「入力ストップ」", words: stops) == "「入力ストップ」")

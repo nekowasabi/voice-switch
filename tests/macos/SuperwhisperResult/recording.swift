@@ -16,6 +16,7 @@ struct TestState {
     var activeID: String?
     var omitFolder = false
     var noMic = false
+    var folderLag = 0
     var startLag = 0
     var switchLag = 0
     var finalMode = "整文"
@@ -87,6 +88,11 @@ func openSuperwhisperURL(_ url: String, wait: Bool = false) throws -> Bool {
         if !ok { return false }
         Task {
             try? await Task.sleep(for: .milliseconds(lag))
+            let folderLag = fake.withLock { $0.folderLag }
+            if folderLag > 0 {
+                fake.withLock { $0.mic = true }
+                try? await Task.sleep(for: .milliseconds(folderLag))
+            }
             let id = String(Int(Date().timeIntervalSince1970))
             if !fake.withLock({ $0.omitFolder }) {
                 do { try metadata(id) } catch { fatalError("write failed") }
@@ -149,8 +155,10 @@ struct Tests {
             await d.finish() == nil && stats(1, 0) && readSuperwhisperActiveMode() == "default",
             "failed launch does not trigger a stop")
         try await reset()
+        let queuedSilence = ContinuousClock.now
         d = make()
-        await wait { d.recordingBegan }
+        await wait { d.recordingBegan() }
+        check(!d.recordingBegan(by: queuedSilence), "queued silence predates microphone activation")
         let second = make()
         try await Task.sleep(for: .milliseconds(30))
         check(await second.finish() == nil && stats(1, 0), "exclusivity")
@@ -169,14 +177,19 @@ struct Tests {
         fake.withLock { $0.startLag = 3100 }
         d = make()
         await wait { stats(1, 0) }
-        check(!d.recordingBegan, "accepted start is not a mic observation")
+        check(!d.recordingBegan(), "accepted start is not a mic observation")
         d.cancel()
         await wait { fake.withLock { !$0.locked } }
         check(await d.finish() == nil && stats(1, 1), "cancel during startup still stops")
         try await reset()
+        fake.withLock { $0.folderLag = 300 }
+        d = make()
+        await wait { d.recordingBegan() }
+        check(await d.finish() == "明日の会議" && stats(1, 1), "finish waits for a delayed recording folder")
+        try await reset()
         fake.withLock { $0.omitFolder = true }
         d = make()
-        await wait { d.recordingBegan }
+        await wait { d.recordingBegan() }
         d.cancel()
         await wait { fake.withLock { !$0.locked } }
         check(stats(1, 1) && !fake.withLock { $0.mic }, "cancel observed mic without folder")
@@ -189,24 +202,24 @@ struct Tests {
         check(stats(1, 0), "accepted URL with no observed mic does not stop another session")
         try await reset()
         var release: DirectRecording? = make()
-        await wait { release?.recordingBegan == true }
+        await wait { release?.recordingBegan() == true }
         release = nil
         await wait { fake.withLock { !$0.locked } }
         check(stats(1, 1), "deinit stops recording")
         await wait { DirectRecording.pending.wait(timeout: .now()) == .success }
         try await reset()
         d = make()
-        await wait { d.recordingBegan }
+        await wait { d.recordingBegan() }
         fake.withLock { $0.unreadable = true }
         check(await d.finish() == nil && stats(1, 0), "unknown microphone owner cannot authorize stop")
         try await reset()
         fake.withLock { $0.finalMode = "別モード" }
         d = make()
-        await wait { d.recordingBegan }
+        await wait { d.recordingBegan() }
         check(await d.finish() == nil && stats(1, 1), "unexpected final mode withheld")
         try await reset()
         d = make()
-        await wait { d.recordingBegan }
+        await wait { d.recordingBegan() }
         try metadata(String(Int(Date().timeIntervalSince1970) + 3))
         check(await d.finish() == nil && stats(1, 0), "replaced recording is never stopped")
     }
