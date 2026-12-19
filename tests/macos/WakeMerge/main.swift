@@ -90,6 +90,11 @@ let retries = [
     ("retry-no-tail", "明日の会議の", "資料を作って。", "明日の会議の", earlier + "。"),
     ("retry-unrelated", "明日の会議の", "資料を作って。", "テストの音声です。", earlier + "。"),
     ("retry-overlap", earlier + "、来週の予定を。", "で、" + later, earlier + "、" + later, earlier + "、" + later),
+    ("retry-missing-kana", earlier + "、来週の予定を。", "来週の予定教えてください。よろしくお願いします。", earlier + "、" + later, earlier + "、" + later),
+    ("retry-short-overlap", "君のことは、", "こと細かに聞いた。", "君のことは、細かに聞いた。", "君のことは、こと細かに聞いた。"),
+    ("retry-missing-digit", "参加者番号7、", "参加者番号8を呼んで。", "参加者番号7、8を呼んで。", "参加者番号7、参加者番号8を呼んで。"),
+    ("retry-missing-name", "前の受付担当は林。", "受付担当は鈴木に変わった。", "前の受付担当は林。鈴木に変わった。", "前の受付担当は林。受付担当は鈴木に変わった。"),
+    ("retry-changed-tail", "来週の予定を、", "来週の予定表に書いて。", "来週の予定を紙に書いて。", "来週の予定を、来週の予定表に書いて。"),
 ]
 let results = (fixtures + extra).map { id, prefix, transcript, expected in
     (id, WakeMerge.merge(prefix: prefix, transcript: transcript), expected)
