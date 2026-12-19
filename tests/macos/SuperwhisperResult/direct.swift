@@ -28,6 +28,15 @@ struct DirectResultTests {
             check(DirectMode("input", modeJsons: [unsafe]) == nil, "direct recording requires a named no-paste mode")
         }
         let expected = (id: "101", modeName: "整文")
+        try write("101", #"{"modeName":"整文","duration":1200,"result":"途中","llmResult":"途中","appVersion":"test"}"#)
+        var polls = 0
+        let settled = await awaitResult(in: direct, since: 100, direct: expected, restoreFocus: {
+            polls += 1
+            if polls == 2 {
+                try! write("101", #"{"modeName":"整文","duration":1200,"result":"確定","llmResult":"確定","appVersion":"test","roundTripTime":1200}"#)
+            }
+        })
+        check(settled == "確定", "direct recording stays in no-paste mode until processing completes")
         try write("100", polished)
         try write("101", #"{"modeName":"整文","duration":1200,"result":"原文","llmResult":"整文済み"}"#)
         check(await awaitResult(in: direct, since: 100, excluding: ["100"], direct: expected) == "整文済み",
