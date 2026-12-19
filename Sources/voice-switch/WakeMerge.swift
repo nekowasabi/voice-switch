@@ -56,13 +56,18 @@ package enum WakeMerge {
 
     package static func retry(prefix: String, transcript: String, full: String) -> String {
         let candidate = merge(prefix: full, transcript: transcript, complete: true)
-        // Why: a failed full recognition can return just the tail or a short unrelated fragment.
+        let head = normalize(prefix)
         let body = normalize(transcript)
         let result = normalize(candidate)
-        if result.count < body.count || (result == body && !body.hasPrefix(normalize(prefix))) {
-            return prefix + transcript
-        }
-        return candidate
+        guard result.hasPrefix(head) else { return prefix + transcript }
+        if result.hasSuffix(body) { return candidate }
+        guard let first = body.first, ("ぁ"..."ゖ").contains(first) else { return prefix + transcript }
+        if result == head && body.count == 1 && (transcript.hasSuffix("?") || transcript.hasSuffix("？")) { return candidate }
+
+        // Why: a clipped mic can add a stray first character. The rest must still overlap the prefix.
+        let overlap = head.count + body.count - result.count
+        if overlap > 1, result.hasSuffix(body.dropFirst()) { return candidate }
+        return prefix + transcript
     }
 
     private struct Part {
