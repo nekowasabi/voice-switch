@@ -1,8 +1,7 @@
 ---- MODULE MicFallback ----
 \* Which microphone the macOS listener records from, and how it follows plug / unplug.
 \* Every action is one main-thread step in Sources/voice-switch/MacApp.swift; the Swift name is next to it.
-\* DESIGN = FALSE is the code at the sync commit (one saved mic, built-in fallback).
-\* DESIGN = TRUE is the adopted "option 2": an ordered fallback list after the saved mic.
+\* DESIGN = TRUE is the code (an ordered fallback list after the saved mic); FALSE is the same with that list empty.
 EXTENDS Sequences, FiniteSets, Naturals, TLC
 
 CONSTANT DESIGN
@@ -65,9 +64,12 @@ AttemptStart(f, w0) ==
     IN IF d \in conn
        THEN running' = TRUE /\ wanted' = TRUE /\ route' = r /\ active' = d /\ retry' = retry
        ELSE running' = FALSE /\ wanted' = w0 /\ route' = None /\ active' = None /\ retry' = TRUE
-
-\* Listener.restart(): halt(); attemptStart()
-Restart == AttemptStart(first, wanted)
+\* start() from reconcileListening(startError:) (launch, togglePause, selectDevice): tried once. A throw leaves
+\* activeRoute on the route it tried, and listeningPolicy.pause() means nothing retries.
+StartOnce(f) == LET r == Resolve(f, fbs, conn) IN
+    IF Device(r) \in conn THEN AttemptStart(f, TRUE)
+    ELSE running' = FALSE /\ wanted' = FALSE /\ route' = r /\ active' = None /\ retry' = retry
+Restart == AttemptStart(first, wanted)   \* Listener.restart(): halt(); attemptStart()
 
 \* A notification the engine posts when the device it reads disappears or the default it follows moves.
 \* Assumption: posted for the Default route; for a pinned route it may or may not come (comment at the listener block).
@@ -89,7 +91,7 @@ Unplug(d) ==
     /\ devPending' = TRUE /\ CfgAfter(d, dflt')
     /\ UNCHANGED <<first, fbs, wanted, running, route, active, retry>>
 
-\* The user changes the default input in System Settings.
+\* System Settings, or InputRoute.steerDefault at the top of start() (this action, then the start).
 DefaultMoves ==
     /\ \E d \in conn \ {dflt} : dflt' = d
     /\ devPending' = TRUE /\ CfgAfter(None, dflt')
@@ -129,16 +131,16 @@ Stop ==
     /\ wanted /\ wanted' = FALSE /\ running' = FALSE
     /\ UNCHANGED <<conn, dflt, first, fbs, route, active, devPending, cfgPending, retry>>
 
-\* Listener.startRetrying() (resume).
+\* Listener.startRetrying() (the Meet or connected-mic hold ends), or start() once (launch, togglePause).
 Resume ==
-    /\ ~wanted /\ AttemptStart(first, TRUE)
+    /\ ~wanted /\ (AttemptStart(first, TRUE) \/ StartOnce(first))
     /\ UNCHANGED <<conn, dflt, first, fbs, devPending, cfgPending>>
 
-\* AppDelegate.selectDevice: stop, set deviceUID, start again if it was listening.
+\* AppDelegate.selectDevice: stop, set deviceUID, start once if it was listening.
 SelectDevice ==
     /\ \E f \in (Mics \cup {None}) \ {first} :
         /\ first' = f
-        /\ IF wanted THEN AttemptStart(f, TRUE)
+        /\ IF wanted THEN StartOnce(f)
            ELSE UNCHANGED <<wanted, running, route, active, retry>>
     /\ UNCHANGED <<conn, dflt, fbs, devPending, cfgPending>>
 
@@ -159,12 +161,10 @@ Spec == Init /\ [][Next]_vars
 \* No queued device or engine notification: the app has heard about every change in the world.
 Settled == ~devPending /\ ~cfgPending
 
-\* MF-1 (the user's universal condition): when at least one mic is plugged in and the app has caught up,
-\* a listening voice-switch records from a mic that is plugged in.
+\* MF-1: with a mic plugged in and the app caught up, a listening voice-switch records from a plugged-in mic.
 ValidMic == (Settled /\ wanted /\ conn # {}) => (running /\ active \in conn)
 
-\* MF-2 (option 2): it records from the highest-priority candidate that is plugged in
-\* (built-in, then the system default, when none is). Written apart from Resolve so a wrong Resolve fails it.
+\* MF-2: it records from the first plugged-in candidate, else built-in, else the default. Kept apart from Resolve.
 Expected ==
     IF first = None THEN dflt
     ELSE IF \E i \in 1..Len(Cands(first, fbs)) : Cands(first, fbs)[i] \in conn

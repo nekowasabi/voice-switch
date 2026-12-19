@@ -1,0 +1,3 @@
+ClassifyUnsure	case .unsure: return ["unjudged:intent"]
+ClassifyListed	} else if proposal.destinations == ["thought"] { verdict = .thought }
+ClassifyReview	} else { verdict = .unjudged proposal.reasons = [kinds.isEmpty ? reason(for: proposal.destinations.first) : "種類が複数"]
