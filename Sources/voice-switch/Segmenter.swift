@@ -123,6 +123,8 @@ public struct Segmenter {
     /// buffered audio when a short internal gap (2 silent frames, 60 ms) just closed or `earlyWakeMs` of audio
     /// accumulated since the last probe, so the caller can run STT before the hangover. nil when off or not due.
     private var lastProbe = 0
+    private var partialWake = false
+    private var onlyDefaultWake = false
     private var pendingBare: Transcript?
     private var prediction: (word: String, end: Double, expires: Double)?
     // HAL can hold voice across a gap. Use that gap for recognition only, never as a verdict.
@@ -192,7 +194,8 @@ public struct Segmenter {
 
     private var canProbe: Bool {
         // An action wake word gets the silence-gap probes without earlyWakeMs; speech-interval probes stay opt-in.
-        (cfg.earlyWakeMs != nil || !(cfg.macOS?.actions ?? []).isEmpty) && !utt.isEmpty && !skipping && commandAllowed
+        (cfg.earlyWakeMs != nil || cfg.macOS?.wakeMerge == true || !(cfg.macOS?.actions ?? []).isEmpty)
+            && !utt.isEmpty && !skipping && commandAllowed
     }
 
     public func audioForNextProbe(continuing: Bool) -> [Float]? {
@@ -206,7 +209,9 @@ public struct Segmenter {
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
         guard utt.count >= minFrames else { return nil }
         let gap = heldGap || rechecking || silent == 2 || silent == Segmenter.prefixGapFrames || voiceEdge
-        guard gap || cfg.earlyWakeMs.map({ utt.count - lastProbe >= frames(ms: $0) }) == true else { return nil }
+        let interval = cfg.earlyWakeMs ?? (cfg.macOS?.wakeMerge == true ? (partialWake ? 60 : 300) : nil)
+        guard gap || interval.map({ utt.count - lastProbe >= frames(ms: $0) }) == true else { return nil }
+        onlyDefaultWake = !gap && cfg.earlyWakeMs == nil
         lastProbe = utt.count
         return Array(utt.joined())
     }
@@ -217,6 +222,10 @@ public struct Segmenter {
         guard let samples = probe() else { return nil }
         if let pendingBare { return (samples, pendingBare, true) }
         let tr = try await recognize(samples)
+        if cfg.macOS?.wakeMerge == true {
+            let text = tr.text
+            partialWake = !text.isEmpty && cfg.wakeWords.contains { normalize($0).hasPrefix(text) }
+        }
         if rechecking, tr.text != prediction?.word { return nil }
         if let addressLead, !tr.beginsWithQuote, isPartialTarget(tr.text) {
             // Why: counting the first speech frame as preroll merged に and 15番 into 25番. Other wakes lose matches if shifted.
@@ -239,6 +248,15 @@ public struct Segmenter {
         }
         if heldGap { return nil }
         return (samples, tr, false)
+    }
+
+    public func confirmedProbe(_ hit: WakeVerdict?) -> WakeVerdict? {
+        guard let hit else { return nil }
+        if hit.action != nil || hit.sticky { return onlyDefaultWake ? nil : hit }
+        // Why: 音声入力について and 音声入出力 can first appear as 音声入力に and 音声入力力.
+        if cfg.macOS?.wakeMerge == true, let rest = hit.start?.rest,
+           rest.count == 1 || "について".hasPrefix(rest) || "という".hasPrefix(rest) { return nil }
+        return hit
     }
 
     private func isPartialTarget(_ text: String) -> Bool {
@@ -328,6 +346,7 @@ public struct Segmenter {
             }
             if speech {
                 utt = ring
+                partialWake = false
                 lastProbe = ring.count - 1
                 silent = 0
                 energySilent = lastWasEnergy ? 0 : 1

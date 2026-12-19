@@ -1,0 +1,116 @@
+import Foundation
+
+package enum WakeMerge {
+    package static func afterWake(_ t: Transcript, words: [String]) -> String? {
+        guard let cut = leadingWake(t, wakeWords: words)?.next else { return nil }
+        let text = t.runs[cut...].map(\.text).joined()
+        return text.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "、。,.!?！？")))
+    }
+
+    package static func withoutStop(_ text: String, words: [String]) -> String {
+        let transcript = Transcript(runs: text.map { (String($0), nil, nil) })
+        guard let cut = stopWordIndex(transcript, stopWords: words) else { return text }
+        return String(text.prefix(cut)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    package static func merge(prefix: String, transcript: String, complete: Bool = false) -> String {
+        if transcript.hasPrefix(prefix) { return transcript }
+        if transcript.allSatisfy({ $0.isWhitespace || $0.isPunctuation }) { return prefix }
+        let left = letters(prefix)
+        let right = letters(transcript, limit: left.count + 1)
+        for size in stride(from: min(left.count, right.count), through: 1, by: -1) {
+            let tail = left.suffix(size)
+            guard let start = tail.first, start.value == right[0].value else { continue }
+            if size == 1 && !start.ideograph { continue }
+            if size < right.count, right[size - 1].value.first?.isNumber == true,
+               right[size].value.first?.isNumber == true { continue }
+            if start.value.first?.isASCII == true, start.index != prefix.startIndex {
+                let previous = prefix[prefix.index(before: start.index)]
+                if previous.isASCII && (previous.isLetter || previous.isNumber) { continue }
+            }
+            let changes = zip(tail, right).filter { $0.value != $1.value }
+            if let (a, b) = changes.first {
+                guard changes.count == 1, a.value.first?.isNumber == false, b.value.first?.isNumber == false else { continue }
+                // Why: a clipped prefix can end in 資料は where the full recording says 資料を.
+                if b.index == right[size - 1].index {
+                    guard size >= 4, a.kana, b.kana else { continue }
+                } else if !a.ideograph || !b.ideograph { continue }
+            }
+            return size == left.count ? transcript : prefix[..<start.index] + transcript
+        }
+
+        // Why: a clipped recording can hallucinate a suffix already covered by the full local transcript.
+        let unmatched = complete ? prefix : prefix + transcript
+        guard prefix.contains(where: { $0.isLetter && !$0.isASCII }),
+              prefix.last?.isNumber != true else { return unmatched }
+        let words = readings(prefix)
+        let head = readings(transcript, limit: words.reduce(0) { $0 + $1.value.count }).map(\.value).joined()
+        var suffix = ""
+        var cut = prefix.endIndex
+        for word in words.reversed() {
+            suffix = word.value + suffix
+            if suffix.count >= 3, head.hasPrefix(suffix) { cut = word.index }
+        }
+        return cut == prefix.endIndex ? unmatched : prefix[..<cut] + transcript
+    }
+
+    package static func retry(prefix: String, transcript: String, full: String) -> String {
+        let candidate = merge(prefix: full, transcript: transcript, complete: true)
+        let head = normalize(prefix)
+        let body = normalize(transcript)
+        let result = normalize(candidate)
+        guard result.hasPrefix(head) else { return prefix + transcript }
+        if result.hasSuffix(body) { return candidate }
+
+        // Why: the mic may omit the prefix's final kana. Require a shared phrase and the entire remaining transcript.
+        let overlap = head.count + body.count - result.count
+        if overlap >= 4, let last = head.last, ("ぁ"..."ゖ").contains(last),
+           body == head.dropLast().suffix(overlap) + result.dropFirst(head.count) { return candidate }
+
+        // Why: the mic may start mid-word. Discard only stray kana corroborated by an overlapping phrase.
+        for count in 1...2 {
+            let clipped = body.prefix(count)
+            guard clipped.count == count, clipped.allSatisfy({ ("ぁ"..."ゖ").contains($0) || ("ァ"..."ヶ").contains($0) }) else { break }
+            if count == 1, result == head, body.count == 1, transcript.hasSuffix("?") || transcript.hasSuffix("？") { return candidate }
+            if overlap - count >= 4, result.hasSuffix(body.dropFirst(count)) { return candidate }
+        }
+        return prefix + transcript
+    }
+
+    private struct Part {
+        let index: String.Index
+        let value: String
+        var kana: Bool { value.unicodeScalars.first.map { (0x3041...0x3096).contains($0.value) } == true }
+        var ideograph: Bool { value.unicodeScalars.first?.properties.isIdeographic == true }
+    }
+
+    private static func letters(_ text: String, limit: Int = .max) -> [Part] {
+        var letters = [Part]()
+        for i in text.indices {
+            if letters.count == limit { break }
+            let c = text[i]
+            if c.isWhitespace || punctuation.contains(c) && !(c == "." && letters.last?.value.first?.isNumber == true) { continue }
+            let key = String(c).folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
+            letters.append(Part(index: i, value: key.applyingTransform(.hiraganaToKatakana, reverse: true) ?? key))
+        }
+        return letters
+    }
+
+    private static func readings(_ text: String, limit: Int = .max) -> [Part] {
+        let range = CFRange(location: 0, length: text.utf16.count)
+        guard let tokenizer = CFStringTokenizerCreate(nil, text as CFString, range, kCFStringTokenizerUnitWord,
+                                                      Locale(identifier: "ja_JP") as CFLocale) else { return [] }
+        var words = [Part]()
+        var length = 0
+        while length < limit {
+            _ = CFStringTokenizerAdvanceToNextToken(tokenizer)
+            let location = CFStringTokenizerGetCurrentTokenRange(tokenizer).location
+            if location == kCFNotFound { break }
+            guard let latin = CFStringTokenizerCopyCurrentTokenAttribute(tokenizer,
+                kCFStringTokenizerAttributeLatinTranscription) as? String, !latin.isEmpty else { return [] }
+            words.append(Part(index: String.Index(utf16Offset: location, in: text), value: latin))
+            length += latin.count
+        }
+        return words
+    }
+}
