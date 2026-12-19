@@ -192,6 +192,8 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                 onRun("recording mode not confirmed, result withheld")
                 return nil
             }
+            // Why: current Superwhisper writes a positive duration with an empty result before transcription finishes.
+            if direct != nil, meta["appVersion"] != nil, meta["roundTripTime"] == nil { continue }
             // Only trust this recording's mode. The active preference can change while processing.
             let matches = protected.contains(meta["modeName"] as? String ?? "")
             switch run {

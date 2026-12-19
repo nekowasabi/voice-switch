@@ -45,6 +45,7 @@ final class WakeCapture {
     func finish(_ samples: [Float], stopWords: [String]) async -> String? {
         let direct = recording
         async let result = direct.finish()
+        let complete = micAt != 0 && ((prefix?.count ?? samples.count) >= samples.count)
         let local: String?
         if micAt == 0 {
             local = ""
@@ -55,11 +56,18 @@ final class WakeCapture {
         }
         guard let right = await result else { return nil }
         if right.isEmpty {
+            if complete { return local }
             return await Self.recognize(lead: lead, body: samples, words: words, locale: locale)
         }
         let body = stopWords.isEmpty ? right : WakeMerge.withoutStop(right, words: stopWords)
         guard !body.allSatisfy(\.isWhitespace) else { return nil }
-        return WakeMerge.merge(prefix: local ?? "", transcript: body)
+        guard let local, !local.isEmpty else { return body }
+        let merged = WakeMerge.merge(prefix: local, transcript: body, complete: complete)
+        if !complete, merged == local + body,
+           let full = await Self.recognize(lead: lead, body: samples, words: words, locale: locale), !full.isEmpty {
+            return WakeMerge.merge(prefix: full, transcript: body, complete: true)
+        }
+        return merged
     }
 }
 #endif

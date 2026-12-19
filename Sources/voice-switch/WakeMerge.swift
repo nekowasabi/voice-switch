@@ -13,7 +13,7 @@ package enum WakeMerge {
         return String(text.prefix(cut)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    package static func merge(prefix: String, transcript: String) -> String {
+    package static func merge(prefix: String, transcript: String, complete: Bool = false) -> String {
         if transcript.hasPrefix(prefix) { return transcript }
         if transcript.allSatisfy({ $0.isWhitespace || $0.isPunctuation }) { return prefix }
         let left = letters(prefix)
@@ -39,8 +39,10 @@ package enum WakeMerge {
             return size == left.count ? transcript : prefix[..<start.index] + transcript
         }
 
+        // Why: a clipped recording can hallucinate a suffix already covered by the full local transcript.
+        let unmatched = complete ? prefix : prefix + transcript
         guard prefix.contains(where: { $0.isLetter && !$0.isASCII }),
-              prefix.last?.isNumber != true else { return prefix + transcript }
+              prefix.last?.isNumber != true else { return unmatched }
         let words = readings(prefix)
         let head = readings(transcript, limit: words.reduce(0) { $0 + $1.value.count }).map(\.value).joined()
         var suffix = ""
@@ -49,7 +51,7 @@ package enum WakeMerge {
             suffix = word.value + suffix
             if suffix.count >= 3, head.hasPrefix(suffix) { cut = word.index }
         }
-        return prefix[..<cut] + transcript
+        return cut == prefix.endIndex ? unmatched : prefix[..<cut] + transcript
     }
 
     private struct Part {

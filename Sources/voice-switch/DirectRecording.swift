@@ -158,7 +158,11 @@ final class DirectRecording: Sendable {
             note("no trusted result, keeping temporary mode until recovery")
             return nil
         }
-        let confirmed = modeConfirmed()
+        if entered.previous != nil, !text.isEmpty {
+            // Why: Superwhisper still pasted its suffix when auto-paste was restored immediately after llmResult.
+            try? await Task.sleep(for: .seconds(2))
+        }
+        let confirmed = modeConfirmed() && folders() == [id]
         if entered.previous != nil { _ = await recoverSuperwhisperMode(target: target) }
         guard confirmed else { note("mode changed, withholding result"); return nil }
         return text
