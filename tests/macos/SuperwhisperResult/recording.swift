@@ -8,7 +8,7 @@ struct TestState {
     var mic = false
     var unreadable = false
     var locked = false
-    var mode = "default"
+    var mode = "input"
     var safe = true
     var launch = true
     var start = 0
@@ -41,20 +41,12 @@ func readSuperwhisperModeJsons() -> [String] {
 }
 func readSuperwhisperActiveMode() -> String? { fake.withLock { $0.mode } }
 func restoreFocusIfSuperwhisper(_ target: NSRunningApplication?) async {}
-func recoverSuperwhisperMode(target: NSRunningApplication?) async -> Bool {
-    fake.withLock { $0.mode = "default" }
-    return true
-}
-func enterSuperwhisperMode(_ key: String, target: NSRunningApplication?) async -> (requested: Bool, previous: String?) {
+func recoverSuperwhisperMode(target: NSRunningApplication?) async -> Bool { true }
+func switchSuperwhisperMode(_ key: String, target: NSRunningApplication?) async -> Bool {
     let lag = fake.withLock { $0.switchLag }
     try? await Task.sleep(for: .milliseconds(lag))
-    return fake.withLock {
-        let prev = $0.mode
-        $0.mode = key
-        return (true, prev)
-    }
+    return readSuperwhisperActiveMode() == key
 }
-func switchSuperwhisperMode(_ key: String, target: NSRunningApplication?) async -> Bool { true }
 final class Owner {
     deinit { fake.withLock { $0.locked = false } }
 }
@@ -145,6 +137,11 @@ struct Tests {
         try await Task.sleep(for: .milliseconds(50))
         check(await d.finish() == nil && stats(0, 0), "unsafe mode rejected")
         try await reset()
+        fake.withLock { $0.mode = "default" }
+        d = make()
+        try await Task.sleep(for: .milliseconds(50))
+        check(await d.finish() == nil && stats(0, 0) && readSuperwhisperActiveMode() == "default", "do not switch from an auto-paste mode")
+        try await reset()
         fake.withLock { $0.mic = true }
         d = make()
         try await Task.sleep(for: .milliseconds(50))
@@ -154,7 +151,7 @@ struct Tests {
         d = make()
         await wait { stats(1, 0) }
         check(
-            await d.finish() == nil && stats(1, 0) && readSuperwhisperActiveMode() == "default",
+            await d.finish() == nil && stats(1, 0) && readSuperwhisperActiveMode() == "input",
             "failed launch does not trigger a stop")
         try await reset()
         let queuedSilence = ContinuousClock.now
@@ -165,7 +162,7 @@ struct Tests {
         try await Task.sleep(for: .milliseconds(30))
         check(await second.finish() == nil && stats(1, 0), "exclusivity")
         check(
-            await d.finish() == "明日の会議" && stats(1, 1) && readSuperwhisperActiveMode() == "default",
+            await d.finish() == "明日の会議" && stats(1, 1) && readSuperwhisperActiveMode() == "input",
             "one start stop and verified transcript")
         check(await d.finish() == nil && stats(1, 1), "second finish cannot deliver")
         try await reset()
@@ -180,7 +177,7 @@ struct Tests {
         await wait { fake.withLock { $0.locked } }
         d.cancel()
         await wait { fake.withLock { !$0.locked } }
-        check(stats(0, 0) && readSuperwhisperActiveMode() == "default", "cancel before mode change never starts")
+        check(stats(0, 0) && readSuperwhisperActiveMode() == "input", "cancel before mode change never starts")
         try await reset()
         fake.withLock { $0.startLag = 3100 }
         d = make()
