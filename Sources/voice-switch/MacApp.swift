@@ -934,6 +934,21 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     }
 }
 
+private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin, generation: Int,
+                                     policy: AutomaticTranscriptPolicy, target: NSRunningApplication?,
+                                     current: () -> Bool) async -> JournalDelivery? {
+    await deliverThenJournal(id: id, text: text, origin: origin, expectedGeneration: generation, policy: policy) {
+        guard current() else { return nil }
+        switch await routeDictation(text).disposition {
+        case .sent: return .pane
+        case .sendFailed, .skippedNoBody: return .history
+        case .notRouted:
+            let pasted = await MainActor.run { current() && pasteDictation(text, target: target) }
+            return .reached(.paste, delivered: pasted)
+        }
+    }
+}
+
 func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
     if DictationHistory.shared.select(sessionID) != nil { return .delivered }
     let trimmedForHandoff = whisperRMS.map { Array(NoWakePolicy.whisperSamples(samples, rms: $0, padded: true)) }
@@ -972,7 +987,18 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
             log("superwhisper handoff: not dispatched, mode \(enteredMode ?? "-") missing or has auto-paste on \(sidField(sessionID))"); return .notDispatched
         }
     }
-    if stickySession == nil, !controlled, action == nil, let mode = cfg.pasteMode { await selectPasteMode(mode) }
+    var localPaste: DirectMode?
+    if stickySession == nil, !controlled, action == nil, let mode = cfg.pasteMode {
+        let modes = readSuperwhisperModeJsons()
+        if superwhisperAutoPasteDisabled(mode, modeJsons: modes) {
+            // Why: a finish key can promote an automatic recording to a file handoff in the no-paste wake mode.
+            guard let dedicated = DirectMode(mode, modeJsons: modes, preserveTranscriptModeNames: cfg.preserveTranscriptModeNames),
+                  readSuperwhisperActiveMode() == dedicated.key else { return .notDispatched }
+            localPaste = dedicated
+        } else {
+            await selectPasteMode(mode)
+        }
+    }
     let entered: (requested: Bool, previous: String?)
     if stickySession == nil {
         entered = await enterSuperwhisperMode(wantedMode, target: target)
@@ -1015,13 +1041,13 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         try p.run()
         launched = true
         let protect = !protectedTranscriptModes(cfg.preserveTranscriptModeNames).isEmpty
-        let waitForLLM = (previousMode != nil || protect)
+        let waitForLLM = localPaste?.waitForLLM ?? ((previousMode != nil || protect)
             && superwhisperModeUsesLLM(enteredMode, activeMode: protect ? readSuperwhisperActiveMode() : nil,
-                                      modeJsons: readSuperwhisperModeJsons())
+                                      modeJsons: readSuperwhisperModeJsons()))
         result = await awaitResult(in: recordings, since: Int(submitted.timeIntervalSince1970) - 2, excluding: previousRuns, waitForLLM: waitForLLM,
                                    preserveTranscriptModeNames: cfg.preserveTranscriptModeNames,
                                    transcriptReplacements: cfg.transcriptReplacements,
-                                   requireSingleRecording: exclusive,
+                                   requireSingleRecording: exclusive, expectedModeName: localPaste?.name,
                                    restoreFocus: {
                                        if stickySession == nil && stillCurrent() { await restoreFocusIfSuperwhisper(target) }
                                    },
@@ -1066,6 +1092,15 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier,
                                     onNotSent: { DictationHistory.shared.reopenForTriage(sessionID) })
         return .delivered
+    }
+    if let localPaste {
+        guard readSuperwhisperActiveMode() == localPaste.key,
+              DirectMode(localPaste.key, modeJsons: readSuperwhisperModeJsons(),
+                         preserveTranscriptModeNames: cfg.preserveTranscriptModeNames) == localPaste else { return .noResult }
+        let delivery = await deliverWithoutAutoPaste(id: sessionID, text: result, origin: origin, generation: historyGeneration,
+                                                     policy: transcriptPolicy, target: target, current: stillCurrent)
+        log("file handoff: delivery=\(delivery?.rawValue ?? "none") \(sidField(sessionID))")
+        return delivery == .paste || delivery == .pane ? .delivered : .noResult
     }
     guard let route = await deliverWakeDictation(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration,
                                                  policy: transcriptPolicy, originalRetained: originalRetained) else { return .delivered }
@@ -2776,17 +2811,8 @@ final class Listener {
             log("wake merge: no verified result \(sidField(d.sessionID))")
             return nil
         }
-        let delivery = await deliverThenJournal(id: d.sessionID, text: text, origin: d.origin,
-                                               expectedGeneration: d.historyGeneration, policy: d.transcriptPolicy) {
-            guard current() else { return nil }
-            switch await routeDictation(text).disposition {
-            case .sent: return .pane
-            case .sendFailed, .skippedNoBody: return .history
-            case .notRouted:
-                let pasted = await MainActor.run { current() && pasteDictation(text, target: target) }
-                return .reached(.paste, delivered: pasted)
-            }
-        }
+        let delivery = await deliverWithoutAutoPaste(id: d.sessionID, text: text, origin: d.origin, generation: history,
+                                                     policy: d.transcriptPolicy, target: target, current: current)
         log("wake merge: delivery=\(delivery?.rawValue ?? "none") chars=\(text.count) \(sidField(d.sessionID))")
         return delivery
     }

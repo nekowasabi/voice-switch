@@ -167,7 +167,7 @@ public func protectedTranscriptModes(_ names: [String]?) -> Set<String> {
 public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<String> = [], waitForLLM: Bool = false,
                         preserveTranscriptModeNames: [String]? = nil, transcriptReplacements: [String: String]? = nil,
                         requireSingleRecording: Bool = false, direct: (id: String, modeName: String)? = nil,
-                        restoreFocus: () async -> Void = {},
+                        expectedModeName: String? = nil, restoreFocus: () async -> Void = {},
                         onRetained: () -> Void = {},
                         onRun: (String) -> Void = { _ in }) async -> String? {
     let protected = protectedTranscriptModes(preserveTranscriptModeNames)
@@ -175,7 +175,8 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
     var seen: Set<String> = []
     var observedFolders: Set<String> = []
     if let direct { observedFolders.insert(direct.id) }
-    let exclusive = requireSingleRecording || direct != nil || !protected.isEmpty
+    let expectedMode = direct?.modeName ?? expectedModeName
+    let exclusive = requireSingleRecording || expectedMode != nil || !protected.isEmpty
     for poll in 0 ..< 300 {
         // Why: checking focus and the result together avoids a fixed two-second delay for a ready recording.
         if poll < 20 { await restoreFocus() }
@@ -188,7 +189,7 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
         }
         runs: for (name, meta, run) in superwhisperRuns(in: dir, folders: folders) {
             if seen.insert(name).inserted { onRun("started id=\(name)") }
-            if let direct, run != .unjudged, meta["modeName"] as? String != direct.modeName {
+            if let expectedMode, run != .unjudged, meta["modeName"] as? String != expectedMode {
                 onRun("recording mode not confirmed, result withheld")
                 return nil
             }
