@@ -67,11 +67,13 @@ package enum WakeMerge {
         if overlap >= 4, let last = head.last, ("ぁ"..."ゖ").contains(last),
            body == head.dropLast().suffix(overlap) + result.dropFirst(head.count) { return candidate }
 
-        guard let first = body.first, ("ぁ"..."ゖ").contains(first) else { return prefix + transcript }
-        if result == head && body.count == 1 && (transcript.hasSuffix("?") || transcript.hasSuffix("？")) { return candidate }
-
-        // Why: a clipped mic can add a stray first character. The rest must still overlap the prefix.
-        if overlap > 1, result.hasSuffix(body.dropFirst()) { return candidate }
+        // Why: the mic may start mid-word. Discard only stray kana corroborated by an overlapping phrase.
+        for count in 1...2 {
+            let clipped = body.prefix(count)
+            guard clipped.count == count, clipped.allSatisfy({ ("ぁ"..."ゖ").contains($0) || ("ァ"..."ヶ").contains($0) }) else { break }
+            if count == 1, result == head, body.count == 1, transcript.hasSuffix("?") || transcript.hasSuffix("？") { return candidate }
+            if overlap - count >= 4, result.hasSuffix(body.dropFirst(count)) { return candidate }
+        }
         return prefix + transcript
     }
 
