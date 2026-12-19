@@ -2375,6 +2375,14 @@ final class Listener {
                     d.confirmed = true
                     log("dictation session: automatic confirmed by agreed words \(sidField(d.sessionID))")
                 }
+                // Why: start only after local word agreement and voice checks. The mic cannot filter other speakers.
+                if d.origin.rule == .autoB, d.confirmed, d.wakeCapture == nil, d.checks.sourceReady,
+                   !Replay.enabled, config.cfg.macOS?.wakeMerge == true, config.cfg.macOS?.autoWakeMerge == true,
+                   speakerEval == nil, speaking, !playbackActive,
+                   !NoWakePolicy.belowMinHandoff(sampleCount: NoWakePolicy.activeSampleCount(d.samples), rate: rate, options: dc.noWakeWord),
+                   (try? SpeechGate.voicedWindows(d.samples)) ?? 0 >= 2 {
+                    d.wakeCapture = WakeCapture(config: config.cfg, cfg: dc, target: d.target, sessionID: d.sessionID, lead: [])
+                }
                 if d.origin.isAutomatic, d.checks.sourceReady, let speakerEval, !d.speakerConfirmed, !speakerCheck.pending {
                     let thresholdSamples = d.speakerCheckedSamples == 0 ? Int(rate * 1.5) : d.speakerCheckedSamples + Int(rate * 1.2)
                     if d.samples.count >= thresholdSamples {
@@ -2800,7 +2808,7 @@ final class Listener {
         } catch { log("local history transcription failed") }
     }
 
-    private func deliverMerged(_ d: Dictation, capture: WakeCapture, stopWords: [String]) async -> JournalDelivery? {
+    private func deliverMerged(_ d: Dictation, capture: WakeCapture, stopWords: [String], origin: WakeOrigin) async -> JournalDelivery? {
         let generation = d.captureGeneration, history = d.historyGeneration
         let state = localHistoryState, target = d.target
         @Sendable func current() -> Bool {
@@ -2808,10 +2816,16 @@ final class Listener {
         }
         guard let text = await capture.finish(d.samples, stopWords: stopWords),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, current() else {
+            if d.origin.isAutomatic, current() { await transcribeToHistory(d, generation: generation) }
             log("wake merge: no verified result \(sidField(d.sessionID))")
             return nil
         }
-        let delivery = await deliverWithoutAutoPaste(id: d.sessionID, text: text, origin: d.origin, generation: history,
+        if origin.isAutomatic {
+            DictationJournal.note(d.sessionID, delivery: .history)
+            return DictationHistory.shared.add(id: d.sessionID, text: text, origin: origin, expectedGeneration: history,
+                                                policy: d.transcriptPolicy) ? .history : nil
+        }
+        let delivery = await deliverWithoutAutoPaste(id: d.sessionID, text: text, origin: origin, generation: history,
                                                      policy: d.transcriptPolicy, target: target, current: current)
         log("wake merge: delivery=\(delivery?.rawValue ?? "none") chars=\(text.count) \(sidField(d.sessionID))")
         return delivery
@@ -2883,12 +2897,19 @@ final class Listener {
                 let origin = token == "StandaloneStop" || token == "FinishCommand" ? WakeOrigin(rule: .strict, inputIdleSeconds: d.origin.inputIdleSeconds) : d.origin
                 if origin != d.origin { log("dictation session: automatic ended by \(token), pasting like a wake-word dictation \(sidField(d.sessionID))") }
                 reportDelivery(.processing)
+                if let capture = d.wakeCapture {
+                    let words = token == "StandaloneStop" ? config.cfg.stopWords ?? [] : []
+                    let delivery = await deliverMerged(d, capture: capture, stopWords: words, origin: origin)
+                    if origin.isAutomatic { reportDelivery(delivery == .history ? nil : .failed) }
+                    else { reportDelivery(delivery == .paste || delivery == .pane ? .done : .failed) }
+                    return
+                }
                 let outcome = await handoff(d.samples, cfg: cfg, target: NSWorkspace.shared.frontmostApplication,
                                             action: nil, origin: origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
                                             stillCurrent: { self.localHistoryState.withLock { $0.generation == generation }
                                                 && DictationHistory.shared.generation == d.historyGeneration }, whisperRMS: whisperRMS)
                 if outcome == .notDispatched { await transcribeToHistory(d, generation: generation) }
-                reportDelivery(outcome == .noResult ? .failed : .done)
+                reportDelivery(outcome == .delivered ? .done : .failed)
             }
             return
         }
@@ -2906,7 +2927,7 @@ final class Listener {
             if let capture = d.wakeCapture {
                 reportDelivery(.processing)
                 let words = token == "StandaloneStop" ? config.cfg.stopWords ?? [] : []
-                let delivery = await deliverMerged(d, capture: capture, stopWords: words)
+                let delivery = await deliverMerged(d, capture: capture, stopWords: words, origin: d.origin)
                 reportDelivery(delivery == .paste || delivery == .pane ? .done : .failed)
                 return
             }

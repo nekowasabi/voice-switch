@@ -5,6 +5,7 @@ import os
 
 final class DirectRecording: Sendable {
     private struct Settings: Sendable {
+        let selectDedicated: Bool
         let directory: String
         let mode: String?
         let protectedNames: [String]?
@@ -24,12 +25,12 @@ final class DirectRecording: Sendable {
         state.withLock { $0.began.map { $0 <= time } ?? false }
     }
 
-    init(cfg: DictationConfig, target: NSRunningApplication?, sessionID: UUID) {
+    init(cfg: DictationConfig, target: NSRunningApplication?, sessionID: UUID, selectDedicated: Bool = false) {
         let (stream, stop) = AsyncStream<Void>.makeStream()
         let state = OSAllocatedUnfairLock(initialState: State(stop: stop))
         self.state = state
         let wake = ProcessInfo.processInfo.systemUptime
-        let settings = Settings(directory: cfg.recordingsDir ?? Platform.defaultRecordingsDir, mode: cfg.superwhisperMode,
+        let settings = Settings(selectDedicated: selectDedicated, directory: cfg.recordingsDir ?? Platform.defaultRecordingsDir, mode: cfg.superwhisperMode,
                                 protectedNames: cfg.preserveTranscriptModeNames, replacements: cfg.transcriptReplacements)
         Self.pending.enter()
         result = Task(priority: .userInitiated) {
@@ -83,7 +84,7 @@ final class DirectRecording: Sendable {
         }
         guard await recoverSuperwhisperMode(target: target), state.withLock({ $0.stop != nil }) else { return nil }
         // Why: restoring an auto-paste mode even two seconds after llmResult pasted the suffix a second time.
-        guard readSuperwhisperActiveMode() == mode.key else {
+        guard settings.selectDedicated || readSuperwhisperActiveMode() == mode.key else {
             note("select the dedicated no-paste mode before dictating")
             return nil
         }

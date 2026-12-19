@@ -11,7 +11,8 @@ final class WakeCapture {
     private var prefix: (count: Int, text: Task<String?, Never>)?
 
     init(config: Config, cfg: DictationConfig, target: NSRunningApplication?, sessionID: UUID, lead: [Float]) {
-        recording = DirectRecording(cfg: cfg, target: target, sessionID: sessionID)
+        recording = DirectRecording(cfg: cfg, target: target, sessionID: sessionID,
+                                    selectDedicated: config.macOS?.autoWakeMerge == true && cfg.pasteMode == cfg.superwhisperMode)
         locale = Locale(identifier: config.locale ?? "ja_JP")
         words = config.wakeWords
         self.lead = lead

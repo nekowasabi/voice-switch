@@ -569,6 +569,7 @@ public struct MacOSActions: Decodable {
     var stopURL: ActionURL?
     public var actions: [WakeAction]?
     public var wakeMerge: Bool?
+    public var autoWakeMerge: Bool?
     public var stickyTarget: Bool?
     /// Wake words that start a sticky dictation. The default wake words keep pasting into the frontmost app.
     var stickyWakeWords: [String]?
@@ -576,7 +577,7 @@ public struct MacOSActions: Decodable {
     public var stickyEnterApps: [String]?
 
     public var onlyWakeMerge: Bool {
-        wakeMerge == true && wakeURL == nil && stopURL == nil && actions == nil &&
+        wakeMerge == true && autoWakeMerge != true && wakeURL == nil && stopURL == nil && actions == nil &&
             stickyTarget == nil && stickyWakeWords == nil && stickyEnterApps == nil
     }
 }
