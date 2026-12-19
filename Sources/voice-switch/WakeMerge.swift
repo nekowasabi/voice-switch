@@ -15,7 +15,7 @@ package enum WakeMerge {
 
     package static func merge(prefix: String, transcript: String) -> String {
         if transcript.hasPrefix(prefix) { return transcript }
-        if transcript.isEmpty { return prefix }
+        if transcript.allSatisfy({ $0.isWhitespace || $0.isPunctuation }) { return prefix }
         let left = letters(prefix)
         let right = letters(transcript, limit: left.count + 1)
         for size in stride(from: min(left.count, right.count), through: 1, by: -1) {

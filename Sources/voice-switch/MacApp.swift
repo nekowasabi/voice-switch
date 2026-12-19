@@ -2792,7 +2792,10 @@ final class Listener {
         log("dictation session: end reason=\(token) \(d.origin.fields) seconds=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(d.samples.count) / rate)) \(sidField(d.sessionID))")
         // A wake word followed straight by the stop word leaves a few frames. Superwhisper returns nothing for them and
         // the 30 s wait holds the handoff lock, so the next wake dictation and every automatic session behind it stall.
-        if d.samples.count < frames(ms: config.cfg.minSpeechMs ?? 300) * frameLen {
+        // Why: a confirmed wake followed by はい can leave only 180 ms. Keep the stop-word guard unchanged.
+        let shortReply = d.wakeCapture != nil && token == "Silence"
+        let minimum = config.cfg.minSpeechMs ?? (shortReply ? Int(Self.minVoiceSeconds * 1000) : 300)
+        if d.samples.count < frames(ms: minimum) * frameLen {
             log("dictation dropped: audio shorter than minSpeechMs (\(d.samples.count * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
             return
         }

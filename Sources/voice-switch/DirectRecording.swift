@@ -140,6 +140,14 @@ final class DirectRecording: Sendable {
             guard holder == bundle else { note("microphone owner unknown"); return nil }
             guard send("stop") else { note("stop failed"); return nil }
             note("stop requested")
+            // Why: the URL can succeed while Superwhisper is still starting. Recheck ownership before one retry.
+            if let id, micInUse(by: [bundle]) == bundle {
+                try? await Task.sleep(for: .seconds(1))
+                if modeConfirmed(), folders() == [id], micInUse(by: [bundle], failClosed: true) == bundle {
+                    guard send("stop") else { note("stop retry failed"); return nil }
+                    note("stop retried")
+                }
+            }
         }
         guard let id else { note("recording folder not confirmed"); return nil }
         let text = await awaitResult(in: dir, since: since, excluding: previous, waitForLLM: mode.waitForLLM,
