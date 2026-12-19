@@ -104,7 +104,7 @@ DeviceEvent ==
        ELSE UNCHANGED <<wanted, running, route, active, retry>>
     /\ UNCHANGED <<conn, dflt, first, fbs, cfgPending>>
 
-\* Listener.init: AVAudioEngineConfigurationChange observer.
+\* AVAudioEngineConfigurationChange → checkSilence restarts if no sound came after it (21503cf); assumed: the engine stopped.
 ConfigChange ==
     /\ cfgPending /\ cfgPending' = FALSE
     /\ IF wanted THEN Restart ELSE UNCHANGED <<wanted, running, route, active, retry>>
