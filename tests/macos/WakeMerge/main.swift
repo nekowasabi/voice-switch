@@ -80,9 +80,24 @@ let stops = ["入力ストップ", "ストップ"]
 precondition(WakeMerge.withoutStop("そのまま。入力ストップ！", words: stops) == "そのまま。")
 precondition(WakeMerge.withoutStop("「入力ストップ」", words: stops) == "「入力ストップ」")
 precondition(WakeMerge.withoutStop("入力ストップです", words: stops) == "入力ストップです")
+let retries = [
+    ("retry-keep-digit", "部屋番号は", "7", "部屋番号は", "部屋番号は7"),
+    ("retry-keep-name", "担当は", "林", "担当は", "担当は林"),
+    ("retry-no-digit-elision", "計12", "312件", "計12件", "計12312件"),
+    ("retry-wrong-tail", "明日の会議の", "資料を作って。", "明日の会議の資料を探して。", earlier + "。"),
+    ("retry-wrong-start", "明日の会議の", "資料を作って。", "本日の会議の資料を作って。", earlier + "。"),
+    ("retry-clipped-start", "明日の会議の", "資料を作って。", "会議の資料を作って。", earlier + "。"),
+    ("retry-no-tail", "明日の会議の", "資料を作って。", "明日の会議の", earlier + "。"),
+    ("retry-unrelated", "明日の会議の", "資料を作って。", "テストの音声です。", earlier + "。"),
+    ("retry-overlap", earlier + "、来週の予定を。", "で、" + later, earlier + "、" + later, earlier + "、" + later),
+]
+let results = (fixtures + extra).map { id, prefix, transcript, expected in
+    (id, WakeMerge.merge(prefix: prefix, transcript: transcript), expected)
+} + retries.map { id, prefix, transcript, full, expected in
+    (id, WakeMerge.retry(prefix: prefix, transcript: transcript, full: full), expected)
+}
 var failures = 0
-for (id, prefix, transcript, expected) in fixtures + extra {
-    let actual = WakeMerge.merge(prefix: prefix, transcript: transcript)
+for (id, actual, expected) in results {
     if actual == expected {
         print("PASS", id)
     } else {
@@ -90,5 +105,5 @@ for (id, prefix, transcript, expected) in fixtures + extra {
         print("FAIL", id, actual.prefix(80), "expected", expected.prefix(80))
     }
 }
-print("total=\(fixtures.count + extra.count) failures=\(failures)")
+print("total=\(results.count) failures=\(failures)")
 exit(failures == 0 ? 0 : 1)
