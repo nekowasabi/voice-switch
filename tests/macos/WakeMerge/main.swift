@@ -33,6 +33,7 @@ let fixtures = table.split(separator: "\n").compactMap { row -> (String, String,
 }
 precondition(fixtures.map { $0.0 } == (1...10).map { "M\($0)" })
 let extra = [
+    ("empty-brackets", "15番の田中さんに連絡して", "《》", "15番の田中さんに連絡して"),
     ("unstable-tail", "明日の会議の資料は", "の会議の資料を作って", "明日の会議の資料を作って"),
     ("kanji-number", "第十五回", "第十六回の案内", "第十五回第十六回の案内"),
     ("digit-tail", "受付番号は1", "受付番号は2です", "受付番号は1受付番号は2です"),
