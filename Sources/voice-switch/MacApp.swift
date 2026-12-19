@@ -440,9 +440,15 @@ func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval) -> Pa
         let element = focused as! AXUIElement
         var role: CFTypeRef?
         var subrole: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
-           AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success {
-            plain = ["AXTextField", "AXTextArea"].contains(role as? String ?? "") && (subrole as? String) != "AXSecureTextField"
+        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success {
+            let status = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
+            if status == .success, let subrole = subrole as? String {
+                plain = ["AXTextField", "AXTextArea"].contains(role as? String ?? "") && subrole != "AXSecureTextField"
+            } else if status == .attributeUnsupported, role as? String == "AXTextArea" {
+                // Why: TextEdit exposes no subrole. Require a writable text area, never an unidentified text field.
+                var writable = DarwinBoolean(false)
+                plain = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &writable) == .success && writable.boolValue
+            }
         }
     }
     var compositionClear = false
