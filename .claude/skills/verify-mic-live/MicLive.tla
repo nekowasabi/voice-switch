@@ -21,7 +21,7 @@ VARIABLES
     route,      \* Listener.activeRoute: a mic, Default, or None (nil)
     active,     \* ghost: the device the open tap reads
     silent,     \* Listener.silent: mics demoted for sending only zeros
-    watch,      \* ghost: mics with an open zero watcher (Listener.watchers)
+    watch,      \* the zero watchers the main thread asks for (Listener.watchSilent; IOProcs follow on watchControl)
     devPending, \* a device-list notice (or a candidate edit) is queued for Listener.reroute
     stale       \* ghost: something changed since the 1 s timer and the watchers last looked
 vars == <<conn, send, dflt, cands, wanted, running, route, active, silent, watch, devPending, stale>>
@@ -107,8 +107,8 @@ Tick ==
     /\ stale
     /\ IF DESIGN /\ running /\ active \in conn \ send /\ active \notin silent
        THEN Reroute(silent \cup {active})
-       ELSE IF DESIGN /\ watch \cap send \cap silent # {}
-       THEN Reroute(silent \ {CHOOSE d \in watch \cap send \cap silent : TRUE})
+       ELSE IF DESIGN /\ wanted /\ running /\ watch \cap send \cap silent # {}   \* Listener.revive
+       THEN LET d == CHOOSE d \in watch \cap send \cap silent : TRUE IN IF d = active THEN silent' = silent \ {d} /\ AttemptStart(silent \ {d}, wanted) ELSE Reroute(silent \ {d})
        ELSE UNCHANGED <<wanted, running, route, active, silent, watch>>
     /\ stale' = (silent' # silent)
     /\ UNCHANGED <<conn, send, dflt, cands, devPending>>
