@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-import json, os, pathlib, re, shutil, subprocess, sys, tempfile, time, unicodedata
+import json, os, pathlib, re, subprocess, sys, tempfile, time, unicodedata
 
 P = pathlib.Path
 root = P(__file__).resolve().parents[3]
@@ -44,6 +44,8 @@ def doctor():
     test("Kyoko 音声を追加",lambda: re.search(r"(?m)^Kyoko ", run("say","-v","?")))
     test("マイクとスピーカーを選択",lambda: "Default Input Device: Yes" in run("system_profiler","SPAudioDataType") and
          apple("return (output muted of (get volume settings)) is false and (output volume of (get volume settings)) > 0")=="true")
+    if mode=="history" and os.environ.get("VS_TEST_IME"):
+        test("日本語入力ソースの ID を確認",lambda: run("swift",str(helper),os.environ["VS_TEST_IME"],"--check")=="TISTypeKeyboardInputMode")
     require(not errors, "\n".join(errors))
     print("PASS doctor",flush=True)
 
@@ -73,10 +75,24 @@ def trial(tag):
         return apple(target+f'return frontmost and path of front document is "{path}"')=="true"
     def body():
         return apple(target+f'return text of document "{path.name}" as string')
+    try:
+        drive(tag, focused, body)
+    finally:
+        if tag=="blocked": run(str(out/"windows"),"com.apple.keylayout.ABC")
+        apple(target+f'close document "{path.name}" saving no')
+
+def drive(tag, focused, body):
     require(focused() and not body(), "空の試験書類が前面にない")
     run(str(out/"windows"), os.environ["VS_TEST_IME"] if tag=="blocked" else "com.apple.keylayout.ABC")
     snap(tag+"-before","com.apple.TextEdit")
     prior = {w[1] for w in windows() if w[0]==sw}
+    for _ in range(45):
+        last = session().split("dictation session: automatic rule=")
+        if len(last)==1 or any(e in last[-1] for e in ["delivery: done","delivery: failed","dictation dropped:","dictation cancelled:"]):
+            break
+        time.sleep(.4)
+    else:
+        raise RuntimeError("別の発話が進行中")
     pos = log.stat().st_size
     def events():
         with log.open("rb") as f:
@@ -85,10 +101,12 @@ def trial(tag):
     changes = []
     player = subprocess.Popen(["afplay",str(out/"speech.aiff")])
     try:
-        time.sleep(3.4)
-        live = player.poll() is None and snap(tag+"-live",sw,prior)
-        time.sleep(1)
-        if player.poll() is None: snap(tag+"-next",sw,prior)
+        live = False
+        time.sleep(2)
+        while player.poll() is None:
+            if snap(tag+("-next" if live else "-live"),sw,prior) and player.poll() is None:
+                live = True
+            time.sleep(.35)
         before = events()
         player.wait(timeout=15)
         require(focused() and not body(), "終了前に本文またはフォーカスが変化")
@@ -133,8 +151,6 @@ def trial(tag):
     finally:
         if player.poll() is None: player.terminate(); player.wait()
         (out/(tag+".log")).write_text(events())
-        if tag=="blocked": run(str(out/"windows"),"com.apple.keylayout.ABC")
-        apple(target+f'close document "{path.name}" saving no')
 
 doctor()
 if mode=="doctor": sys.exit(0)
@@ -168,6 +184,7 @@ try:
     print("PASS automated checks; inspect live images for R1")
 finally:
     if proc.poll() is None:
-        proc.terminate()
-        proc.wait(timeout=15)
+        if run("pgrep","-x","voice-switch")==str(proc.pid):
+            apple('tell application id "local.voice-switch" to quit')
+        proc.wait(timeout=55)
     (out/"session.log").write_text(session())

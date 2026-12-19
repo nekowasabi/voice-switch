@@ -1,10 +1,16 @@
+#!/usr/bin/env swift
 import AppKit
 import Carbon
 import CoreGraphics
-if CommandLine.arguments.count == 2, CommandLine.arguments.last != "doctor" {
+if CommandLine.arguments.count >= 2, CommandLine.arguments.last != "doctor" {
     let key = CommandLine.arguments[1]
     let list = TISCreateInputSourceList([kTISPropertyInputSourceID:key] as CFDictionary, false).takeRetainedValue() as! [TISInputSource]
     guard let source = list.first else { exit(2) }
+    if CommandLine.arguments.last == "--check" {
+        let type = unsafeBitCast(TISGetInputSourceProperty(source,kTISPropertyInputSourceType),to:CFString.self)
+        print(type)
+        exit(0)
+    }
     exit(TISSelectInputSource(source))
 }
 if CommandLine.arguments.last == "doctor" {
