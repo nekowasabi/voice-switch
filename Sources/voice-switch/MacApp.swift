@@ -384,9 +384,16 @@ func selectPasteMode(_ wanted: String) async {
 }
 
 /// Clipboard + Cmd+V into the wake-time app. Used when mode auto-paste is off and pane did not take it.
-func pasteDictation(_ text: String, target: NSRunningApplication?) -> Bool {
+func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String? = nil) -> Bool {
     guard AXIsProcessTrusted(), let target, let idle = MacInputActivity.idleSeconds(), idle >= 1 else { return false }
     let lastInput = ProcessInfo.processInfo.systemUptime - idle
+    if target.bundleIdentifier == "com.github.wez.wezterm" {
+        // Why: WezTerm exposes a window, not an editable AX field. Never paste to a different pane or press Enter.
+        guard let pane, !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+              activeWezTermPane(target) == pane,
+              macPasteSafety(target: target, lastInput: lastInput, verifiedPane: true).allowsPaste else { return false }
+        return stickyPasteToPane(pane, text)
+    }
     guard target.activate(), NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else { return false }
     let pb = NSPasteboard.general
     let previous = pb.pasteboardItems ?? []
@@ -431,7 +438,7 @@ func pasteDictation(_ text: String, target: NSRunningApplication?) -> Bool {
     return true
 }
 
-func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval) -> PasteSafety {
+func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval, verifiedPane: Bool = false) -> PasteSafety {
     let app = AXUIElementCreateApplication(target.processIdentifier)
     var focused: CFTypeRef?
     var plain = false
@@ -442,7 +449,11 @@ func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval) -> Pa
         var subrole: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success {
             let status = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
-            if status == .success, let subrole = subrole as? String {
+            if verifiedPane {
+                var count = 0
+                plain = status == .success && role as? String == "AXWindow" && subrole as? String == "AXStandardWindow"
+                    && AXUIElementGetAttributeValueCount(app, kAXWindowsAttribute as CFString, &count) == .success && count == 1
+            } else if status == .success, let subrole = subrole as? String {
                 plain = ["AXTextField", "AXTextArea"].contains(role as? String ?? "") && subrole != "AXSecureTextField"
             } else if status == .attributeUnsupported, role as? String == "AXTextArea" {
                 // Why: TextEdit exposes no subrole. Require a writable text area, never an unidentified text field.
@@ -558,6 +569,12 @@ func stickyTmuxPanes(terminalPID: pid_t) -> Set<String> {
         if descends(pid, from: terminalPID) { panes.insert(parts[1]) }
     }
     return panes
+}
+
+private func activeWezTermPane(_ target: NSRunningApplication?) -> String? {
+    guard let target, target.bundleIdentifier == "com.github.wez.wezterm", target.isActive else { return nil }
+    let panes = stickyTmuxPanes(terminalPID: target.processIdentifier)
+    return panes.count == 1 ? panes.first : nil
 }
 
 /// argv only, never a shell. stdin feeds load-buffer.
@@ -935,7 +952,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
 }
 
 private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin, generation: Int,
-                                     policy: AutomaticTranscriptPolicy, target: NSRunningApplication?,
+                                     policy: AutomaticTranscriptPolicy, target: NSRunningApplication?, pane: String?,
                                      current: () -> Bool) async -> JournalDelivery? {
     await deliverThenJournal(id: id, text: text, origin: origin, expectedGeneration: generation, policy: policy) {
         guard current() else { return nil }
@@ -943,13 +960,13 @@ private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin,
         case .sent: return .pane
         case .sendFailed, .skippedNoBody: return .history
         case .notRouted:
-            let pasted = await MainActor.run { current() && pasteDictation(text, target: target) }
+            let pasted = await MainActor.run { current() && pasteDictation(text, target: target, pane: pane) }
             return .reached(.paste, delivered: pasted)
         }
     }
 }
 
-func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
+func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, pane: String? = nil, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
     if DictationHistory.shared.select(sessionID) != nil { return .delivered }
     let trimmedForHandoff = whisperRMS.map { Array(NoWakePolicy.whisperSamples(samples, rms: $0, padded: true)) }
         ?? Array(trimQuietTail(trimQuietHead(samples, rate: rate), rate: rate))
@@ -1098,7 +1115,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
               DirectMode(localPaste.key, modeJsons: readSuperwhisperModeJsons(),
                          preserveTranscriptModeNames: cfg.preserveTranscriptModeNames) == localPaste else { return .noResult }
         let delivery = await deliverWithoutAutoPaste(id: sessionID, text: result, origin: origin, generation: historyGeneration,
-                                                     policy: transcriptPolicy, target: target, current: stillCurrent)
+                                                     policy: transcriptPolicy, target: target, pane: pane, current: stillCurrent)
         log("file handoff: delivery=\(delivery?.rawValue ?? "none") \(sidField(sessionID))")
         return delivery == .paste || delivery == .pane ? .delivered : .noResult
     }
@@ -1951,6 +1968,7 @@ final class Listener {
     struct Dictation {
         var samples: [Float]
         var wakeCapture: WakeCapture?
+        var terminalPane: String?
         var targetPlayback = TargetPlayback.clear
         var targetPrefix: [Float]?
         var targetRead: (body: SpeechPrefix, full: SpeechPrefix?)?
@@ -1991,6 +2009,7 @@ final class Listener {
             self.transcriptPolicy = transcriptPolicy
             self.sticky = sticky
             confirmed = !origin.isAutomatic
+            if action == nil, sticky == nil { terminalPane = activeWezTermPane(target) }
         }
     }
 
@@ -2826,7 +2845,7 @@ final class Listener {
                                                 policy: d.transcriptPolicy) ? .history : nil
         }
         let delivery = await deliverWithoutAutoPaste(id: d.sessionID, text: text, origin: origin, generation: history,
-                                                     policy: d.transcriptPolicy, target: target, current: current)
+                                                     policy: d.transcriptPolicy, target: target, pane: d.terminalPane, current: current)
         log("wake merge: delivery=\(delivery?.rawValue ?? "none") chars=\(text.count) \(sidField(d.sessionID))")
         return delivery
     }
@@ -2905,7 +2924,7 @@ final class Listener {
                     return
                 }
                 let outcome = await handoff(d.samples, cfg: cfg, target: NSWorkspace.shared.frontmostApplication,
-                                            action: nil, origin: origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
+                                            pane: d.terminalPane, action: nil, origin: origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
                                             stillCurrent: { self.localHistoryState.withLock { $0.generation == generation }
                                                 && DictationHistory.shared.generation == d.historyGeneration }, whisperRMS: whisperRMS)
                 if outcome == .notDispatched { await transcribeToHistory(d, generation: generation) }
@@ -2975,7 +2994,7 @@ final class Listener {
             let generation = d.captureGeneration
             reportDelivery(.processing)
             let outcome = await handoff(d.samples, cfg: cfg, target: d.target,
-                                        action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
+                                        pane: d.terminalPane, action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
                                         stillCurrent: { self.localHistoryState.withLock { $0.generation == generation }
                                             && DictationHistory.shared.generation == d.historyGeneration }, sticky: d.sticky, whisperRMS: whisperRMS)
             if outcome == .notDispatched { await storeLocal(d) }
