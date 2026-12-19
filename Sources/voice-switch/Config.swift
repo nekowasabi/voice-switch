@@ -239,7 +239,7 @@ public final class ConfigFile {
     /// so a typo never keeps the app from starting.
     public init(path: String, strict: Bool = false) throws {
         self.path = path
-        let loaded = try Self.load(path)
+        let loaded = try Self.load(path, strict: strict)
         cfg = loaded.config
         mtime = Self.modified(path)
         DictationTimingGuard.warnIfNeeded(cfg)
@@ -270,11 +270,18 @@ public final class ConfigFile {
     }
 
     /// The config, and the keys in the file no setting reads; that second pass never fails the load itself.
-    private static func load(_ path: String) throws -> (config: Config, unknownKeys: Result<[String], Error>) {
+    private static func load(_ path: String, strict: Bool = false) throws -> (config: Config, unknownKeys: Result<[String], Error>) {
         let data = try Data(contentsOf: URL(fileURLWithPath: path))
         var config = try JSONDecoder().decode(Config.self, from: data)
         if let options = config.dictation?.noWakeWord, !options.valid {
             throw NSError(domain: "voice-switch.config", code: 1, userInfo: [NSLocalizedDescriptionKey: "noWakeWord requires followupMs 1000...30000"])
+        }
+        if config.macOS?.wakeMerge == true,
+           config.dictation?.superwhisperMode?.allSatisfy(\.isWhitespace) != false || config.speakerEnrollment != nil {
+            let message = "macOS.wakeMerge requires dictation.superwhisperMode and cannot filter speakerEnrollment during direct recording."
+            if strict { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: message)) }
+            log("config warning: \(message) Direct recording disabled.")
+            config.macOS?.wakeMerge = false
         }
         config.applyDefaultStopWords()
         let actions = config.macOS?.actions ?? []
@@ -561,11 +568,18 @@ public struct MacOSActions: Decodable {
     var wakeURL: ActionURL?
     var stopURL: ActionURL?
     public var actions: [WakeAction]?
+    public var wakeMerge: Bool?
+    public var autoWakeMerge: Bool?
     public var stickyTarget: Bool?
     /// Wake words that start a sticky dictation. The default wake words keep pasting into the frontmost app.
     var stickyWakeWords: [String]?
     /// Bundle IDs that get Return after a sticky paste (a tmux pane uses its terminal's). Absent: paste only.
     public var stickyEnterApps: [String]?
+
+    public var onlyWakeMerge: Bool {
+        wakeMerge == true && autoWakeMerge != true && wakeURL == nil && stopURL == nil && actions == nil &&
+            stickyTarget == nil && stickyWakeWords == nil && stickyEnterApps == nil
+    }
 }
 
 public struct VoiceTarget: Decodable, Equatable, Sendable {

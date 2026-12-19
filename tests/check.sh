@@ -118,6 +118,8 @@ step "swift wake action triage (unsent action reopened)" sh tests/macos/WakeActi
 step "swift voice target (simulated field and send key)" sh tests/macos/VoiceTarget/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
+step "swift direct recording ownership" sh tests/macos/SuperwhisperResult/run-direct.sh
+step "swift wake and transcript merge" sh tests/macos/WakeMerge/run.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh
 step "swift sticky step" sh tests/macos/StickyMode/run.sh
 step "url actions" make url-test

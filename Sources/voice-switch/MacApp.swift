@@ -207,7 +207,8 @@ func check(_ paths: [String], cfg: Config) async throws {
                 // The frame loop waits for earlier probes even when this probe reuses their result.
                 probeReadyMs = max(at, probeReadyMs) + Int(Date().timeIntervalSince(probeBegan) * 1000)
                 let stt = probeReadyMs - at
-                if let early = wakeVerdict(tr, sets: sets, tailSilentFrames: seg.probeSilentFrames, closed: false) {
+                let verdict = wakeVerdict(tr, sets: sets, tailSilentFrames: seg.probeSilentFrames, closed: false)
+                if let early = seg.confirmedProbe(verdict) {
                     let action = early.action.map { " action=\($0.name)" } ?? ""
                     verdicts.append(early.start.map { "early-dictate@\(at)ms+stt\(stt):\($0.rest)\(action)" } ?? "early-wake@\(at)ms+stt\(stt)\(action)")
                     earlyHit = true
@@ -259,20 +260,23 @@ func loadSamples(_ path: String) throws -> [Float] {
 /// One file at a time, so a result in the recordings folder is never attributed to the wrong handoff.
 let handoffBusy = OSAllocatedUnfairLock(initialState: false)
 
-/// Superwhisper modes / preferences sit next to `Documents/superwhisper/recordings`.
 func superwhisperPreferencesPath() -> String {
-    Platform.expandPath("~/Documents/superwhisper/preferences.json")
+    Platform.expandPath(Platform.superwhisperRoot + "/preferences.json")
 }
 
 func superwhisperModesDir() -> String {
-    Platform.expandPath("~/Documents/superwhisper/modes")
+    Platform.expandPath(Platform.superwhisperRoot + "/modes")
 }
 
-func openSuperwhisperURL(_ url: String) throws {
+@discardableResult
+func openSuperwhisperURL(_ url: String, wait: Bool = false) throws -> Bool {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-    p.arguments = ["-g", url]
+    p.arguments = ["-g", "-b", "com.superduper.superwhisper", "--", url]
     try p.run()
+    if !wait { return true }
+    p.waitUntilExit()
+    return p.terminationStatus == 0
 }
 
 func readSuperwhisperActiveMode(preferencesPath: String = superwhisperPreferencesPath()) -> String? {
@@ -380,9 +384,16 @@ func selectPasteMode(_ wanted: String) async {
 }
 
 /// Clipboard + Cmd+V into the wake-time app. Used when mode auto-paste is off and pane did not take it.
-func pasteDictation(_ text: String, target: NSRunningApplication?) -> Bool {
+func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String? = nil) -> Bool {
     guard AXIsProcessTrusted(), let target, let idle = MacInputActivity.idleSeconds(), idle >= 1 else { return false }
     let lastInput = ProcessInfo.processInfo.systemUptime - idle
+    if target.bundleIdentifier == "com.github.wez.wezterm" {
+        // Why: WezTerm exposes a window, not an editable AX field. Never paste to a different pane or press Enter.
+        guard let pane, !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
+              activeWezTermPane(target) == pane,
+              macPasteSafety(target: target, lastInput: lastInput, verifiedPane: true).allowsPaste else { return false }
+        return stickyPasteToPane(pane, text)
+    }
     guard target.activate(), NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else { return false }
     let pb = NSPasteboard.general
     let previous = pb.pasteboardItems ?? []
@@ -427,7 +438,7 @@ func pasteDictation(_ text: String, target: NSRunningApplication?) -> Bool {
     return true
 }
 
-func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval) -> PasteSafety {
+func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval, verifiedPane: Bool = false) -> PasteSafety {
     let app = AXUIElementCreateApplication(target.processIdentifier)
     var focused: CFTypeRef?
     var plain = false
@@ -436,9 +447,19 @@ func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval) -> Pa
         let element = focused as! AXUIElement
         var role: CFTypeRef?
         var subrole: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success,
-           AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole) == .success {
-            plain = ["AXTextField", "AXTextArea"].contains(role as? String ?? "") && (subrole as? String) != "AXSecureTextField"
+        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success {
+            let status = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
+            if verifiedPane {
+                var count = 0
+                plain = status == .success && role as? String == "AXWindow" && subrole as? String == "AXStandardWindow"
+                    && AXUIElementGetAttributeValueCount(app, kAXWindowsAttribute as CFString, &count) == .success && count == 1
+            } else if status == .success, let subrole = subrole as? String {
+                plain = ["AXTextField", "AXTextArea"].contains(role as? String ?? "") && subrole != "AXSecureTextField"
+            } else if status == .attributeUnsupported, role as? String == "AXTextArea" {
+                // Why: TextEdit exposes no subrole. Require a writable text area, never an unidentified text field.
+                var writable = DarwinBoolean(false)
+                plain = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &writable) == .success && writable.boolValue
+            }
         }
     }
     var compositionClear = false
@@ -548,6 +569,12 @@ func stickyTmuxPanes(terminalPID: pid_t) -> Set<String> {
         if descends(pid, from: terminalPID) { panes.insert(parts[1]) }
     }
     return panes
+}
+
+private func activeWezTermPane(_ target: NSRunningApplication?) -> String? {
+    guard let target, target.bundleIdentifier == "com.github.wez.wezterm", target.isActive else { return nil }
+    let panes = stickyTmuxPanes(terminalPID: target.processIdentifier)
+    return panes.count == 1 ? panes.first : nil
 }
 
 /// argv only, never a shell. stdin feeds load-buffer.
@@ -924,7 +951,24 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     }
 }
 
-func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
+private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin, generation: Int,
+                                     policy: AutomaticTranscriptPolicy, target: NSRunningApplication?, pane: String?,
+                                     current: () -> Bool) async -> JournalDelivery? {
+    await deliverThenJournal(id: id, text: text, origin: origin, expectedGeneration: generation, policy: policy) {
+        guard current() else { return nil }
+        switch await routeDictation(text).disposition {
+        case .sent: return .pane
+        case .sendFailed, .skippedNoBody: return .history
+        case .notRouted:
+            // Why: `current` is not Sendable; check it here, right before the hop to the main actor.
+            let still = current()
+            let pasted = await MainActor.run { still && pasteDictation(text, target: target, pane: pane) }
+            return .reached(.paste, delivered: pasted)
+        }
+    }
+}
+
+func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, pane: String? = nil, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool, sticky: StickySession? = nil, whisperRMS: Float?) async -> HandoffOutcome {
     if DictationHistory.shared.select(sessionID) != nil { return .delivered }
     let trimmedForHandoff = whisperRMS.map { Array(NoWakePolicy.whisperSamples(samples, rms: $0, padded: true)) }
         ?? Array(trimQuietTail(trimQuietHead(samples, rate: rate), rate: rate))
@@ -962,7 +1006,18 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
             log("superwhisper handoff: not dispatched, mode \(enteredMode ?? "-") missing or has auto-paste on \(sidField(sessionID))"); return .notDispatched
         }
     }
-    if stickySession == nil, !controlled, action == nil, let mode = cfg.pasteMode { await selectPasteMode(mode) }
+    var localPaste: DirectMode?
+    if stickySession == nil, !controlled, action == nil, let mode = cfg.pasteMode {
+        let modes = readSuperwhisperModeJsons()
+        if superwhisperAutoPasteDisabled(mode, modeJsons: modes) {
+            // Why: a finish key can promote an automatic recording to a file handoff in the no-paste wake mode.
+            guard let dedicated = DirectMode(mode, modeJsons: modes, preserveTranscriptModeNames: cfg.preserveTranscriptModeNames),
+                  readSuperwhisperActiveMode() == dedicated.key else { return .notDispatched }
+            localPaste = dedicated
+        } else {
+            await selectPasteMode(mode)
+        }
+    }
     let entered: (requested: Bool, previous: String?)
     if stickySession == nil {
         entered = await enterSuperwhisperMode(wantedMode, target: target)
@@ -1005,13 +1060,13 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         try p.run()
         launched = true
         let protect = !protectedTranscriptModes(cfg.preserveTranscriptModeNames).isEmpty
-        let waitForLLM = (previousMode != nil || protect)
+        let waitForLLM = localPaste?.waitForLLM ?? ((previousMode != nil || protect)
             && superwhisperModeUsesLLM(enteredMode, activeMode: protect ? readSuperwhisperActiveMode() : nil,
-                                      modeJsons: readSuperwhisperModeJsons())
+                                      modeJsons: readSuperwhisperModeJsons()))
         result = await awaitResult(in: recordings, since: Int(submitted.timeIntervalSince1970) - 2, excluding: previousRuns, waitForLLM: waitForLLM,
                                    preserveTranscriptModeNames: cfg.preserveTranscriptModeNames,
                                    transcriptReplacements: cfg.transcriptReplacements,
-                                   requireSingleRecording: exclusive,
+                                   requireSingleRecording: exclusive, expectedModeName: localPaste?.name,
                                    restoreFocus: {
                                        if stickySession == nil && stillCurrent() { await restoreFocusIfSuperwhisper(target) }
                                    },
@@ -1056,6 +1111,15 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         _ = await executeWakeAction(action, text: result, app: target?.bundleIdentifier,
                                     onNotSent: { DictationHistory.shared.reopenForTriage(sessionID) })
         return .delivered
+    }
+    if let localPaste {
+        guard readSuperwhisperActiveMode() == localPaste.key,
+              DirectMode(localPaste.key, modeJsons: readSuperwhisperModeJsons(),
+                         preserveTranscriptModeNames: cfg.preserveTranscriptModeNames) == localPaste else { return .noResult }
+        let delivery = await deliverWithoutAutoPaste(id: sessionID, text: result, origin: origin, generation: historyGeneration,
+                                                     policy: transcriptPolicy, target: target, pane: pane, current: stillCurrent)
+        log("file handoff: delivery=\(delivery?.rawValue ?? "none") \(sidField(sessionID))")
+        return delivery == .paste || delivery == .pane ? .delivered : .noResult
     }
     guard let route = await deliverWakeDictation(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration,
                                                  policy: transcriptPolicy, originalRetained: originalRetained) else { return .delivered }
@@ -1445,7 +1509,7 @@ final class Listener {
     private var engine = AVAudioEngine()
     private let localHistoryState = OSAllocatedUnfairLock(initialState: (busy: false, generation: 0))
     private enum CaptureFrame {
-        case audio([Float], generation: Int, playback: SystemAudioTap.Frame? = nil, voice: Bool = false)
+        case audio([Float], generation: Int, playback: SystemAudioTap.Frame? = nil, voice: Bool = false, capturedAt: ContinuousClock.Instant = .now)
         case stopResult(Int)
         case command(UUID)
         case shortcut(String?, generation: Int)
@@ -1905,6 +1969,8 @@ final class Listener {
 
     struct Dictation {
         var samples: [Float]
+        var wakeCapture: WakeCapture?
+        var terminalPane: String?
         var targetPlayback = TargetPlayback.clear
         var targetPrefix: [Float]?
         var targetRead: (body: SpeechPrefix, full: SpeechPrefix?)?
@@ -1945,6 +2011,7 @@ final class Listener {
             self.transcriptPolicy = transcriptPolicy
             self.sticky = sticky
             confirmed = !origin.isAutomatic
+            if action == nil, sticky == nil { terminalPane = activeWezTermPane(target) }
         }
     }
 
@@ -1976,9 +2043,14 @@ final class Listener {
             session.phraseOutcome = ""
         }
         let wakeCont = cont
-        func armRecordingKeys() {
+        func armRecordingKeys(wakeAudio: [Float]? = nil) {
             guard let d = dictation else { return }
             let sessionID = d.sessionID
+            if let wakeAudio, !Replay.enabled, config.cfg.macOS?.wakeMerge == true,
+               let cfg = config.cfg.dictation, d.action == nil, d.sticky == nil, WakeCapture.supports(cfg) {
+                let lead = Array(wakeAudio.dropLast(d.samples.count))
+                dictation?.wakeCapture = WakeCapture(config: config.cfg, cfg: cfg, target: d.target, sessionID: sessionID, lead: lead)
+            }
             Hotkeys.begin(finishOnly: d.origin.isAutomatic) { wakeCont.yield(.command(sessionID)) }
         }
         let stopCheck = LatestRecognition<StopWordCheck.Result>(onSequence: { wakeCont.yield(.stopResult($0)) })
@@ -2039,8 +2111,10 @@ final class Listener {
             let reference: SystemAudioTap.Frame?
             let capturedVoice: Bool
             let stopSequence: Int?
+            var capturedAt: ContinuousClock.Instant?
             switch frame {
-            case let .audio(samples, captured, playback, voice):
+            case let .audio(samples, captured, playback, voice, time):
+                capturedAt = time
                 guard captured == currentGeneration else { continue }
                 rawFrame = samples
                 reference = config.cfg.dictation?.echoCancellation == false ? nil : playback
@@ -2242,7 +2316,8 @@ final class Listener {
                 guard localHistoryState.withLock({ $0.generation == generation }) else { continue }
                 let tr = probe.transcript
                 let stt = Int(Date().timeIntervalSince(probeBegan) * 1000)
-                let early = wakeVerdict(tr, sets: wakeSets(config.cfg), tailSilentFrames: seg.probeSilentFrames, closed: false)
+                let verdict = wakeVerdict(tr, sets: wakeSets(config.cfg), tailSilentFrames: seg.probeSilentFrames, closed: false)
+                let early = seg.confirmedProbe(verdict)
                 if let early { earlyMatch = (probe.samples, tr, early, stt) }
                 if !probe.reused {
                     let earlyOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds())
@@ -2321,6 +2396,14 @@ final class Listener {
                     d.confirmed = true
                     log("dictation session: automatic confirmed by agreed words \(sidField(d.sessionID))")
                 }
+                // Why: start only after local word agreement and voice checks. The mic cannot filter other speakers.
+                if d.origin.rule == .autoB, d.confirmed, d.wakeCapture == nil, d.checks.sourceReady,
+                   !Replay.enabled, config.cfg.macOS?.wakeMerge == true, config.cfg.macOS?.autoWakeMerge == true,
+                   speakerEval == nil, speaking, !playbackActive,
+                   !NoWakePolicy.belowMinHandoff(sampleCount: NoWakePolicy.activeSampleCount(d.samples), rate: rate, options: dc.noWakeWord),
+                   (try? SpeechGate.voicedWindows(d.samples)) ?? 0 >= 2, WakeCapture.supports(dc) {
+                    d.wakeCapture = WakeCapture(config: config.cfg, cfg: dc, target: d.target, sessionID: d.sessionID, lead: [])
+                }
                 if d.origin.isAutomatic, d.checks.sourceReady, let speakerEval, !d.speakerConfirmed, !speakerCheck.pending {
                     let thresholdSamples = d.speakerCheckedSamples == 0 ? Int(rate * 1.5) : d.speakerCheckedSamples + Int(rate * 1.2)
                     if d.samples.count >= thresholdSamples {
@@ -2387,6 +2470,7 @@ final class Listener {
                     }
                     if d.deafFrames > 0 { d.deafFrames -= 1 }
                 }
+                if let capturedAt { d.wakeCapture?.observe(d.samples, heardSpeech: d.heardSpeech, capturedAt: capturedAt) }
                 let silenceMs = d.silentFrames * frameLen * 1000 / Int(rate)
                 let endSilence = (d.origin.isAutomatic ? dc.noWakeWord?.endSilenceMs : nil) ?? dc.endSilenceMs ?? 1200
                 if !d.stop.heard, !d.stop.pending, silenceMs >= 300, silenceMs < endSilence, endSilence - silenceMs <= 300 {
@@ -2404,7 +2488,13 @@ final class Listener {
                 let atLimit = d.samples.count > Int((dc.maxSeconds ?? 60) * rate)
                 guard d.stop.shouldEnd(silent: silenceMs >= endSilence, atLimit: atLimit) else { continue }
                 let reason = atLimit ? "maxSeconds" : "\(silenceMs) ms silence"
-                MacDictationSession.trimSilence(&d.samples, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
+                // Why: はい was recognized at 300 ms but lost after trimming its quiet ending to 150 ms.
+                var trim = d.silentFrames
+                if !atLimit, d.wakeCapture != nil, config.cfg.minSpeechMs == nil,
+                   d.samples.count - trim * frameLen >= Int(Self.minVoiceSeconds * rate) {
+                    trim = min(trim, max(0, d.samples.count / frameLen - frames(ms: 300)))
+                }
+                MacDictationSession.trimSilence(&d.samples, frames: trim, minSpeechMs: config.cfg.minSpeechMs)
                 if !atLimit, !d.origin.isAutomatic, d.action == nil, d.sticky == nil, d.stop.alignPreroll, d.samples.count > frameLen {
                     d.samples.removeFirst(frameLen)
                 }
@@ -2494,7 +2584,7 @@ final class Listener {
                 if let start {
                     dictation = Dictation(samples: trimmed(buf, cutAt: start.cutAt), generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: true, action: earlyAction, wakeAudio: buf, sticky: stickyCapture)
                     log("dictation started early (cut at \(Int(start.cutAt * 1000)) ms)\(earlyAction.map { " action=\($0.name)" } ?? "")")
-                    armRecordingKeys()
+                    armRecordingKeys(wakeAudio: early.sticky ? nil : buf)
                 } else if config.cfg.dictation != nil || earlyAction != nil {
                     dictation = Dictation(samples: [], generation: generation, transcriptPolicy: AutomaticTranscriptPolicy(config.cfg.dictation?.noWakeWord), silentFrames: 0, heardSpeech: false, action: earlyAction, wakeAudio: buf, sticky: stickyCapture)
                     dictation?.awaitingWakeRelease = awaitingWakeRelease
@@ -2503,7 +2593,7 @@ final class Listener {
                         dictation?.deafFrames = frames(ms: 600)
                     }
                     log("dictation started early (waiting for text)\(earlyAction.map { " action=\($0.name)" } ?? "")")
-                    armRecordingKeys()
+                    armRecordingKeys(wakeAudio: early.sticky ? nil : buf)
                 } else {
                     Macrowhisper.prepare(config.cfg.macrowhisper)
                     Platform.runMacAction(config.cfg)
@@ -2633,7 +2723,7 @@ final class Listener {
                 }
                 log("dictation started (waiting for text)")
             }
-            armRecordingKeys()
+            armRecordingKeys(wakeAudio: verdict?.sticky == true ? nil : u)
         }
         if Replay.enabled {
             guard !stopCheck.pending, dictation == nil else { log("replay: unfinished dictation or stop check"); exit(1) }
@@ -2739,6 +2829,29 @@ final class Listener {
         } catch { log("local history transcription failed") }
     }
 
+    private func deliverMerged(_ d: Dictation, capture: WakeCapture, stopWords: [String], origin: WakeOrigin) async -> JournalDelivery? {
+        let generation = d.captureGeneration, history = d.historyGeneration
+        let state = localHistoryState, target = d.target
+        @Sendable func current() -> Bool {
+            state.withLock { $0.generation == generation } && DictationHistory.shared.generation == history
+        }
+        guard let text = await capture.finish(d.samples, stopWords: stopWords),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, current() else {
+            if d.origin.isAutomatic, current() { await transcribeToHistory(d, generation: generation) }
+            log("wake merge: no verified result \(sidField(d.sessionID))")
+            return nil
+        }
+        if origin.isAutomatic {
+            DictationJournal.note(d.sessionID, delivery: .history)
+            return DictationHistory.shared.add(id: d.sessionID, text: text, origin: origin, expectedGeneration: history,
+                                                policy: d.transcriptPolicy) ? .history : nil
+        }
+        let delivery = await deliverWithoutAutoPaste(id: d.sessionID, text: text, origin: origin, generation: history,
+                                                     policy: d.transcriptPolicy, target: target, pane: d.terminalPane, current: current)
+        log("wake merge: delivery=\(delivery?.rawValue ?? "none") chars=\(text.count) \(sidField(d.sessionID))")
+        return delivery
+    }
+
     private func submit(_ d: Dictation, cfg: DictationConfig, reason: String, whisperRMS: Float?) {
         guard localHistoryState.withLock({ $0.generation == d.captureGeneration }) else { return }
         let token = finishReasonToken(reason)
@@ -2805,12 +2918,19 @@ final class Listener {
                 let origin = token == "StandaloneStop" || token == "FinishCommand" ? WakeOrigin(rule: .strict, inputIdleSeconds: d.origin.inputIdleSeconds) : d.origin
                 if origin != d.origin { log("dictation session: automatic ended by \(token), pasting like a wake-word dictation \(sidField(d.sessionID))") }
                 reportDelivery(.processing)
+                if let capture = d.wakeCapture {
+                    let words = token == "StandaloneStop" ? config.cfg.stopWords ?? [] : []
+                    let delivery = await deliverMerged(d, capture: capture, stopWords: words, origin: origin)
+                    if origin.isAutomatic { reportDelivery(delivery == .history ? nil : .failed) }
+                    else { reportDelivery(delivery == .paste || delivery == .pane ? .done : .failed) }
+                    return
+                }
                 let outcome = await handoff(d.samples, cfg: cfg, target: NSWorkspace.shared.frontmostApplication,
-                                            action: nil, origin: origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
+                                            pane: d.terminalPane, action: nil, origin: origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
                                             stillCurrent: { self.localHistoryState.withLock { $0.generation == generation }
                                                 && DictationHistory.shared.generation == d.historyGeneration }, whisperRMS: whisperRMS)
                 if outcome == .notDispatched { await transcribeToHistory(d, generation: generation) }
-                reportDelivery(outcome == .noResult ? .failed : .done)
+                reportDelivery(outcome == .delivered ? .done : .failed)
             }
             return
         }
@@ -2825,6 +2945,13 @@ final class Listener {
         }
         Task {
             defer { handoffBusy.withLock { $0 = false } }
+            if let capture = d.wakeCapture {
+                reportDelivery(.processing)
+                let words = token == "StandaloneStop" ? config.cfg.stopWords ?? [] : []
+                let delivery = await deliverMerged(d, capture: capture, stopWords: words, origin: d.origin)
+                reportDelivery(delivery == .paste || delivery == .pane ? .done : .failed)
+                return
+            }
             if let target = d.action?.target {
                 // Why: Superwhisper can rewrite the send instruction or auto-paste it into the frontmost app.
                 let ui = MacTargetUI()
@@ -2869,7 +2996,7 @@ final class Listener {
             let generation = d.captureGeneration
             reportDelivery(.processing)
             let outcome = await handoff(d.samples, cfg: cfg, target: d.target,
-                                        action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
+                                        pane: d.terminalPane, action: d.action, origin: d.origin, sessionID: d.sessionID, transcriptPolicy: d.transcriptPolicy,
                                         stillCurrent: { self.localHistoryState.withLock { $0.generation == generation }
                                             && DictationHistory.shared.generation == d.historyGeneration }, sticky: d.sticky, whisperRMS: whisperRMS)
             if outcome == .notDispatched { await storeLocal(d) }
@@ -3333,6 +3460,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     init(configPath: String) { self.configPath = configPath }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard DirectRecording.pending.wait(timeout: .now()) == .timedOut else { return .terminateNow }
+        listener?.stop()
+        DirectRecording.pending.notify(queue: .main) { sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
     func applicationDidFinishLaunching(_: Notification) {
         let menu = NSMenu()
         MacWakeShortcuts.install()
@@ -3432,7 +3566,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// superwhisper started with its own key; the user turns its HUD off, so ours shows the recording and the run after it.
     private func followDirectSuperwhisper(recordings: String) {
-        guard !directPolling else { return }
+        guard !directPolling, DirectRecording.pending.wait(timeout: .now()) == .success else { return }
         directPolling = true
         pollMicInUse(by: ["com.superduper.superwhisper"]) { [weak self] holder in
             self?.directPolling = false

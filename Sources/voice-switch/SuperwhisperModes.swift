@@ -75,7 +75,7 @@ public func superwhisperModeUsesLLM(_ wanted: String?, activeMode: String? = nil
     }
 }
 
-public func superwhisperAutoPasteDisabled(_ wanted: String?, modeJsons: [String]) -> Bool {
+public func superwhisperAutoPasteDisabled(_ wanted: String?, modeJsons: [String], forWakeMerge: Bool = false) -> Bool {
     guard let wanted, let key = resolveSuperwhisperModeKey(wanted, modeJsons: modeJsons) else { return false }
     let matching = modeJsons.compactMap { json -> [String: Any]? in
         guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
@@ -84,7 +84,29 @@ public func superwhisperAutoPasteDisabled(_ wanted: String?, modeJsons: [String]
     }
     guard matching.count == 1, let value = matching[0]["autoPaste"] as? NSNumber,
           CFGetTypeID(value) == CFBooleanGetTypeID() else { return false }
+    if forWakeMerge, matching[0]["translateToEnglish"] as? Bool == true || matching[0]["scriptEnabled"] as? Bool == true { return false }
     return !value.boolValue
+}
+
+public struct DirectMode: Equatable {
+    public let key: String
+    public let name: String
+    public let waitForLLM: Bool
+
+    public init?(_ wanted: String?, modeJsons: [String], preserveTranscriptModeNames: [String]? = nil) {
+        // Why: a recording identifies its mode by display name, which need not equal its key.
+        guard let wanted, let key = resolveSuperwhisperModeKey(wanted.trimmingCharacters(in: .whitespacesAndNewlines), modeJsons: modeJsons),
+              superwhisperAutoPasteDisabled(key, modeJsons: modeJsons, forWakeMerge: true),
+              let json = modeJsons.first(where: { jsonStringField($0, "key") == key }),
+              let name = jsonStringField(json, "name"), !name.allSatisfy(\.isWhitespace),
+              modeJsons.filter({ jsonStringField($0, "name") == name }).count == 1 else { return nil }
+        // Why: a raw prefix can undo redaction. Only explicitly trusted cleanup modes may rewrite text.
+        let usesLLM = superwhisperModeUsesLLM(key, modeJsons: modeJsons)
+        guard !usesLLM || protectedTranscriptModes(preserveTranscriptModeNames).contains(name) else { return nil }
+        self.key = key
+        self.name = name
+        waitForLLM = usesLLM
+    }
 }
 
 // Why: a size or similarity threshold misses one changed digit. Keep decimal points and signs significant.
@@ -144,31 +166,46 @@ public func protectedTranscriptModes(_ names: [String]?) -> Set<String> {
 /// onRun hears "started id=<run>" once per new run folder and "result id=<run> kind=<case>" when one is read, never the text.
 public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<String> = [], waitForLLM: Bool = false,
                         preserveTranscriptModeNames: [String]? = nil, transcriptReplacements: [String: String]? = nil,
-                        requireSingleRecording: Bool = false, restoreFocus: () async -> Void = {},
+                        requireSingleRecording: Bool = false, direct: (id: String, modeName: String)? = nil,
+                        expectedModeName: String? = nil, restoreFocus: () async -> Void = {},
                         onRetained: () -> Void = {},
                         onRun: (String) -> Void = { _ in }) async -> String? {
     let protected = protectedTranscriptModes(preserveTranscriptModeNames)
     var early: (id: String, text: String)?
     var seen: Set<String> = []
     var observedFolders: Set<String> = []
+    if let direct { observedFolders.insert(direct.id) }
+    let expectedMode = direct?.modeName ?? expectedModeName
+    let exclusive = requireSingleRecording || expectedMode != nil || !protected.isEmpty
     for poll in 0 ..< 300 {
         // Why: checking focus and the result together avoids a fixed two-second delay for a ready recording.
         if poll < 20 { await restoreFocus() }
         // Count folders across polls. A second writer may not have finished meta.json or may disappear.
         let folders = recordingFolders(in: dir, since: since, excluding: previousRuns)
-        if requireSingleRecording || !protected.isEmpty { observedFolders.formUnion(folders) }
+        if exclusive { observedFolders.formUnion(folders) }
         if observedFolders.count > 1 {
             onRun("multiple new recordings, result withheld")
             return nil
         }
         runs: for (name, meta, run) in superwhisperRuns(in: dir, folders: folders) {
             if seen.insert(name).inserted { onRun("started id=\(name)") }
+            if let expectedMode, run != .unjudged, meta["modeName"] as? String != expectedMode {
+                onRun("recording mode not confirmed, result withheld")
+                return nil
+            }
+            // Why: current Superwhisper writes a positive duration with an empty result before transcription finishes.
+            if direct != nil, meta["appVersion"] != nil, meta["roundTripTime"] == nil { continue }
             // Only trust this recording's mode. The active preference can change while processing.
             let matches = protected.contains(meta["modeName"] as? String ?? "")
             switch run {
             case .unjudged: continue
-            case .heardNothing: onRun("result id=\(name) kind=heardNothing"); return ""
+            case .heardNothing:
+                if direct != nil, meta["result"] as? String != "" { return nil }
+                onRun("result id=\(name) kind=heardNothing")
+                return ""
             case let .polished(text):
+                if direct != nil, !matches, (meta["llmResult"] as? String ?? "").isEmpty,
+                   waitForLLM || (meta["languageModelProcessingTime"] as? NSNumber)?.doubleValue ?? 0 > 0 { return nil }
                 if !protected.isEmpty, let original = meta["result"] as? String {
                     // Why: .polished already substituted the original for an empty rewrite.
                     let emptyRewrite = meta["llmResult"] as? String == ""
@@ -182,12 +219,19 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                     }
                     if !matches, (meta["llmResult"] as? String ?? "").isEmpty {
                         onRun("result id=\(name) kind=withheld")
-                        return ""
+                        return direct == nil ? "" : nil
                     }
                 }
                 onRun("result id=\(name) kind=polished")
                 return text
             case let .transcribed(text):
+                // Why: a completed direct run may have no rewrite. Only trusted cleanup modes can release raw text.
+                if direct != nil, matches, let elapsed = meta["roundTripTime"] as? NSNumber,
+                   CFGetTypeID(elapsed) != CFBooleanGetTypeID(), elapsed.doubleValue > 0 {
+                    onRetained()
+                    onRun("result id=\(name) kind=retained")
+                    return text
+                }
                 // Superwhisper pastes only at the language model's write; a run that can still paste is not
                 // done, whichever mode the dictation ran in. (Waiting used to need a temporary mode switch.)
                 let needsTransformation = !protected.isEmpty && !matches
@@ -196,7 +240,7 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                     return text
                 }
                 // The newest judged run is ours; an older finished run must not stand in while it waits.
-                if !requireSingleRecording && protected.isEmpty { early = (name, text) }
+                if !exclusive { early = (name, text) }
                 break runs
             }
         }
@@ -234,7 +278,7 @@ public enum SuperwhisperRun: Equatable {
     }
 }
 
-private func recordingFolders(in dir: String, since: Int, excluding previousRuns: Set<String>) -> [String] {
+public func recordingFolders(in dir: String, since: Int, excluding previousRuns: Set<String>) -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
     return names.filter { name in
         guard !previousRuns.contains(name), let t = Int(name), t >= since else { return false }

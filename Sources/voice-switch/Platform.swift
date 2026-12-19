@@ -7,8 +7,18 @@ public enum Platform {
         "open -g superwhisper://record"
     }
 
+    public static let superwhisperRoot: String = {
+        let legacy = "~/Documents/superwhisper"
+        let current = "~/superwhisper"
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: expandPath(legacy + "/modes")), fm.fileExists(atPath: expandPath(current + "/modes")) {
+            return current
+        }
+        return legacy
+    }()
+
     public static var defaultRecordingsDir: String {
-        "~/Documents/superwhisper/recordings"
+        superwhisperRoot + "/recordings"
     }
 
     public static var defaultConfigPath: String {
