@@ -45,7 +45,7 @@ Read every result, pass or fail, with the `/statechart` skill. It shows a violat
 
 ## Coverage record
 
-Sync commit: `cf9d18b` for every row (`win-port-fix-tray`: the launch-in-call hold, the `TrayHold` enum and `StartOrigin`; the model passed and a model copy without the launch-in-call hold failed `NoAutoStartInCall` at this commit).
+Sync commit: `e9798e9` for every row. A model copy without the launch-in-call hold fails `NoAutoStartInCall`.
 
 | Model action | Code | Status |
 |---|---|---|
@@ -67,7 +67,7 @@ Sync commit: `cf9d18b` for every row (`win-port-fix-tray`: the launch-in-call ho
 
 ## Does my change touch this?
 
-From the repo root, run `git diff cf9d18b -- dotnet/VoiceSwitch.Windows/Tray/ dotnet/VoiceSwitch.Windows/MicInUse.cs`. Look for any function in the coverage table, a new `RunCommandAsync` / `RunAsync` / `supervisor.*Async` caller, or anything that writes `hold`. A new caller is a new action: add it to the model before you trust a pass.
+From the repo root, run `git diff e9798e9 -- dotnet/VoiceSwitch.Windows/Tray/ dotnet/VoiceSwitch.Windows/MicInUse.cs`. Look for any function in the coverage table, a new `RunCommandAsync` / `RunAsync` / `supervisor.*Async` caller, or anything that writes `hold`. A new caller is a new action: add it to the model before you trust a pass.
 
 ## After the port lands
 

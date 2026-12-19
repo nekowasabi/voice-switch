@@ -5,7 +5,7 @@ description: Model-check (TLA+) that the macOS listener always records from a pl
 
 # Verify the mic priority and fallback (TLA+)
 
-The user unplugs the DJI Wireless Mic Rx often. Today one saved mic (`inputDeviceUID`) is kept and, when it is missing, `InputRoute.resolve` falls back to the built-in mic only. The adopted design (option 2) adds an ordered fallback list (`inputFallbackUIDs`, edited in a 予備マイク submenu) and shows which mic is in use. `MicFallback.tla` explores every order of the events below for the code as it is (`Current.cfg`) and for option 2 (`Design.cfg`).
+The user unplugs the DJI Wireless Mic Rx often. `InputRoute.resolve` takes the saved mic, then an ordered fallback list (`inputFallbackUIDs`, edited in a 予備マイク submenu), then the built-in mic. `MicFallback.tla` explores every order of the events below with that list (`Design.cfg`, the code) and with the list always empty (`Current.cfg`).
 
 ## Properties
 
@@ -20,11 +20,10 @@ The user unplugs the DJI Wireless Mic Rx often. Today one saved mic (`inputDevic
 
 Run them in this order. Item 1 comes first because the symptom is something the user hears and sees; a model pass does not replace it.
 
-1. **Real Mac, symptom (manual).** With the Rx chosen in the マイク menu and the webcam plugged in: unplug the Rx receiver, say the wake word, plug it back, say it again. Expected today: `~/Library/Logs/voice-switch.log` shows `input device <Rx UID> not found, falling back to MacBook Proのマイク` and the wake word works on the built-in mic. Expected with option 2 and the webcam as 予備 1: the fallback line names `Mic-j5 WebCam JVCU435`, and after re-plugging the next `input devices changed, restarting input` returns to the Rx. Record whether the wake word was recognized each time.
-2. **Fallback is visible in the log.** Every start on a device other than the saved mic must write one line naming the device it chose (today: the `falling back to` line in `Listener.start`). Option 2 must keep one such line per start that names the device and its rank, so a real run tells "Rx" from "fallback 1" from "built-in" without the menu.
-3. **Model, current code:** `sh .claude/skills/verify-mic-fallback/check.sh` → `== Current ==` ends with `Model checking completed. No error has been found.`.
-4. **Model, option 2:** the same run → `== Design ==` passes.
-5. **Implementation matches the model:** once option 2 is coded, re-map each Design-only part (the list in `Resolve`, `SetFallbacks`) to the new code and rerun. In particular, saving the fallback list must re-resolve through the same path as the device listener (`SetFallbacks` sets `devPending`); a list edit that waits for the next plug event fails MF-2.
+1. **Real Mac, symptom (manual).** With the Rx chosen in the マイク menu and the webcam plugged in: unplug the Rx receiver, say the wake word, plug it back, say it again. Expected with no fallback: `~/Library/Logs/voice-switch.log` shows `input device <Rx UID> not found, falling back to MacBook Proのマイク` and the wake word works on the built-in mic. Expected with the webcam as 予備 1: the fallback line names `Mic-j5 WebCam JVCU435`, and after re-plugging the next `input devices changed, restarting input` returns to the Rx. Record whether the wake word was recognized each time.
+2. **Fallback is visible in the log.** Every start on a device other than the saved mic must write one line naming the device it chose and its rank (the `falling back to` line in `Listener.start`), so a real run tells "Rx" from "fallback 1" from "built-in" without the menu.
+3. **Model:** `sh .claude/skills/verify-mic-fallback/check.sh` → `== Current ==` and `== Design ==` both end with `Model checking completed. No error has been found.`.
+4. **Implementation matches the model:** re-map every row of the coverage table after a change and rerun. In particular, saving the fallback list must re-resolve through the same path as the device listener (`SetFallbacks` sets `devPending`); a list edit that waits for the next plug event fails MF-2.
 
 ## Run
 
@@ -39,7 +38,7 @@ Read every result, pass or fail, with the `/statechart` skill: a violation as it
 
 ## Coverage record
 
-Sync commit: `c930389` (the model was last confirmed to describe the code at this commit, with option 2 implemented: the fallback list, config.json `microphones`, and the 1 s coalescing of device notices before `Listener.reroute`, which only lengthens `devPending`).
+Sync commit: `e9798e9` (the model was last confirmed to describe the code at this commit). The 1 s coalescing of device notices before `Listener.reroute` only lengthens `devPending`.
 
 | Model part | Code (Sources/voice-switch/MacApp.swift) |
 |---|---|
@@ -48,12 +47,14 @@ Sync commit: `c930389` (the model was last confirmed to describe the code at thi
 | `Resolve` | `InputRoute.resolve(candidates:)` with `Listener.candidates`: config.json `microphones` (names or UIDs) when set, else the saved mic then `Listener.fallbackUIDs` (UserDefaults `inputFallbackUIDs`); first plugged-in one, then the built-in mic, then the system default |
 | `Device` | `InputRoute.deviceID` (`defaultInputDeviceID()` for `.systemDefault`) |
 | `AttemptStart` | `Listener.attemptStart` → `start()`; failure sets `activeRoute = nil` and schedules the 10 s retry |
+| `StartOnce` | `Listener.start()` from `AppDelegate.reconcileListening(startError:)`: one try, and a throw pauses (`listeningPolicy.pause()`) |
+| `DefaultMoves` | the world, and `InputRoute.steerDefault` at the top of `start()`, which moves the default off an `ignoredMicrophones` device |
 | `Restart` | `Listener.restart()` (`halt(); attemptStart()`) |
 | `DeviceEvent` | the `kAudioHardwarePropertyDevices` / `DefaultInputDevice` listener block in `Listener.init` → `Listener.reroute` (`guard wanted, resolve != activeRoute`) |
 | `ConfigChange` | the `AVAudioEngineConfigurationChange` observer in `Listener.init` |
 | `Retry` | the 10 s closure in `Listener.attemptStart` (`if wanted, !running`) |
 | `Stall` | `Listener.checkStall` |
-| `Stop` / `Resume` | `Listener.stop()` / `Listener.startRetrying()` (pause menu and hotkey, Meet hold, `pauseWhenMicrophoneConnected`) |
+| `Stop` / `Resume` | `Listener.stop()` / `Listener.startRetrying()` when the Meet or `pauseWhenMicrophoneConnected` hold ends, `StartOnce` for launch, the pause menu and the hotkey |
 | `SelectDevice` | `AppDelegate.selectDevice` |
 | `SetFallbacks` | `AppDelegate.toggleFallback` (the 予備マイク submenu built in `menuNeedsUpdate`): saves the list, then `Listener.reroute`, the same path as `DeviceEvent` |
 
@@ -63,7 +64,7 @@ Assumptions: `start()` succeeds on a plugged-in device and throws on a missing o
 
 ## Does my change touch this?
 
-Run `git diff c930389 -- Sources/voice-switch/MacApp.swift` from the repo root and look for any function in the coverage table, anything that writes `Listener.wanted`, `running` or `activeRoute`, a new caller of `start()` / `attemptStart()`, or the new fallback list. A new caller of `start()` is a new action: add it to the model before trusting a pass.
+Run `git diff e9798e9 -- Sources/voice-switch/MacApp.swift` from the repo root and look for any function in the coverage table, anything that writes `Listener.wanted`, `running` or `activeRoute`, a new caller of `start()` / `attemptStart()`, or the new fallback list. A new caller of `start()` is a new action: add it to the model before trusting a pass.
 
 ## When it fails
 
@@ -81,6 +82,7 @@ Broken variants already seen failing:
 - Device listener never restarts (`IF FALSE THEN Restart` in `DeviceEvent`): `ValidMic` fails in Current — Rx unplugged, no configuration change, tap left on the missing device.
 - Saving the fallback list without re-resolving (`SetFallbacks` leaves `devPending`): `TopCandidate` fails in Design.
 - Built-in tried before the fallback list: `TopCandidate` fails in Design.
+- `StartOnce` keeps `wanted` after a throw (`wanted' = TRUE`): `ValidMic` fails in Design. With the system default chosen and no mic, the route is already "default" when a mic arrives, so the device notice restarts nothing and no retry is pending.
 
 ## Not covered
 
@@ -88,5 +90,6 @@ Broken variants already seen failing:
 - Whether the built-in mic is listed with the lid closed; whether the OS default can be an aggregate or other unlisted device.
 - The menu labels (使用中 / 未接続 / 停止中) and the HUD line on a change of device; only which device the tap reads is checked.
 - Windows (`WinMmCapture.EffectiveDevice`, `TraySettings.MicDevice`, `VoiceSwitchTrayContext.FollowDevice`).
+- A launch, resume or mic pick while no mic is plugged in ends paused with an error, and plugging a mic in later does not start listening. Both properties ask only about a listener that is `wanted`.
 - Timing: the 10 s retry, the stall backoff up to 320 s, and how long "unsettled" lasts are orderings only.
 - Two devices with the same UID, and fallback lists longer than two.

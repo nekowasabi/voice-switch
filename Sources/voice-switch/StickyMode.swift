@@ -1,4 +1,4 @@
-// Wake-word sticky delivery. Transitions match .claude/skills/verify-sticky-mode/StickyMode.tla.
+// Wake-word sticky delivery. tests/macos/StickyMode checks every state.
 // One tick is 60 seconds. At maxAge the armed or recording dictation is dropped.
 
 public enum StickyPhase: Hashable {
