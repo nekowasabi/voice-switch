@@ -7,8 +7,6 @@ description: Check that macOS sticky dictation (macOS.stickyWakeWords) pastes on
 
 Sticky mode remembers where the user was typing when a sticky wake word fired and delivers the text there later, even after the user moved on. The harm it must never do is put the sentence (and maybe Return) into whatever the user is looking at now.
 
-The previous model (StickyMode.tla, removed) checked only `stickyStep`. Its wrong-paste property could fail only in a deliberately broken config, and it never modelled the AX, tmux, and CGEvent steps, so it passed while the app pasted into the wrong tmux pane. This model is about those steps.
-
 ## Properties
 
 | Name | Plain sentence | Harm if broken |
@@ -22,7 +20,7 @@ The previous model (StickyMode.tla, removed) checked only `stickyStep`. Its wron
 ## Check items, in this order
 
 1. **Observe on the real Mac (a person does this).** Build and run the app (`make relaunch`), then: in a Ghostty or WezTerm tmux pane say a sticky wake word and a sentence, say the stop word, switch to another tmux pane. Expected: the text appears in the first pane, and the log (`make logs`) has `sticky: captured kind=tmux app=<bundle> pane=%N` then `sticky: tmux chars=… enter=…`. If the log says `kind=field` for a terminal, the capture fell back silently (finding F1) and the result of the next items does not describe this run. Repeat once in a native app (Notes): speak, switch to another app, expect the text in Notes or on the clipboard, never in the other app. Until a person has done this on the current commit, report the change as model-checked only.
-2. **Anchors.** `sh .claude/skills/verify-sticky-mode/anchors.sh` prints `ok` for every line of `anchors.tsv`. Each line is one guard in `Sources/voice-switch/MacApp.swift` or `PaneRoute.swift` that a model step stands for. A FAIL means the code no longer matches the model: read the change, update the model action and the anchor together, or treat the removed guard as a bug.
+2. **Anchors.** `sh .claude/skills/verify-sticky-mode/anchors.sh` prints `ok` for every line of `anchors.tsv`. Each line is one guard in `Sources/voice-switch/MacApp.swift` or `PaneRoute.swift` that a model step stands for. `order.tsv` lists anchors that must stay in that order (`python3 tests/test_model_anchors.py` checks it): the Muse recheck must run before the paste key. A FAIL means the code no longer matches the model: read the change, update the model action and the anchor together, or treat the removed guard as a bug.
 3. **Model.** `sh .claude/skills/verify-sticky-mode/check.sh` exhausts the state graph, including missing and ambiguous panes.
 4. **The model can fail.** Run `sh .claude/skills/verify-sticky-mode/break.sh`. Removing a frontmost-app or focus check violates `NeverWrongPaste`, removing the app allowlist violates `EnterOnlyAllowed`, and skipping the last approval check violates `NoStaleReturn`.
 5. **F1 regression.** `sh .claude/skills/verify-sticky-mode/finding.sh` must reproduce `NeverWrongPaste` with the unsafe field fallback explicitly restored.
@@ -45,6 +43,7 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 | `TmuxPaste` / `TmuxEnter` | `stickyPasteToPane` (`load-buffer`, `paste-buffer -p -d -t <pane>`), then `send-keys -t <pane> Enter` only if `session.enter` |
 | `Activate` | `_ = target.activate()` (may or may not bring the app forward) |
 | `Wait` | `guard await stickyFrontIs(session.pid), stickyFocusIs(session.pid, element)` |
+| between `Wait` and `Post` (Muse only) | `focusMuseComposer` clicks the captured composer, then `current()`, `stickyFocusIs` and `.museEmpty` are checked again before anything is pasted. The click itself is not modelled |
 | `Post` | `stickyDeliverField` から `stillTarget() && postKey(0x09, flags: .maskCommand)` を呼ぶ |
 | `Enter` | 送信許可と貼り付け結果を確認し、Return 直前に再び `stillTarget()` を検査する。Muse の下書きの変化は Swift の試験で扱う |
 | `Here` | CGEvent goes to `.cghidEventTap`, so it lands in the frontmost app's focused element, and in a terminal in the active tmux pane |
@@ -75,4 +74,4 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 | `tests/macos/StickyMode/main.swift` | `stickyCaptureKind`, `stickyStep`, `stickyMayPaste`, `stickyMayEnter`, `stickyAdvanceAge`, `stickyEnabled` in Sources/voice-switch/StickyMode.swift |
 | `verify.sh path` | the PATH the running VoiceSwitch.app inherited |
 
-Sync: `464db40` on `feat/sticky-mode` (verify.sh drive passed there on 2026-11-21). Move this forward only after confirming that the model table and `anchors.tsv` still describe the code at the new commit.
+Sync: `e9798e9` (verify.sh drive passed there). Move this forward only after confirming that the model table and `anchors.tsv` still describe the code at the new commit.

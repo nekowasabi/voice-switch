@@ -69,8 +69,8 @@ Init ==
     /\ wanted = FALSE /\ running = FALSE /\ route = None /\ active = None
     /\ silent = {} /\ watch = {} /\ devPending = FALSE /\ stale = FALSE
 
-Plug(d) ==
-    /\ d \notin conn /\ conn' = conn \cup {d}
+PlugOrMakeDefault(d) ==
+    /\ conn' = conn \cup {d}   \* d already plugged in: the default moves to it (System Settings, steerDefault in start())
     /\ dflt' \in (IF dflt = None THEN {d} ELSE {dflt, d})
     /\ devPending' = TRUE /\ Follow /\ stale' = TRUE
     /\ UNCHANGED <<send, cands, wanted, running, route, silent, watch>>
@@ -123,7 +123,7 @@ Resume ==
     /\ UNCHANGED <<conn, send, dflt, cands, silent, devPending>>
 
 Next ==
-    \/ \E d \in Mics : Plug(d) \/ Unplug(d) \/ Toggle(d)
+    \/ \E d \in Mics : PlugOrMakeDefault(d) \/ Unplug(d) \/ Toggle(d)
     \/ SetCands \/ DeviceEvent \/ Tick \/ Stop \/ Resume
 Spec == Init /\ [][Next]_vars
 

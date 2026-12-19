@@ -105,7 +105,7 @@ Replay the trace against the design text or the code, one action per step. If a 
 
 ## Coverage and sync
 
-Sync commit: 6be3ff4. Move it only after items 2 to 9 pass at the new commit and the table below names the code. (Until 2026-11-22 item 7 checked `scripts/changelogmemo-add` writing changelogmemo beside the changelog skill without a shared lock; it never passed reliably, and the script was replaced by the single-writer inbox.)
+Sync commit: e9798e9. Move it only after items 2 to 9 pass at the new commit and the table below names the code. (Until 2026-11-22 item 7 checked `scripts/changelogmemo-add` writing changelogmemo beside the changelog skill without a shared lock; it never passed reliably, and the script was replaced by the single-writer inbox.)
 
 | Model action | Design text | Code |
 |---|---|---|
@@ -114,7 +114,7 @@ Sync commit: 6be3ff4. Move it only after items 2 to 9 pass at the new commit and
 | `SendNow`, `Fix`, `Dismiss` | execution.md 画面 ([すぐ送る], [<name> に送る], the kind buttons, [取消], [送らない]) and 流れ 5; 作業依頼と送り先の候補 流れ 2 | cases `sendNow`, `fix` (both take the candidate index), `dismiss`; `TriageService.send(_:as:routeIndex:)` / `dismiss`, `TriagePanel` |
 | `SwitchDestination`, `Candidate`, `HeavyAt` | 作業依頼と送り先の候補 流れ 3 (猶予の間なら別の候補に替えられる、猶予が過ぎたら表示中の送り先に送る) and 5 (例外は送り先ごと) | case `(.pending, .switchDestination)` and `Rules.contains(_:at:)` / `isHeavy(_:at:)`; `TriageService.switchDestination` recomputes the new candidate's exceptions; `TriagePanel` 送り先を変更 |
 | `Start` (its `PreRecord` write), `Run`, `Record` | execution.md 流れ 6 and "送るのは既存の実行部分だけを通る" | cases `(.approved, .start)` (persist 送信中, then the `execute` effect), `run`, `record`; `TriageService.execute` calls `executeWakeAction` |
-| `Restart`, `Restore`, `Retry`, `ConfirmDone` | execution.md 流れ 7 and the `proposals.jsonl` row in 持ち主 | `restore`, case `.restart`, `retry`, `confirmDone`; `TriageService.start` reads `proposals.jsonl` (`TriageFiles.loadProposals`) |
+| `Restart`, `Restore`, `Retry`, `ConfirmDone` | execution.md 流れ 7 and the `proposals.jsonl` row in 持ち主 | `restore`, case `.restart`, `retry`, `confirmDone` (from `.unknown` and, since 13403d2, `.failed`); `TriageService.start` reads `proposals.jsonl` (`TriageFiles.loadProposals`) |
 | `Fail` | execution.md 流れ 6 (失敗) and 流れ 7 (最後の行が「失敗」なら確認に戻す) | case `(.executing, .fail)` and `retry` / `dismiss` from `.failed`; `TriageService.execute` passes `executeWakeAction`'s `onFailure` reason (`Platform.runCommand`: start error or exit status; `postAction`: HTTP status or no response; `Platform.runURLProcess`: the `open` result) to `.fail` and logs `triage: <id> failed <kind> <reason>`; `TriageService.review` lists `.failed`; `TriagePanel` shows 送信に失敗（理由）; `TriageFiles.loadProposals` reads an older `done` + `outcome: failed` row as `failed` |
 | `Crash`, `Done` | (model only) | `.crash` and `.done` exist so the reducer takes every model step; the app never sends them |
 
@@ -122,7 +122,7 @@ Code with no model action, and the item that checks it:
 
 | Code | Design text | Item |
 |---|---|---|
-| `TriageRequest` (`Sources/voice-switch/TriageRequest.swift`): the six-question body, `previous`, the heavy-route `verify_route` body | design.md "Jev への問い" and "状態" | 6 (`request`, `question hash`), 8 |
+| `TriageRequest` (`Sources/voice-switch/TriageRequest.swift`): the classification body, `previous`, the heavy-route `verify_route` body | design.md "Jev への問い" and "状態" | 6 (`request`, `question hash`), 8 |
 | `TriageSettings.init(from:)` in `Config.swift`: `dictation.triage.routes` takes the five kinds only, each one object or an array of candidates; `ConfigFile.reloadIfChanged` keeps the previous config | execution.md 設定 and 作業依頼と送り先の候補 設定 | 6 (`routes`), 8 |
 | `TriageProposal.routeExceptions` in `TriageFiles.swift`: rules 4 and 5 per `routeID`; `TriageProposal.routeIndex` / `routeName` in `proposals.jsonl` | execution.md 例外になる条件; 作業依頼と送り先の候補 流れ 4-5 | 6 (`exceptions`, `proposals`), 8; 2 (`destinations` (i), (j)) |
 | `scripts/mail-send`: Muse by mail through Mail.app, text passed to `osascript` as arguments | 作業依頼と送り先の候補 決めたこと 3 | 9, 8 |

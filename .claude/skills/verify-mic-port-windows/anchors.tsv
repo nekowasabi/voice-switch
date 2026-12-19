@@ -1,0 +1,3 @@
+Open	return EchoCancelledCapture.Open(pinned);
+PollCmd	if (snapshot.State == TrayState.Listening && WinMmCapture.CurrentDevice is { } current && current != effective)
+ExecReload	if (failed) { SetSnapshot(TrayState.Error, failure, null); return;

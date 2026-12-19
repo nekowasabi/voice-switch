@@ -63,6 +63,9 @@ Plug(d) == /\ d \notin conn /\ conn' = conn \cup {d}
 Unplug(d) == /\ d \in conn /\ conn' = conn \ {d} /\ watch' = watch \ {d}
              /\ dflt' \in (IF dflt # d THEN {dflt} ELSE IF conn' = {} THEN {None} ELSE conn')
              /\ UNCHANGED <<send, cands, st, snap, userOn, cur, silent, q>>
+\* The user picks another default recording device in Windows. Nothing tells the app; the next Poll compares it.
+DefaultMoves == /\ \E d \in conn \ {dflt} : dflt' = d
+                /\ UNCHANGED <<conn, send, cands, st, snap, userOn, cur, silent, watch, q>>
 Toggle(d) == /\ send' = IF d \in send THEN send \ {d} ELSE send \cup {d}
              /\ UNCHANGED <<conn, dflt, cands, st, snap, userOn, cur, silent, watch, q>>
 \* ObserveCompletionAsync: the run exits with an error (a lost device, a crash) at any moment.
@@ -114,7 +117,7 @@ Exec == /\ q # <<>> /\ q' = Tail(q)
         /\ UNCHANGED <<conn, send, dflt, cands, snap, silent>>
 
 Next == \/ \E d \in Mics : Plug(d) \/ Unplug(d) \/ Toggle(d)
-        \/ Fail \/ Apply \/ Poll \/ Zero \/ Return \/ UserPause \/ UserStart \/ SetCands \/ Exec
+        \/ DefaultMoves \/ Fail \/ Apply \/ Poll \/ Zero \/ Return \/ UserPause \/ UserStart \/ SetCands \/ Exec
 Spec == Init /\ [][Next]_vars
 
 \* Caught up: nothing queued, the menu shows the state, and the code's own poll, zero check and watchers have

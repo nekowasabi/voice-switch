@@ -1,0 +1,3 @@
+HudMac	: !$0.confirmed ? .listening
+HudWindows	: session.IsActive ? (Confirmed(session) ? recording : DictationPhase.Idle)
+Gate	} else if requireVoice && config.cfg.dictation?.echoCancellation != false && !voiceRecentlyActive() {
