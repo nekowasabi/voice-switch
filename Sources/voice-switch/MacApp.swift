@@ -2424,7 +2424,13 @@ final class Listener {
                 let atLimit = d.samples.count > Int((dc.maxSeconds ?? 60) * rate)
                 guard d.stop.shouldEnd(silent: silenceMs >= endSilence, atLimit: atLimit) else { continue }
                 let reason = atLimit ? "maxSeconds" : "\(silenceMs) ms silence"
-                MacDictationSession.trimSilence(&d.samples, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
+                // Why: はい was recognized at 300 ms but lost after trimming its quiet ending to 150 ms.
+                var trim = d.silentFrames
+                if !atLimit, d.wakeCapture != nil, config.cfg.minSpeechMs == nil,
+                   d.samples.count - trim * frameLen >= Int(Self.minVoiceSeconds * rate) {
+                    trim = min(trim, max(0, d.samples.count / frameLen - frames(ms: 300)))
+                }
+                MacDictationSession.trimSilence(&d.samples, frames: trim, minSpeechMs: config.cfg.minSpeechMs)
                 if !atLimit, !d.origin.isAutomatic, d.action == nil, d.sticky == nil, d.stop.alignPreroll, d.samples.count > frameLen {
                     d.samples.removeFirst(frameLen)
                 }
@@ -2792,10 +2798,7 @@ final class Listener {
         log("dictation session: end reason=\(token) \(d.origin.fields) seconds=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(d.samples.count) / rate)) \(sidField(d.sessionID))")
         // A wake word followed straight by the stop word leaves a few frames. Superwhisper returns nothing for them and
         // the 30 s wait holds the handoff lock, so the next wake dictation and every automatic session behind it stall.
-        // Why: a confirmed wake followed by はい can leave only 180 ms. Keep the stop-word guard unchanged.
-        let shortReply = d.wakeCapture != nil && token == "Silence"
-        let minimum = config.cfg.minSpeechMs ?? (shortReply ? Int(Self.minVoiceSeconds * 1000) : 300)
-        if d.samples.count < frames(ms: minimum) * frameLen {
+        if d.samples.count < frames(ms: config.cfg.minSpeechMs ?? 300) * frameLen {
             log("dictation dropped: audio shorter than minSpeechMs (\(d.samples.count * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
             return
         }
