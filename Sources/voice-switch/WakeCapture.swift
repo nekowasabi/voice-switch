@@ -68,7 +68,7 @@ final class WakeCapture {
         let merged = WakeMerge.merge(prefix: left, transcript: body, complete: complete)
         if !complete, merged == left + body,
            let full = await Self.recognize(lead: lead, body: samples, words: words, locale: locale), !full.isEmpty {
-            return WakeMerge.merge(prefix: full, transcript: body, complete: true)
+            return WakeMerge.retry(prefix: left, transcript: body, full: full)
         }
         return merged
     }

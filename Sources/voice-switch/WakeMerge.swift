@@ -54,6 +54,17 @@ package enum WakeMerge {
         return cut == prefix.endIndex ? unmatched : prefix[..<cut] + transcript
     }
 
+    package static func retry(prefix: String, transcript: String, full: String) -> String {
+        let candidate = merge(prefix: full, transcript: transcript, complete: true)
+        // Why: a failed full recognition can return just the tail or a short unrelated fragment.
+        let body = normalize(transcript)
+        let result = normalize(candidate)
+        if result.count < body.count || (result == body && !body.hasPrefix(normalize(prefix))) {
+            return prefix + transcript
+        }
+        return candidate
+    }
+
     private struct Part {
         let index: String.Index
         let value: String
