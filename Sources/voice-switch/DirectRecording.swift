@@ -82,20 +82,21 @@ final class DirectRecording: Sendable {
             return nil
         }
         guard await recoverSuperwhisperMode(target: target), state.withLock({ $0.stop != nil }) else { return nil }
-        let entered = await enterSuperwhisperMode(mode.key, target: target)
-        // Why: activeModeKey can outlive the effective mode after a Superwhisper relaunch.
-        if entered.requested && entered.previous == nil {
-            guard await switchSuperwhisperMode(mode.key, target: target) else { return nil }
+        // Why: restoring an auto-paste mode even two seconds after llmResult pasted the suffix a second time.
+        guard readSuperwhisperActiveMode() == mode.key else {
+            note("select the dedicated no-paste mode before dictating")
+            return nil
         }
+        // Why: activeModeKey can outlive the effective mode after a Superwhisper relaunch.
+        guard await switchSuperwhisperMode(mode.key, target: target) else { return nil }
         func modeConfirmed() -> Bool {
             readSuperwhisperActiveMode() == mode.key && DirectMode(mode.key, modeJsons: readSuperwhisperModeJsons(), preserveTranscriptModeNames: settings.protectedNames) == mode
         }
         let files = FileManager.default
         let existing = files.fileExists(atPath: dir) ? try? files.contentsOfDirectory(atPath: dir) : []
-        guard entered.requested, modeConfirmed(), let existing, micInUse(by: [bundle], failClosed: true) == nil,
+        guard modeConfirmed(), let existing, micInUse(by: [bundle], failClosed: true) == nil,
               state.withLock({ $0.stop != nil }) else {
             note("mode, folder or microphone not ready, or cancelled")
-            _ = await recoverSuperwhisperMode(target: target)
             return nil
         }
         let previous = Set(existing)
@@ -105,7 +106,6 @@ final class DirectRecording: Sendable {
         note("start requested wakeMs=\(elapsed(wake))")
         guard send("start") else {
             note("start failed")
-            _ = await recoverSuperwhisperMode(target: target)
             return nil
         }
         await restoreFocusIfSuperwhisper(target)
@@ -154,17 +154,10 @@ final class DirectRecording: Sendable {
                                      preserveTranscriptModeNames: settings.protectedNames,
                                      transcriptReplacements: settings.replacements, direct: (id, mode.name),
                                      restoreFocus: { await restoreFocusIfSuperwhisper(target) }, onRun: note)
-        guard let text else {
-            note("no trusted result, keeping temporary mode until recovery")
+        guard let text, modeConfirmed(), folders() == [id] else {
+            note("result, mode or recording not confirmed")
             return nil
         }
-        if entered.previous != nil, !text.isEmpty {
-            // Why: Superwhisper still pasted its suffix when auto-paste was restored immediately after llmResult.
-            try? await Task.sleep(for: .seconds(2))
-        }
-        let confirmed = modeConfirmed() && folders() == [id]
-        if entered.previous != nil { _ = await recoverSuperwhisperMode(target: target) }
-        guard confirmed else { note("mode changed, withholding result"); return nil }
         return text
     }
 }
