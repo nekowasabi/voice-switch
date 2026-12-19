@@ -42,6 +42,12 @@ struct DirectResultTests {
         try write("101", #"{"modeName":"整文","duration":1200,"result":"原文","llmResult":"整文済み"}"#)
         check(await awaitResult(in: direct, since: 100, excluding: ["100"], direct: expected) == "整文済み",
               "a matching direct recording ignores earlier captures")
+        check(await awaitResult(in: direct, since: 100, excluding: ["100"], expectedModeName: "整文") == "整文済み",
+              "file handoff accepts the dedicated no-paste mode without a direct recording ID")
+        check(await awaitResult(in: direct, since: 100, excluding: ["100"], expectedModeName: "別モード") == nil,
+              "file handoff never pastes again when another mode handled the recording")
+        check(await awaitResult(in: direct, since: 100, expectedModeName: "整文") == nil,
+              "a second recording prevents a local paste")
         check(await awaitResult(in: direct, since: 100, direct: expected) == nil, "a concurrent capture invalidates a direct result")
         check(await awaitResult(in: direct, since: 100, excluding: ["100"], direct: ("102", "整文")) == nil,
               "a different folder cannot stand in for a lost direct recording")
