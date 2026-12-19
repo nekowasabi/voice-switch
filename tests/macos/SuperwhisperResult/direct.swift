@@ -33,7 +33,8 @@ struct DirectResultTests {
         let settled = await awaitResult(in: direct, since: 100, direct: expected, restoreFocus: {
             polls += 1
             if polls == 2 {
-                try! write("101", #"{"modeName":"整文","duration":1200,"result":"確定","llmResult":"確定","appVersion":"test","roundTripTime":1200}"#)
+                do { try write("101", #"{"modeName":"整文","duration":1200,"result":"確定","llmResult":"確定","appVersion":"test","roundTripTime":1200}"#) }
+                catch { fatalError("cannot finalize test recording: \(error)") }
             }
         })
         check(settled == "確定", "direct recording stays in no-paste mode until processing completes")
