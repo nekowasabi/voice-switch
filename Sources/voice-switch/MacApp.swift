@@ -3021,7 +3021,21 @@ func micInUse(by bundleIDs: [String], failClosed: Bool = false) -> String? {
     guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr else { return failClosed ? "microphone status unavailable" : nil }
     var procs = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
     guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &procs) == noErr else { return failClosed ? "microphone status unavailable" : nil }
+    let bundleID = { (proc: AudioObjectID) -> String? in
+        var bundle: Unmanaged<CFString>?
+        var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var bundleAddr = address(kAudioProcessPropertyBundleID)
+        guard AudioObjectGetPropertyData(proc, &bundleAddr, 0, nil, &bundleSize, &bundle) == noErr else { return nil }
+        return bundle?.takeRetainedValue() as String?
+    }
+    var known = processBundles.withLock { $0 }.filter { procs.contains($0.key) }
+    // An unreadable ID is kept as "" and read again once that process records, so failClosed still sees it.
+    for proc in procs where known[proc] == nil { known[proc] = bundleID(proc) ?? "" }
+    processBundles.withLock { $0 = known }
     for proc in procs {
+        // Why: each read is a synchronous coreaudiod round trip, and polls asked every audio process several times
+        // a second. A process object's bundle ID never changes, so an app we do not watch needs no further read.
+        if let bundle = known[proc], !bundle.isEmpty, !bundleIDs.contains(bundle) { continue }
         var running: UInt32 = 0
         var runningSize = UInt32(MemoryLayout<UInt32>.size)
         var runAddr = address(kAudioProcessPropertyIsRunningInput)
@@ -3030,11 +3044,7 @@ func micInUse(by bundleIDs: [String], failClosed: Bool = false) -> String? {
             continue
         }
         guard running != 0 else { continue }
-        var bundle: Unmanaged<CFString>?
-        var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-        var bundleAddr = address(kAudioProcessPropertyBundleID)
-        guard AudioObjectGetPropertyData(proc, &bundleAddr, 0, nil, &bundleSize, &bundle) == noErr,
-              let id = bundle?.takeRetainedValue() as String? else {
+        guard let id = bundleID(proc) else {
             if failClosed { return "microphone process unavailable" }
             continue
         }
@@ -3054,6 +3064,7 @@ func micInUse(by bundleIDs: [String], failClosed: Bool = false) -> String? {
 }
 
 
+private let processBundles = OSAllocatedUnfairLock(initialState: [AudioObjectID: String]())
 private let micPollQueue = DispatchQueue(label: "mic-poll", qos: .utility)
 
 /// micInUse for the timers: they run while paused too, and a stuck coreaudiod must not freeze the menu through them.
