@@ -21,16 +21,6 @@ Users reported the mic HUD staying on screen for good after dictating (2026-10-2
 
 過去の実機確認（今回の再実行ではない）：`../verify-voice-switch-mac` の定常雑音音源では、再調整ありで `dictation vad: floor rebased floor=0.0010->0.0080 threshold=0.0240` の後に `hud: hidden` が続き、新しいセッションが開かなかった。再調整なしでは `ended by maxSeconds` の直後に再開するセッションが続いた。
 
-**以下は A 案より前の表示規則で得た反例。現在の表示式での失敗証拠ではない。**
-
-1. The listener (re)starts: a new `Segmenter(cfg:)` has `floor = 0.001`, so the threshold is `vadMinRMS` (0.005), below the room noise.
-2. Noise frames read as speech (`isSpeech`), so the idle path opens an automatic session (`dictation session: automatic`, `-> session opened`, `halMs=0`).
-3. The open utterance passes `maxSeconds + hangover`, so `Segmenter.push` emits `.head` and starts skipping. The dictation branch never looks at `.head`, so `rebaseFloorAfterNoWake` is not called, and `seg.adaptFloor` is false while dictating.
-4. No non-speech frame ever comes, so the session ends only by `maxSeconds` (`dictation ended by maxSeconds`, then `dropped: automatic audio had no speech`).
-5. On the next frame the idle path sees noise as speech again and reopens a session. The utterance is still open and already skipping, so no new `.head` reaches the idle path. Back to step 3, with the HUD showing the mic glyph throughout.
-
-過去の別の反例では、`.head` がセッション開始と同じフレームに来ると、開始処理の `continue` により処理されなかった。このため録音分岐内の `.head` だけを見る修正も、旧表示式では失敗した。
-
 ## Run
 
 ```sh
@@ -69,7 +59,7 @@ Run `git diff 8a1e7c0 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/
 
 ## When it fails
 
-1. Read the trace with `/statechart` and retell it as steps in code words, as in "Status" above.
+1. Read the trace with `/statechart` and retell it as steps in code words.
 2. Check each step against the code it names. If every step is something the code can do, it is a real bug: report it with that story and the harm. Do not weaken the property, narrow the room further, or remove a path.
 3. If a step is something the code cannot do, the model is wrong: fix the model to match the code, and say what you changed.
 
