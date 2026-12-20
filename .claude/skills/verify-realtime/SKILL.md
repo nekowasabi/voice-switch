@@ -1,6 +1,6 @@
 ---
 name: verify-realtime
-description: macOS版VoiceSwitchの自動録音、Superwhisperのリアルタイム表示、トグル確定、連続貼り付け、履歴とHUDを実機で検証する。
+description: macOS版VoiceSwitchの自動録音、Superwhisperのリアルタイム表示、トグル確定とCmd+J確定、連続貼り付け、履歴とHUD、貼り付け先アプリの種類を実機で検証する。
 ---
 
 # VoiceSwitch の実機検証
@@ -15,12 +15,20 @@ description: macOS版VoiceSwitchの自動録音、Superwhisperのリアルタイ
 
 ## Drive
 
-[検証一覧](../../../verify/realtime/README.md)に従い、下記を順に単独で実行する。各回で一時設定とジャーナルを作り、ビルド済みアプリを起動、待受ログを確認後にテキストエディットで再生する。マイクに再生音が届くよう試験設定だけエコー抑制を切る。
+[検証一覧](../../../verify/realtime/README.md)と[経路 × アプリの種類の地図](features/README.md)に従い、下記を順に単独で実行する。各回で一時設定とジャーナルを作り、ビルド済みアプリを起動、待受ログを確認後にテキストエディットで再生する。マイクに再生音が届くよう試験設定だけエコー抑制を切る。
 
 ```sh
 .claude/skills/verify-realtime/verify.py repeat
-VS_TEST_IME=com.justsystems.inputmethod.atok36.Japanese .claude/skills/verify-realtime/verify.py history
+.claude/skills/verify-realtime/verify.py history
+.claude/skills/verify-realtime/verify.py cmdj
+VS_TEST_IME=com.justsystems.inputmethod.atok36.Japanese .claude/skills/verify-realtime/verify.py opaque
 ```
+
+`opaque` は文字の役割を見せない試験用の欄（`opaque.swift`）に貼る。4 回走る: Cmd+J で終える、停止語で終える、ボタンが前面で断られる、Superwhisper を止めて結果が無いときに手元の本文を貼る（終わったら Superwhisper を開き直す）。`VS_OPAQUE_TRIALS="stop blocked"` で回を選べる。`VS_TEST_IME` を渡すと、その日本語入力を選んだまま走る。
+
+音声は出力音量 40（ふだんの声の大きさ）で再生する。80 は近所に響くので使わない。試験の設定は小声モード（`whisperMode`、`vadMinRMS` 0.005）で聞く。試験中はキーボードとマウスに触れない。端末を使っていると前面が端末に戻り、「試験の窓が前面に来ない」で止まる。
+
+`cmdj` は終了の合図に本物の Cmd+J を押す。Hammerspoon が起動していて、`~/Library/Logs/hammerspoon-cmdj.log` に記録していることが前提。貼り付け先の欄の種類は、音声を使わずに `swift .claude/skills/verify-realtime/axprobe.swift` で測る（読むだけ）。
 
 WezTerm はウィンドウを一つにして、ローカル tmux に接続しておく。セッション名は `tmux list-clients -F "#{client_session}"` で確認する。例は `VS_TEST_SESSION=wezterm .claude/skills/verify-realtime/verify.py wezterm`。シェルを介さず入力をファイルに保存する専用ペインを作り、終了時に元のウィンドウに戻して試験ペインだけを閉じる。試験中は入力しない。複数モードの activationApps に WezTerm がある場合は意図しない自動切り替えに注意する。
 
@@ -34,4 +42,4 @@ WezTerm はウィンドウを一つにして、ローカル tmux に接続して
 
 ## Helpers
 
-`verify.py` が下記の補助プログラムを実行する。単独での確認には `swift .claude/skills/verify-realtime/windows.swift doctor` を使う。
+`verify.py` が下記の補助プログラムを実行する。単独での確認には `swift .claude/skills/verify-realtime/windows.swift doctor` を使う。`axprobe.swift` は各アプリの前面の欄の種類を表にする。`timeline.py --since <時刻>` は発話ごとの時系列表を出す。
