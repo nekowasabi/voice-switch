@@ -3498,7 +3498,7 @@ final class HUD {
         panel.displayIfNeeded()
         // Why: the log line above is written before drawing; this one says the pill really reached the screen.
         if changed {
-            log("hud: shown \(view.label) visible=\(panel.isVisible) occluded=\(!panel.occlusionState.contains(.visible)) renderMs=\(Int((ProcessInfo.processInfo.systemUptime - began) * 1000))")
+            log("hud: shown \(view.label) renderMs=\(Int((ProcessInfo.processInfo.systemUptime - began) * 1000))")
         }
     }
 }
