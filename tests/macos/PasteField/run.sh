@@ -7,7 +7,7 @@ swiftc -module-name voice_switch Sources/voice-switch/PasteField.swift tests/mac
 "${work}/paste-field"
 # Every refusal in pasteDictation names its reason in the log: the only bare "return false" is inside refuse().
 sed -n '/^func pasteDictation/,/^}/p' Sources/voice-switch/MacApp.swift > "${work}/paste.swift"
-silent=$(grep -c 'return false' "${work}/paste.swift" || true)
+silent=$(awk '/return false/ { n++ } END { print n + 0 }' "${work}/paste.swift")
 if [ "${silent}" != 1 ] || ! grep -q 'func refuse' "${work}/paste.swift"; then
     echo "FAIL pasteDictation has ${silent} 'return false' lines; every refusal must go through refuse(reason)"
     exit 1
