@@ -3076,7 +3076,8 @@ func micInUse(by bundleIDs: [String], failClosed: Bool = false) -> String? {
     var known = processBundles.withLock { $0 }.filter { procs.contains($0.key) }
     // An unreadable ID is kept as "" and read again once that process records, so failClosed still sees it.
     for proc in procs where known[proc] == nil { known[proc] = bundleID(proc) ?? "" }
-    processBundles.withLock { $0 = known }
+    let seen = known
+    processBundles.withLock { $0 = seen }
     for proc in procs {
         // Why: each read is a synchronous coreaudiod round trip, and polls asked every audio process several times
         // a second. A process object's bundle ID never changes, so an app we do not watch needs no further read.

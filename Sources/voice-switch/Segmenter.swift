@@ -84,8 +84,9 @@ public struct Segmenter {
     public var isSkipping: Bool { skipping }
 
     static let stopWindowLimit = 3 * Int(rate)
-    /// Below this a frame is a muted or starting device, not a room (-80 dBFS).
-    static let liveRoomRMS: Float = 0.0001
+    /// Below this a frame is a muted or starting device, not a room: one 16-bit step (-90 dBFS).
+    /// Why not higher: whisper mode must still learn a very quiet room (tests/parity fixture whisper, 0.00005).
+    static let liveRoomRMS: Float = 0.00003
 
     public func stopWindow(for sampleCount: Int, closed: Int? = nil) -> (count: Int, rolling: Bool) {
         guard sampleCount > Self.stopWindowLimit else { return (closed ?? sampleCount, false) }

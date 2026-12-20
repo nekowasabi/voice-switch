@@ -209,7 +209,7 @@ public sealed class Segmenter
         lastRms = rms;
         var speech = rms > Threshold;
         // Why: mirrors Segmenter.swift liveRoomRMS; a muted or starting device must not pull the floor to zero.
-        if (!speech && AdaptFloor && rms >= 0.0001f)
+        if (!speech && AdaptFloor && rms >= 0.00003f)
         {
             var weight = QuietRoom && rms < floor ? 0.2f : 0.05f;
             floor = floor * (1 - weight) + rms * weight;
