@@ -208,7 +208,8 @@ public sealed class Segmenter
         var rms = MathF.Sqrt(frame.Aggregate(0f, (sum, sample) => sum + sample * sample) / frame.Length);
         lastRms = rms;
         var speech = rms > Threshold;
-        if (!speech && AdaptFloor)
+        // Why: mirrors Segmenter.swift liveRoomRMS; a muted or starting device must not pull the floor to zero.
+        if (!speech && AdaptFloor && rms >= 0.00003f)
         {
             var weight = QuietRoom && rms < floor ? 0.2f : 0.05f;
             floor = floor * (1 - weight) + rms * weight;

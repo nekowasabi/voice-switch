@@ -59,6 +59,18 @@ final class DirectRecording: Sendable {
 
     private static let bundle = "com.superduper.superwhisper"
 
+    /// Superwhisper's on-screen windows big enough to be its recorder, so a new one marks the recorder opening.
+    private static func windowIDs() -> Set<Int> {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [] }
+        let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundle).map(\.processIdentifier))
+        return Set(list.compactMap { window -> Int? in
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pids.contains(pid),
+                  let id = window[kCGWindowNumber as String] as? Int, let bounds = window[kCGWindowBounds as String] as? [String: Double],
+                  bounds["Width"] ?? 0 >= 60, bounds["Height"] ?? 0 >= 25 else { return nil }
+            return id
+        })
+    }
+
     private static func send(_ command: String) -> Bool {
         (try? openSuperwhisperURL("superwhisper://record/\(command)", wait: true)) == true
     }
@@ -82,14 +94,15 @@ final class DirectRecording: Sendable {
             note("previous recording is still in flight")
             return nil
         }
-        guard await recoverSuperwhisperMode(target: target), state.withLock({ $0.stop != nil }) else { return nil }
+        guard await recoverSuperwhisperMode(target: target) else { note("earlier mode not restored"); return nil }
+        guard state.withLock({ $0.stop != nil }) else { note("cancelled before start"); return nil }
         // Why: restoring an auto-paste mode even two seconds after llmResult pasted the suffix a second time.
         guard settings.selectDedicated || readSuperwhisperActiveMode() == mode.key else {
             note("select the dedicated no-paste mode before dictating")
             return nil
         }
         // Why: activeModeKey can outlive the effective mode after a Superwhisper relaunch.
-        guard await switchSuperwhisperMode(mode.key, target: target) else { return nil }
+        guard await switchSuperwhisperMode(mode.key, target: target) else { note("mode \(mode.key) not selected"); return nil }
         func modeConfirmed() -> Bool {
             readSuperwhisperActiveMode() == mode.key && DirectMode(mode.key, modeJsons: readSuperwhisperModeJsons(), preserveTranscriptModeNames: settings.protectedNames) == mode
         }
@@ -103,13 +116,27 @@ final class DirectRecording: Sendable {
         let previous = Set(existing)
         let since = Int(Date().timeIntervalSince1970) - 1
         func folders() -> [String] { recordingFolders(in: dir, since: since, excluding: previous) }
+        let windowsBefore = windowIDs()
         let requested = ProcessInfo.processInfo.systemUptime
-        note("start requested wakeMs=\(elapsed(wake))")
+        note("start requested wakeMs=\(elapsed(wake)) windowsBefore=\(windowsBefore.count)")
         guard send("start") else {
             note("start failed")
             return nil
         }
+        note("start sent requestMs=\(elapsed(requested))")
+        // Why: the user judges a recording by Superwhisper's window, which no other log line observes (2026-12-20).
+        Task.detached(priority: .utility) {
+            while ProcessInfo.processInfo.systemUptime - requested < 15 {
+                if !windowIDs().subtracting(windowsBefore).isEmpty {
+                    log("direct recording: window visible requestMs=\(Int((ProcessInfo.processInfo.systemUptime - requested) * 1000)) \(sidField(sessionID))")
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            log("direct recording: window not seen within 15 s \(sidField(sessionID))")
+        }
         await restoreFocusIfSuperwhisper(target)
+        note("focus restored requestMs=\(elapsed(requested))")
         var id: String?
         let deadline = ContinuousClock.now + .seconds(10)
         while ContinuousClock.now < deadline {
@@ -119,7 +146,7 @@ final class DirectRecording: Sendable {
                     note("microphone active wakeMs=\(elapsed(wake)) requestMs=\(elapsed(requested))")
                 }
                 let current = folders()
-                if current.count == 1 { id = current.first; break }
+                if current.count == 1 { id = current.first; note("recording folder found requestMs=\(elapsed(requested))"); break }
                 // Why: during cold launch Superwhisper can ignore stop until its recording folder exists.
                 if current.count > 1 { break }
             }

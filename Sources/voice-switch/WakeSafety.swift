@@ -279,6 +279,11 @@ public struct PasteSafety {
     }
 
     public var allowsPaste: Bool { targetFocused && plainTextField && compositionClear && clipboardRestorable && inputUnchanged }
+    /// Names of the failed conditions, for the log line of a refused paste.
+    public var refusal: String {
+        [targetFocused ? nil : "targetFocused", plainTextField ? nil : "plainTextField", compositionClear ? nil : "compositionClear",
+         clipboardRestorable ? nil : "clipboardRestorable", inputUnchanged ? nil : "inputUnchanged"].compactMap { $0 }.joined(separator: ",")
+    }
 }
 
 public struct NoWakeWordConfig: Decodable {
