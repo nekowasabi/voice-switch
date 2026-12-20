@@ -6,7 +6,7 @@
 #   sh tests/lint/ratchet.sh            check every tool
 #   sh tests/lint/ratchet.sh --update   rewrite the baselines from the current tree
 # A missing tool, or a tool version other than the one in the baseline header, prints UNVERIFIED and
-# continues; with CI=true it fails.
+# continues; with CI=true it fails. Swift on another version is also compared with the merge base.
 set -eu
 cd "$(dirname "$0")/../.."
 lint=tests/lint
@@ -102,18 +102,49 @@ compare() {
   fi
 }
 
+# swift_diagnostics <package path> <build path> <log> sets rc to the build's exit code.
+# Fresh build path: an up-to-date build recompiles nothing and prints no warnings.
+# Collects without -warnings-as-errors, which stops at VoiceSwitchCore before voice-switch compiles.
+swift_diagnostics() {
+  rc=0
+  swift build --package-path "$1" --build-path "$2" -Xswiftc -strict-concurrency=complete \
+      -Xswiftc -diagnostic-style=llvm -Xswiftc -no-color-diagnostics > "$3" 2>&1 || rc=$?
+}
+
+# Why: Xcode sets the Swift version, so a machine on another one only printed UNVERIFIED, and three changes met
+# their strict-concurrency warnings first in CI (c7161aa, 2a20d83, f415c95). The merge base is built with this
+# machine's compiler, and a diagnostic the change adds on top of it fails here.
+swift_against_base() {
+  base=$(git merge-base HEAD origin/main 2> /dev/null) || { echo "UNVERIFIED swift: no origin/main to compare with"; return; }
+  mkdir "${work}/base"
+  git archive -o "${work}/base.tar" "${base}"
+  tar -xf "${work}/base.tar" -C "${work}/base"
+  swift_diagnostics "${work}/base" "${work}/swift-build-base" "${work}/swift-base.log"
+  if [ "${rc}" != 0 ]; then echo "UNVERIFIED swift: the merge base does not build with this compiler"; return; fi
+  # cd -P: the compiler prints physical paths, and normalize strips the current directory from them.
+  (cd -P "${work}/base" && normalize swift "${work}/swift-base.log") > "${work}/swift-base.keys"
+  LC_ALL=C sort "${work}/swift-base.keys" > "${work}/swift.base"
+  LC_ALL=C comm -13 "${work}/swift.base" "${work}/swift.now" > "${work}/swift.added"
+  if [ -s "${work}/swift.added" ]; then
+    echo "FAIL swift: this change adds diagnostics (against the merge base, with this machine's compiler; fix them):"
+    sed 's/^/  + /' "${work}/swift.added"; status=1
+  else
+    echo "PASS swift against the merge base (this machine's compiler; CI checks the pinned version)"
+  fi
+}
+
 swift_lint() {
   command -v swift > /dev/null || { unverified swift "swift not found"; return; }
   swift --version > "${work}/swift.version" 2>&1
   ver=$(grep -m 1 'Swift version' "${work}/swift.version")
-  # Fresh build path: an up-to-date build recompiles nothing and prints no warnings.
-  # Collects without -warnings-as-errors, which stops at VoiceSwitchCore before voice-switch compiles.
-  if ! swift build --build-path "${work}/swift-build" -Xswiftc -strict-concurrency=complete \
-      -Xswiftc -diagnostic-style=llvm -Xswiftc -no-color-diagnostics > "${work}/swift.log" 2>&1; then
+  swift_diagnostics . "${work}/swift-build" "${work}/swift.log"
+  if [ "${rc}" != 0 ]; then
     echo "FAIL swift: swift build failed"; if ! grep -E ': error: ' "${work}/swift.log"; then tail -n 30 "${work}/swift.log"; fi
     status=1; return
   fi
   compare swift "${ver}" "${work}/swift.log"
+  want=$(sed -n 1p "${lint}/swift-baseline.txt")
+  if [ "${update}" = 0 ] && [ "${CI:-}" != true ] && [ "${want}" != "# ${ver}" ]; then swift_against_base; fi
 }
 
 python_lint() {
