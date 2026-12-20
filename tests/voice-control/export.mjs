@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const ids = ['AudioGate', 'EchoTail', 'PlaybackCheck', 'ReferenceGap', 'Trigger', 'MuseRoute',
-    'TargetPreparation', 'TargetPlayback', 'TargetDelivery', 'StickyDelivery', 'SessionHandoff']
+    'TargetPreparation', 'TargetPlayback', 'TargetDelivery', 'StickyDelivery', 'SessionHandoff', 'DictationOutput']
 if (process.argv.length !== 3) throw Error('node tests/voice-control/export.mjs <新しい出力ディレクトリ>')
 const output = resolve(process.argv[2])
 mkdirSync(output)
