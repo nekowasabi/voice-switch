@@ -17,7 +17,8 @@ if CommandLine.arguments.last == "doctor" {
     let source = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
     let id = unsafeBitCast(TISGetInputSourceProperty(source, kTISPropertyInputSourceID), to: CFString.self)
     print("layout", id, "screen", CGPreflightScreenCaptureAccess(), "accessibility", AXIsProcessTrusted())
-    exit(id as String == "com.apple.keylayout.ABC" && CGPreflightScreenCaptureAccess() && AXIsProcessTrusted() ? 0 : 1)
+    // Why: a selected Japanese input method no longer blocks a paste (2026-12-20), so the layout is printed, not required.
+    exit(CGPreflightScreenCaptureAccess() && AXIsProcessTrusted() ? 0 : 1)
 }
 let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as! [[String:Any]]
 for w in windows {

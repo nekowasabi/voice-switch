@@ -113,6 +113,7 @@ fi
 step "swift playback echo canceller" sh tests/macos/PlaybackEchoCanceller/run.sh
 step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
 step "swift HUD view" sh tests/macos/HudView/run.sh
+step "swift paste field" sh tests/macos/PasteField/run.sh
 step "swift pane triage (DeliveredNotListed)" sh tests/macos/PaneTriage/run.sh
 step "swift wake action triage (unsent action reopened)" sh tests/macos/WakeActionTriage/run.sh
 step "swift voice target (simulated field and send key)" sh tests/macos/VoiceTarget/run.sh

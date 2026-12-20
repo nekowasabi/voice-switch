@@ -11,6 +11,7 @@ let coreSources = [
     "MacDictationSession.swift",
     "Macrowhisper.swift",
     "PaneRoute.swift",
+    "PasteField.swift",
     "Platform.swift",
     "PlaybackEchoCanceller.swift",
     "SecretLog.swift",
