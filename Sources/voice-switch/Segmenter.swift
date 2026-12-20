@@ -84,6 +84,8 @@ public struct Segmenter {
     public var isSkipping: Bool { skipping }
 
     static let stopWindowLimit = 3 * Int(rate)
+    /// Below this a frame is a muted or starting device, not a room (-80 dBFS).
+    static let liveRoomRMS: Float = 0.0001
 
     public func stopWindow(for sampleCount: Int, closed: Int? = nil) -> (count: Int, rolling: Bool) {
         guard sampleCount > Self.stopWindowLimit else { return (closed ?? sampleCount, false) }
@@ -112,7 +114,9 @@ public struct Segmenter {
         lastWasEnergy = rms > threshold
         let speech = lastWasEnergy || voice
         // Track the noise floor only while quiet, so speech does not raise it.
-        if !speech && adaptFloor {
+        // Why: after some starts the mic delivers near-digital silence for a moment. The floor followed it down to
+        // 0.00007, and room noise then read as one voice for 50-105 s (2026-12-20 01:27, 02:10, 02:16).
+        if !speech && adaptFloor && rms >= Self.liveRoomRMS {
             let weight: Float = quietRoom && rms < floor ? 0.2 : 0.05
             floor = floor * (1 - weight) + rms * weight
         }

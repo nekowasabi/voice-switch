@@ -385,7 +385,11 @@ func selectPasteMode(_ wanted: String) async {
 
 /// Clipboard + Cmd+V into the wake-time app. Used when mode auto-paste is off and pane did not take it.
 func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String? = nil) -> Bool {
-    guard AXIsProcessTrusted(), let target, let idle = MacInputActivity.idleSeconds(), idle >= 1 else { return false }
+    // Why: a refused paste used to leave only "delivery: failed", with no way to tell which guard refused it.
+    guard AXIsProcessTrusted(), let target, let idle = MacInputActivity.idleSeconds(), idle >= 1 else {
+        log("paste: refused trusted=\(AXIsProcessTrusted()) target=\(target?.bundleIdentifier ?? "none") idle=\(MacInputActivity.idleSeconds().map { String(format: "%.2f", $0) } ?? "unknown")")
+        return false
+    }
     let lastInput = ProcessInfo.processInfo.systemUptime - idle
     if target.bundleIdentifier == "com.github.wez.wezterm" {
         // Why: WezTerm exposes a window, not an editable AX field. Never paste to a different pane or press Enter.
@@ -393,6 +397,10 @@ func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String?
               activeWezTermPane(target) == pane,
               macPasteSafety(target: target, lastInput: lastInput, verifiedPane: true).allowsPaste else { return false }
         return stickyPasteToPane(pane, text)
+    }
+    // Why: a newline pasted into a terminal can run the line as a command.
+    if target.bundleIdentifier == ghosttyBundleID, text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) {
+        log("paste: refused control characters target=\(ghosttyBundleID)"); return false
     }
     guard target.activate(), NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else { return false }
     let pb = NSPasteboard.general
@@ -409,7 +417,8 @@ func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String?
         }
         snapshot.append(values)
     }
-    guard macPasteSafety(target: target, lastInput: lastInput).allowsPaste else { return false }
+    let safety = macPasteSafety(target: target, lastInput: lastInput)
+    guard safety.allowsPaste else { log("paste: refused \(safety.refusal) target=\(target.bundleIdentifier ?? "unknown")"); return false }
     pb.clearContents()
     let copied = pb.setString(text, forType: .string)
     let owned = pb.changeCount
@@ -438,6 +447,8 @@ func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String?
     return true
 }
 
+private let ghosttyBundleID = "com.mitchellh.ghostty"
+
 func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval, verifiedPane: Bool = false) -> PasteSafety {
     let app = AXUIElementCreateApplication(target.processIdentifier)
     var focused: CFTypeRef?
@@ -455,6 +466,10 @@ func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval, verif
                     && AXUIElementGetAttributeValueCount(app, kAXWindowsAttribute as CFString, &count) == .success && count == 1
             } else if status == .success, let subrole = subrole as? String {
                 plain = ["AXTextField", "AXTextArea"].contains(role as? String ?? "") && subrole != "AXSecureTextField"
+            } else if target.bundleIdentifier == ghosttyBundleID, status != .success, role as? String == "AXTextArea" {
+                // Why: Ghostty's terminal surface is a text area with no subrole and a read-only value, so the rule
+                // below refused every paste there (2026-12-20 02:35:10). pasteDictation keeps control characters out.
+                plain = true
             } else if status == .attributeUnsupported, role as? String == "AXTextArea" {
                 // Why: TextEdit exposes no subrole. Require a writable text area, never an unidentified text field.
                 var writable = DarwinBoolean(false)
@@ -1011,8 +1026,17 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         let modes = readSuperwhisperModeJsons()
         if superwhisperAutoPasteDisabled(mode, modeJsons: modes) {
             // Why: a finish key can promote an automatic recording to a file handoff in the no-paste wake mode.
-            guard let dedicated = DirectMode(mode, modeJsons: modes, preserveTranscriptModeNames: cfg.preserveTranscriptModeNames),
-                  readSuperwhisperActiveMode() == dedicated.key else { return .notDispatched }
+            guard let dedicated = DirectMode(mode, modeJsons: modes, preserveTranscriptModeNames: cfg.preserveTranscriptModeNames) else {
+                log("superwhisper handoff: not dispatched, paste mode \(mode) is not a unique no-paste mode \(sidField(sessionID))"); return .notDispatched
+            }
+            // Why: a recording started with Superwhisper's own key left its auto-paste mode active, and the finish key
+            // then ended an automatic recording with no paste and no log line (2026-12-20). The switch is sent even when
+            // the stored key already matches: at 02:12:53 the key read input while Superwhisper ran its auto-paste mode.
+            await selectPasteMode(mode)
+            // Gate on the read after the switch: a file opened in an auto-paste mode would be pasted by Superwhisper too.
+            guard readSuperwhisperActiveMode() == dedicated.key else {
+                log("superwhisper handoff: not dispatched, active mode \(readSuperwhisperActiveMode() ?? "unknown") is not \(dedicated.key) \(sidField(sessionID))"); return .notDispatched
+            }
             localPaste = dedicated
         } else {
             await selectPasteMode(mode)
@@ -1115,7 +1139,9 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     if let localPaste {
         guard readSuperwhisperActiveMode() == localPaste.key,
               DirectMode(localPaste.key, modeJsons: readSuperwhisperModeJsons(),
-                         preserveTranscriptModeNames: cfg.preserveTranscriptModeNames) == localPaste else { return .noResult }
+                         preserveTranscriptModeNames: cfg.preserveTranscriptModeNames) == localPaste else {
+            log("file handoff: result withheld, active mode \(readSuperwhisperActiveMode() ?? "unknown") is not \(localPaste.key) \(sidField(sessionID))"); return .noResult
+        }
         let delivery = await deliverWithoutAutoPaste(id: sessionID, text: result, origin: origin, generation: historyGeneration,
                                                      policy: transcriptPolicy, target: target, pane: pane, current: stillCurrent)
         log("file handoff: delivery=\(delivery?.rawValue ?? "none") \(sidField(sessionID))")
@@ -1290,6 +1316,7 @@ enum Hotkeys {
         var shortcuts: [(Shortcut, Command)] = []
         var swallowUp: Set<Int64> = [] // keyUps of swallowed presses, so superwhisper never sees half a press
         var loggedMissing: Set<String> = []
+        var passCancel = false
     }
 
     static let state = OSAllocatedUnfairLock(initialState: State())
@@ -1304,7 +1331,9 @@ enum Hotkeys {
         let defaults = UserDefaults(suiteName: "com.superduper.superwhisper")
         let keys = [("KeyboardShortcuts_toggleRecording", Command.finish), ("KeyboardShortcuts_cancelRecording", .cancel)]
         // superwhisper stores a shortcut only once the user changes it; its default cancel, Escape, is never written.
-        let read = keys.prefix(finishOnly ? 1 : 2).map {
+        // Why: an automatic recording opens on any sound, so its cancel key must still reach the app in front. Before
+        // 2026-12-20 the key was ignored there, and a recording nobody confirmed held the listener for up to 60 s.
+        let read = keys.map {
             (key: $0.0, command: $0.1, shortcut: defaults?.string(forKey: $0.0).flatMap(parseShortcut) ?? ($0.1 == .cancel ? escape : nil))
         }
         let shortcuts = read.compactMap { r in r.shortcut.map { ($0, r.command) } }
@@ -1312,6 +1341,7 @@ enum Hotkeys {
         let newlyMissing = state.withLock { st in
             st.shortcuts = shortcuts
             st.keys = RecordingKeys(wake: notify)
+            st.passCancel = finishOnly
             defer { st.loggedMissing.formUnion(missing) }
             return missing.filter { !st.loggedMissing.contains($0) }
         }
@@ -1380,6 +1410,7 @@ enum Hotkeys {
             if st.swallowUp.contains(code), autorepeat { return (true, nil) }
             guard st.keys.active, type == .keyDown,
                   let (_, command) = st.shortcuts.first(where: { $0.0 == pressed }) else { return (false, nil) }
+            if command == .cancel, st.passCancel { return (false, st.keys.request(command)) }
             st.swallowUp.insert(code)
             return (true, st.keys.request(command))
         }
@@ -1970,6 +2001,8 @@ final class Listener {
     struct Dictation {
         var samples: [Float]
         var wakeCapture: WakeCapture?
+        /// Frames a confirmed automatic recording spent with each direct-recording condition false, for the end log.
+        var directMisses: [String: Int] = [:]
         var terminalPane: String?
         var targetPlayback = TargetPlayback.clear
         var targetPrefix: [Float]?
@@ -2397,12 +2430,21 @@ final class Listener {
                     log("dictation session: automatic confirmed by agreed words \(sidField(d.sessionID))")
                 }
                 // Why: start only after local word agreement and voice checks. The mic cannot filter other speakers.
-                if d.origin.rule == .autoB, d.confirmed, d.wakeCapture == nil, d.checks.sourceReady,
-                   !Replay.enabled, config.cfg.macOS?.wakeMerge == true, config.cfg.macOS?.autoWakeMerge == true,
-                   speakerEval == nil, speaking, !playbackActive,
-                   !NoWakePolicy.belowMinHandoff(sampleCount: NoWakePolicy.activeSampleCount(d.samples), rate: rate, options: dc.noWakeWord),
-                   (try? SpeechGate.voicedWindows(d.samples)) ?? 0 >= 2, WakeCapture.supports(dc) {
-                    d.wakeCapture = WakeCapture(config: config.cfg, cfg: dc, target: d.target, sessionID: d.sessionID, lead: [])
+                if d.origin.rule == .autoB, d.confirmed, d.wakeCapture == nil, !Replay.enabled {
+                    // Why: 2026-12-20 direct recording stopped starting with no log line saying which condition failed.
+                    let misses = [("sourceReady", !d.checks.sourceReady),
+                                  ("wakeMerge", config.cfg.macOS?.wakeMerge != true || config.cfg.macOS?.autoWakeMerge != true),
+                                  // Why: playback no longer blocks it (user decision 2026-12-20). Superwhisper then hears the
+                                  // speaker too, which the user accepted; before, any browser audio forced the file handoff.
+                                  ("speakerEval", speakerEval != nil), ("speaking", !speaking),
+                                  ("minHandoff", NoWakePolicy.belowMinHandoff(sampleCount: NoWakePolicy.activeSampleCount(d.samples), rate: rate, options: dc.noWakeWord)),
+                                  ("voicedWindows", ((try? SpeechGate.voicedWindows(d.samples)) ?? 0) < 2),
+                                  ("supports", !WakeCapture.supports(dc))].filter(\.1).map(\.0)
+                    if misses.isEmpty {
+                        d.wakeCapture = WakeCapture(config: config.cfg, cfg: dc, target: d.target, sessionID: d.sessionID, lead: [])
+                    } else {
+                        for miss in misses { d.directMisses[miss, default: 0] += 1 }
+                    }
                 }
                 if d.origin.isAutomatic, d.checks.sourceReady, let speakerEval, !d.speakerConfirmed, !speakerCheck.pending {
                     let thresholdSamples = d.speakerCheckedSamples == 0 ? Int(rate * 1.5) : d.speakerCheckedSamples + Int(rate * 1.2)
@@ -2856,6 +2898,9 @@ final class Listener {
         guard localHistoryState.withLock({ $0.generation == d.captureGeneration }) else { return }
         let token = finishReasonToken(reason)
         DictationJournal.note(d.sessionID, endReason: token, recordingSeconds: Double(d.samples.count) / rate, focus: d.target.map(DictationJournal.focus(of:)))
+        if d.wakeCapture == nil, !d.directMisses.isEmpty {
+            log("direct recording: not started, frames blocked \(d.directMisses.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " ")) \(sidField(d.sessionID))")
+        }
         log("dictation session: end reason=\(token) \(d.origin.fields) seconds=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(d.samples.count) / rate)) \(sidField(d.sessionID))")
         // A wake word followed straight by the stop word leaves a few frames. Superwhisper returns nothing for them and
         // the 30 s wait holds the handoff lock, so the next wake dictation and every automatic session behind it stall.
@@ -3413,8 +3458,10 @@ final class HUD {
     private func render(hideNow: Bool = false) {
         shown += 1
         let view = hudView(phase: phase, delivery: delivery, notice: notice)
+        let changed = view?.label != loggedLabel
+        let began = ProcessInfo.processInfo.systemUptime
         // A HUD the user reported missing leaves no other trace, so each visible change is logged.
-        if view?.label != loggedLabel {
+        if changed {
             loggedLabel = view?.label
             log("hud: \(view.map { "\($0.label)" } ?? "hidden") phase=\(phase) delivery=\(delivery.map { "\($0)" } ?? "-")")
         }
@@ -3443,11 +3490,15 @@ final class HUD {
         }
         // Follow the focused window even when the pointer remains on another display.
         let screen = NSScreen.main ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
-        guard let area = screen?.visibleFrame else { return }
+        guard let area = screen?.visibleFrame else { log("hud: not shown, no screen"); return }
         let size = NSSize(width: 64, height: 40)
         panel.setFrame(NSRect(x: area.midX - size.width / 2, y: area.maxY - size.height - 12, width: size.width, height: size.height), display: true)
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
+        // Why: the log line above is written before drawing; this one says the pill really reached the screen.
+        if changed {
+            log("hud: shown \(view.label) visible=\(panel.isVisible) occluded=\(!panel.occlusionState.contains(.visible)) renderMs=\(Int((ProcessInfo.processInfo.systemUptime - began) * 1000))")
+        }
     }
 }
 
