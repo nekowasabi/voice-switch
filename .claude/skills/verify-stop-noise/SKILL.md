@@ -52,10 +52,10 @@ description: macOSの停止語が一瞬オレンジ表示になって録音に�
 
 ## 同期記録
 
-同期コミット `1b249f75e4feb669bf8450bf9b794fb137414434`。対象は `Sources/voice-switch/` 以下。
+同期コミット `02d78d7`。対象は `Sources/voice-switch/` 以下。
 
 - `Segmenter.swift` の `threshold`、`isSpeech`、`push`、`stopWindow`。窓は長い発話の末尾に限定。
-- `Transcript.swift` の `stopWordStart`、`MacDictationSession.swift` の `StopWordMatch.init`、`StopWordCheck` の `shouldProbe/start/receive/sileroTail/possibleTransient/observeFrame/resumeSpeech/noteSilero/shouldPreview/cut/mayBeResuming`。
+- `Transcript.swift` の `stopWordStart` と `stopWordIndex`、`MacDictationSession.swift` の `StopWordMatch.init`、`StopWordCheck` の `shouldProbe/start/receive/sileroTail/possibleTransient/observeFrame/resumeSpeech/noteSilero/shouldPreview/cut/mayBeResuming`。
 - 呼び出し順の照合先は `MacApp.swift` の `finishStop`、`stopCheck.take`、`onset`、`stopCheck.submit`。音声判定の照合先は `SpeechGate.swift` の `SileroStream.push`。この2ファイルは直接コンパイル対象外。
 
 変更後は同期コミットとの差分で、音量と声の扱い、判定順、結果受領時刻、窓の基準、代替経路を確認する。実際に到達不能な反例なら入力生成を直し、到達可能なら製品側の問題として報告する。仕様変更時は利用者が守りたい性質を再確認し、壊し版と実機の再検証後に限り同期コミットを更新する。未同期の変更には /maintain-formal-verification-skill を使う。
