@@ -386,23 +386,25 @@ func selectPasteMode(_ wanted: String) async {
 /// Clipboard + Cmd+V into the wake-time app. Used when mode auto-paste is off and pane did not take it.
 func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String? = nil) -> Bool {
     // Why: a refused paste used to leave only "delivery: failed", with no way to tell which guard refused it.
-    guard AXIsProcessTrusted(), let target, let idle = MacInputActivity.idleSeconds(), idle >= 1 else {
-        log("paste: refused trusted=\(AXIsProcessTrusted()) target=\(target?.bundleIdentifier ?? "none") idle=\(MacInputActivity.idleSeconds().map { String(format: "%.2f", $0) } ?? "unknown")")
+    func refuse(_ why: String) -> Bool {
+        log("paste: refused \(why) target=\(target?.bundleIdentifier ?? "none")")
         return false
+    }
+    guard AXIsProcessTrusted(), let target, let idle = MacInputActivity.idleSeconds(), idle >= 1 else {
+        return refuse("trusted=\(AXIsProcessTrusted()) idle=\(MacInputActivity.idleSeconds().map { String(format: "%.2f", $0) } ?? "unknown")")
     }
     let lastInput = ProcessInfo.processInfo.systemUptime - idle
     if target.bundleIdentifier == "com.github.wez.wezterm" {
         // Why: WezTerm exposes a window, not an editable AX field. Never paste to a different pane or press Enter.
-        guard let pane, !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
-              activeWezTermPane(target) == pane,
-              macPasteSafety(target: target, lastInput: lastInput, verifiedPane: true).allowsPaste else { return false }
-        return stickyPasteToPane(pane, text)
+        guard let pane else { return refuse("wezterm: no tmux pane was recorded at the wake") }
+        guard activeWezTermPane(target) == pane else { return refuse("wezterm: the active pane is not the wake-time pane") }
+        let safety = macPasteSafety(target: target, lastInput: lastInput, verifiedPane: true).safety
+        guard safety.allowsPaste else { return refuse("wezterm: \(safety.refusal)") }
+        return stickyPasteToPane(pane, PasteField.oneLine(text)) || refuse("wezterm: tmux did not take the paste")
     }
-    // Why: a newline pasted into a terminal can run the line as a command.
-    if target.bundleIdentifier == ghosttyBundleID, text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) {
-        log("paste: refused control characters target=\(ghosttyBundleID)"); return false
+    guard target.activate(), NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else {
+        return refuse("the app did not come to the front")
     }
-    guard target.activate(), NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier else { return false }
     let pb = NSPasteboard.general
     let previous = pb.pasteboardItems ?? []
     var snapshot: [[NSPasteboard.PasteboardType: Data]] = []
@@ -410,17 +412,19 @@ func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String?
     for item in previous {
         var values: [NSPasteboard.PasteboardType: Data] = [:]
         for type in item.types {
-            guard let data = item.data(forType: type) else { return false }
+            guard let data = item.data(forType: type) else { return refuse("clipboard: \(type.rawValue) cannot be read back, so it could not be restored") }
             bytes += data.count
-            guard bytes <= 8 * 1024 * 1024 else { return false }
+            guard bytes <= 8 * 1024 * 1024 else { return refuse("clipboard: over 8 MB, too large to restore") }
             values[type] = data
         }
         snapshot.append(values)
     }
-    let safety = macPasteSafety(target: target, lastInput: lastInput)
-    guard safety.allowsPaste else { log("paste: refused \(safety.refusal) target=\(target.bundleIdentifier ?? "unknown")"); return false }
+    // Why: the field is read after the app is in front; a background app reports a stale or missing focus.
+    let (safety, field) = macPasteSafety(target: target, lastInput: lastInput)
+    log("paste: field role=\(field.role ?? "-") subrole=\(field.subrole ?? "-") writable=\(field.valueSettable) composing=\(field.markedTextLength) secureInput=\(IsSecureEventInputEnabled()) target=\(target.bundleIdentifier ?? "unknown")")
+    guard safety.allowsPaste else { return refuse(safety.refusal) }
     pb.clearContents()
-    let copied = pb.setString(text, forType: .string)
+    let copied = pb.setString(field.textToPaste(text), forType: .string)
     let owned = pb.changeCount
     func restore() {
         guard pb.changeCount == owned else { return }
@@ -432,12 +436,13 @@ func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String?
         pb.clearContents()
         if !items.isEmpty { pb.writeObjects(items) }
     }
-    guard copied, macPasteSafety(target: target, lastInput: lastInput).allowsPaste,
+    let last = macPasteSafety(target: target, lastInput: lastInput).safety
+    guard copied, last.allowsPaste,
           let source = CGEventSource(stateID: .hidSystemState),
           let down = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: true),
           let up = CGEvent(keyboardEventSource: source, virtualKey: 0x09, keyDown: false) else {
         restore()
-        return false
+        return refuse(copied ? last.allowsPaste ? "the paste key could not be made" : last.refusal : "clipboard: the text could not be written")
     }
     down.flags = .maskCommand
     up.flags = .maskCommand
@@ -447,46 +452,53 @@ func pasteDictation(_ text: String, target: NSRunningApplication?, pane: String?
     return true
 }
 
-private let ghosttyBundleID = "com.mitchellh.ghostty"
+/// Holds a paste back while keys or the pointer are in use, instead of losing it (PasteWait).
+func waitForPasteIdle() async {
+    var waited = 0.0
+    while case .wait(let seconds) = PasteWait.next(idleSeconds: MacInputActivity.idleSeconds(), waited: waited) {
+        if waited == 0 { log("paste: waiting for input to go quiet") }
+        try? await Task.sleep(for: .seconds(seconds + 0.05))
+        waited += seconds + 0.05
+    }
+}
 
-func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval, verifiedPane: Bool = false) -> PasteSafety {
-    let app = AXUIElementCreateApplication(target.processIdentifier)
-    var focused: CFTypeRef?
-    var plain = false
-    if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
-       let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
-        let element = focused as! AXUIElement
+/// The paste conditions, plus what the app shows for the element that has the keyboard (nil or false when unreadable).
+func macPasteSafety(target: NSRunningApplication, lastInput: TimeInterval, verifiedPane: Bool = false) -> (safety: PasteSafety, field: PasteField) {
+    var field = PasteField(role: nil, subrole: nil, valueSettable: false)
+    var shown: CFTypeRef?
+    if AXUIElementCopyAttributeValue(AXUIElementCreateApplication(target.processIdentifier), kAXFocusedUIElementAttribute as CFString, &shown) == .success,
+       let shown, CFGetTypeID(shown) == AXUIElementGetTypeID() {
+        let element = shown as! AXUIElement
         var role: CFTypeRef?
         var subrole: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role) == .success {
-            let status = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
-            if verifiedPane {
-                var count = 0
-                plain = status == .success && role as? String == "AXWindow" && subrole as? String == "AXStandardWindow"
-                    && AXUIElementGetAttributeValueCount(app, kAXWindowsAttribute as CFString, &count) == .success && count == 1
-            } else if status == .success, let subrole = subrole as? String {
-                plain = ["AXTextField", "AXTextArea"].contains(role as? String ?? "") && subrole != "AXSecureTextField"
-            } else if target.bundleIdentifier == ghosttyBundleID, status != .success, role as? String == "AXTextArea" {
-                // Why: Ghostty's terminal surface is a text area with no subrole and a read-only value, so the rule
-                // below refused every paste there (2026-12-20 02:35:10). pasteDictation keeps control characters out.
-                plain = true
-            } else if status == .attributeUnsupported, role as? String == "AXTextArea" {
-                // Why: TextEdit exposes no subrole. Require a writable text area, never an unidentified text field.
-                var writable = DarwinBoolean(false)
-                plain = AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &writable) == .success && writable.boolValue
-            }
-        }
+        var writable = DarwinBoolean(false)
+        _ = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+        _ = AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subrole)
+        var marked: CFTypeRef?
+        var range = CFRange()
+        if AXUIElementCopyAttributeValue(element, "AXTextInputMarkedRange" as CFString, &marked) == .success, let marked,
+           CFGetTypeID(marked) == AXValueGetTypeID() { AXValueGetValue(marked as! AXValue, .cfRange, &range) }
+        field = PasteField(role: role as? String, subrole: subrole as? String,
+                           valueSettable: AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &writable) == .success && writable.boolValue,
+                           markedTextLength: range.length)
+    }
+    var plain = field.acceptsText
+    if verifiedPane {
+        // WezTerm shows a window, not a field: the caller checked the tmux pane, so require the app's single window.
+        var count = 0
+        plain = field.role == "AXWindow" && field.subrole == "AXStandardWindow"
+            && AXUIElementGetAttributeValueCount(AXUIElementCreateApplication(target.processIdentifier), kAXWindowsAttribute as CFString, &count) == .success && count == 1
     }
     var compositionClear = false
     if let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
        let property = TISGetInputSourceProperty(source, kTISPropertyInputSourceType) {
         let type = unsafeBitCast(property, to: CFString.self)
-        compositionClear = CFEqual(type, kTISTypeKeyboardLayout)
+        compositionClear = field.compositionClear(keyboardLayout: CFEqual(type, kTISTypeKeyboardLayout))
     }
     let currentInput = MacInputActivity.idleSeconds().map { ProcessInfo.processInfo.systemUptime - $0 }
-    return PasteSafety(targetFocused: NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier,
+    return (PasteSafety(targetFocused: NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier,
         plainTextField: plain && !IsSecureEventInputEnabled(), compositionClear: compositionClear,
-        clipboardRestorable: true, inputUnchanged: currentInput.map { abs($0 - lastInput) < 0.02 } ?? false)
+        clipboardRestorable: true, inputUnchanged: currentInput.map { abs($0 - lastInput) < 0.02 } ?? false), field)
 }
 
 /// superwhisper transcribes the file. Wake-word audio switches to `dictation.pasteMode` when set (else keeps the active
@@ -976,6 +988,7 @@ private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin,
         case .sendFailed, .skippedNoBody: return .history
         case .notRouted:
             // Why: `current` is not Sendable; check it here, right before the hop to the main actor.
+            await waitForPasteIdle()
             let still = current()
             let pasted = await MainActor.run { still && pasteDictation(text, target: target, pane: pane) }
             return .reached(.paste, delivered: pasted)
@@ -2843,20 +2856,23 @@ final class Listener {
         await transcribeToHistory(d, generation: generation)
     }
 
-    private func transcribeToHistory(_ d: Dictation, generation: Int) async {
-        let historyGeneration = d.historyGeneration
+    /// origin and stopWords differ from the recording's own when the user ended an automatic recording by hand.
+    @discardableResult
+    private func transcribeToHistory(_ d: Dictation, generation: Int, origin: WakeOrigin? = nil, stopWords: [String] = []) async -> JournalDelivery? {
+        let historyGeneration = d.historyGeneration, origin = origin ?? d.origin
         do {
             let transcript = try await transcribe(d.samples, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
-            guard localHistoryState.withLock({ $0.generation == generation }) else { return }
-            log("dictation recognition: complete id=\(takeRecognitionId()) \(d.origin.fields) \(sidField(d.sessionID))")
-            let text = transcript.runs.map(\.text).joined()
-            if d.origin.isAutomatic || d.action != nil {
+            guard localHistoryState.withLock({ $0.generation == generation }) else { return nil }
+            log("dictation recognition: complete id=\(takeRecognitionId()) \(origin.fields) \(sidField(d.sessionID))")
+            let heard = transcript.runs.map(\.text).joined()
+            let text = stopWords.isEmpty ? heard : WakeMerge.withoutStop(heard, words: stopWords)
+            if origin.isAutomatic || d.action != nil {
                 // Why: an unverified action may be recovered locally, never redirected to another recipient.
                 DictationJournal.note(d.sessionID, delivery: d.action == nil ? .history : .action)
-                DictationHistory.shared.add(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy)
-                return
+                DictationHistory.shared.add(id: d.sessionID, text: text, origin: origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy)
+                return nil
             }
-            await deliverThenJournal(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy) {
+            return await deliverThenJournal(id: d.sessionID, text: text, origin: origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy) {
                 if let sticky = d.sticky {
                     func current() -> Bool {
                         localHistoryState.withLock { $0.generation == generation } && DictationHistory.shared.generation == historyGeneration
@@ -2865,10 +2881,11 @@ final class Listener {
                     if sticky.state.deliveries == 0 && (Task.isCancelled || !current()) { return nil }
                     return sticky.journalDelivery
                 }
+                await waitForPasteIdle()
                 let target = d.target
                 return .reached(.paste, delivered: await MainActor.run { pasteDictation(text, target: target) })
             }
-        } catch { log("local history transcription failed") }
+        } catch { log("local history transcription failed"); return nil }
     }
 
     private func deliverMerged(_ d: Dictation, capture: WakeCapture, stopWords: [String], origin: WakeOrigin) async -> JournalDelivery? {
@@ -2879,9 +2896,25 @@ final class Listener {
         }
         guard let text = await capture.finish(d.samples, stopWords: stopWords),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, current() else {
-            if d.origin.isAutomatic, current() { await transcribeToHistory(d, generation: generation) }
             log("wake merge: no verified result \(sidField(d.sessionID))")
-            return nil
+            guard current() else { return nil }
+            switch MergeFallback.afterFailedMerge(explicitFinish: !origin.isAutomatic) {
+            case .paste:
+                // Why: Superwhisper can take 40 s to give up (09:02:41). Pasting then must not pull the wake-time app
+                // back in front of whatever the user moved on to; the text stays in the history instead.
+                let pid = target?.processIdentifier
+                guard await MainActor.run(body: { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }) else {
+                    log("wake merge: the wake-time app is no longer in front, keeping the text in the history \(sidField(d.sessionID))")
+                    await transcribeToHistory(d, generation: generation)
+                    return nil
+                }
+                let delivery = await transcribeToHistory(d, generation: generation, origin: origin, stopWords: stopWords)
+                log("wake merge: pasted what voice-switch heard, delivery=\(delivery?.rawValue ?? "none") \(sidField(d.sessionID))")
+                return delivery
+            case .history:
+                await transcribeToHistory(d, generation: generation)
+                return nil
+            }
         }
         if origin.isAutomatic {
             DictationJournal.note(d.sessionID, delivery: .history)
