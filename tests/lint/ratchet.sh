@@ -18,7 +18,7 @@ status=0
 
 RUFF_VERSION=0.14.9
 PYRIGHT_VERSION=1.1.407
-SHELLCHECK_VERSION=0.11.0
+SHELLCHECK_VERSION=$(sed -n 's/^shellcheck = "\(.*\)"$/\1/p' mise.toml)
 
 unverified() { # tool reason
   if [ "${CI:-}" = true ]; then
