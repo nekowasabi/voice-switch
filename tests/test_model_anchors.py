@@ -1,4 +1,4 @@
-"""A TLA+ model rests on a few lines of code (anchors.tsv in its skill: name<TAB>text). When one changes, the model may
+"""A TLA+ model rests on a few lines of code (anchors.tsv beside it, in its skill or tests/voice-control: name<TAB>text). When one changes, the model may
 describe code that no longer exists and still pass, so this fails until the model and the anchor are updated together.
 order.tsv beside it (before<TAB>after, anchor names in the same file) fails when two separately anchored steps swap."""
 
@@ -15,7 +15,8 @@ def squeeze(text):
 
 def stale_anchors(root):
     stale = []
-    for table in sorted(root.glob(".claude/skills/verify-*/anchors.tsv")):
+    # Why tests/voice-control too: DictationOutput.tla stayed on old code twice with no check failing (73adba5, b91c3a9).
+    for table in sorted(root.glob(".claude/skills/verify-*/anchors.tsv")) + sorted(root.glob("tests/voice-control/anchors.tsv")):
         covers = [line.split()[0] for line in table.with_name("covers.txt").read_text(encoding="utf-8").splitlines() if line.strip()]
         code = "\0".join(squeeze((root / path).read_text(encoding="utf-8")) for path in sorted(set(covers)))
         at = {}

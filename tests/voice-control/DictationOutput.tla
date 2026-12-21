@@ -81,13 +81,13 @@ Busy ==
 
 \* deliverMerged: WakeCapture.finish returns text only while the no-paste mode is still confirmed.
 \* Without text, MergeFallback pastes what voice-switch heard for a promoted recording (history when the
-\* wake-time app left the front and the recording began automatically); one that ended by itself is saved.
+\* wake-time app left the front: transcribeToHistory gets historyOnly, b91c3a9); one that ended by itself is saved.
 DirectFinish ==
     /\ phase = "delivering" /\ direct /\ phase' = "done"
     /\ \E pasted \in Pastes, moved \in BOOLEAN :
         out' = IF ~Promoted THEN "history"
                ELSE IF mode = "nopaste" /\ Hazard # "noresult" THEN pasted
-               ELSE IF moved /\ start = "auto" THEN "history" ELSE pasted
+               ELSE IF moved THEN "history" ELSE pasted
     /\ UNCHANGED <<start, direct, end, mode, armed, mashed>>
 
 \* handoff before the file is opened. A promoted recording needs the no-paste mode: the fix selects it,
