@@ -18,7 +18,7 @@
 
 - 結果が届く前の 1 秒にキーやマウスの入力があれば、静かになるまで最大 5 秒待ってから貼る。以前は断って履歴にだけ残した（04:15:53 の実例）。
 - 断るときは必ず `paste: refused <理由>` をログに残す。貼る直前には `paste: field role=… writable=… secureInput=…` を残す。
-- Superwhisper が直接録音していて、Cmd+J か停止語で終えたのに結果が無いときは、voice-switch が自分で聞き取った本文を貼る。無音で終えたときは履歴だけに残す。結果を待つ間に利用者が別のアプリへ移っていたときも、元のアプリを前面に戻さず、履歴だけに残す（ログは `wake merge: the wake-time app is no longer in front`。`tests/macos/PasteField/run.sh` が見る）。録音をファイルで渡す経路で結果が無いときは、貼らず履歴にも残らない（モデル DictationOutput の noresult）。
+- Superwhisper が直接録音していて、Cmd+J か停止語で終えたのに結果が無いときは、voice-switch が自分で聞き取った本文を貼る。起動語で始めた録音は、無音で終えたときも貼る。自動で始めた録音を無音で終えたときは履歴だけに残す。結果を待つ間に利用者が別のアプリへ移っていたときも、元のアプリを前面に戻さず、履歴だけに残す（ログは `wake merge: the wake-time app is no longer in front`。`tests/macos/PasteField/run.sh` が見る）。録音をファイルで渡す経路で結果が無いときは、貼らず履歴にも残らない（モデル DictationOutput の noresult）。
 
 以前は「文字の欄だと証明できた要素だけ貼る」規則だった。ウェブ、Electron、独自描画のアプリは打てる欄でも証明できる情報を見せないので、今は「秘密と、打てないと分かる場所だけ断る」規則にしてある。
 
