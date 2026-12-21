@@ -25,7 +25,7 @@
 ```sh
 .claude/skills/verify-realtime/verify.py cmdj     # P1: 合成音声で S1、本物の Cmd+J で E1、TextEdit に 2 回
 .claude/skills/verify-realtime/verify.py repeat   # R2/R3: Option+Shift+J を直接押す
-.claude/skills/verify-realtime/verify.py history  # P3 と貼り付け不可
+.claude/skills/verify-realtime/verify.py history  # P3: 無音で終えて履歴だけに残る
 ```
 
 `opaque` は P1 と P2、断られる場合、Superwhisper の結果が無い場合を走らせる（SKILL.md）。`cmdj` は Cmd+J を押したあと `~/Library/Logs/hammerspoon-cmdj.log` に「cmdj: pressed」が増えたことを確かめる。増えなければ Hammerspoon を通っていないので不合格にする。P4〜P8 を走らせる入口はまだ無い。
