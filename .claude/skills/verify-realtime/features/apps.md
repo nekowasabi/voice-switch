@@ -18,7 +18,7 @@
 
 - 結果が届く前の 1 秒にキーやマウスの入力があれば、静かになるまで最大 5 秒待ってから貼る。以前は断って履歴にだけ残した（04:15:53 の実例）。
 - 断るときは必ず `paste: refused <理由>` をログに残す。貼る直前には `paste: field role=… writable=… secureInput=…` を残す。
-- Cmd+J か停止語で終えたのに Superwhisper の結果が無いときは、voice-switch が自分で聞き取った本文を貼る。無音で終えたときは履歴だけに残す。
+- Superwhisper が直接録音していて、Cmd+J か停止語で終えたのに結果が無いときは、voice-switch が自分で聞き取った本文を貼る。無音で終えたときは履歴だけに残す。録音をファイルで渡す経路で結果が無いときは、貼らず履歴にも残らない（モデル DictationOutput の noresult）。
 
 以前は「文字の欄だと証明できた要素だけ貼る」規則だった。ウェブ、Electron、独自描画のアプリは打てる欄でも証明できる情報を見せないので、今は「秘密と、打てないと分かる場所だけ断る」規則にしてある。
 
@@ -36,11 +36,10 @@ swift .claude/skills/verify-realtime/axprobe.swift --front 5       # 5 秒待っ
 swift .claude/skills/verify-realtime/axprobe.swift com.meta.endo   # バンドル ID で絞る
 ```
 
-出力はタブ区切りで、列は bundle、role、subrole（読めないときはエラー番号）、writable、kind、paste。paste が refused の種類は、今のコードでは貼られない。貼られたかどうかの最終確認は、その欄で実際に話して `~/Library/Logs/voice-switch.log` の `paste: refused` と `delivery: done|failed` を見る。
+出力はタブ区切りで、列は bundle、role、subrole（読めないときはエラー番号）、writable。欄が見せる事実だけを出し、K1〜K7 のどれに当たるかは上の表と `PasteField` で読む。貼られたかどうかの最終確認は、その欄で実際に話して `~/Library/Logs/voice-switch.log` の `paste: refused` と `delivery: done|failed` を見る。
 
 ## Gotchas
 
 - 裏にいるアプリは、前面の要素を返さないか古い要素を返す。種類を決めるときは `--front` を使う。同じ Muse が、欄に入っているときは K1、裏では何も見せない K2 になった。
-- このプローブは `macPasteSafety` の分岐を写したものなので、あちらを変えたらこちらも直す。ずれを止める検査はまだ無い。
 - Slack や LINE のような送信欄で実際に貼る検証は、人が見ている場で行う。Return は押さない。
 - K2 を貼れるようにすると、打てない場所に送る危険も増える。K3 の役割の一覧に無い打てない場所では、Cmd+V が何も起こさず成功表示になる。そういう場所がログの `paste: field` で見つかったら、役割を K3 の一覧と検査の行に足す。

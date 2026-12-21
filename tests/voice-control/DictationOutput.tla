@@ -60,7 +60,7 @@ QuietEnd == End("quiet")
 
 \* submit: a stop word or the finish key promotes an automatic recording to a pasted one.
 Promoted == start = "wake" \/ end \in {"key", "stop"}
-\* pasteDictation refuses while the user types (idle < 1 s); the text then stays in the history.
+\* waitForPasteIdle holds the paste while the user types; after 5 s of input pasteDictation refuses (history).
 Pastes == IF Hazard = "typing" \/ mashed THEN {"pasted", "history"} ELSE {"pasted"}
 Delivering == phase \in {"delivering", "running"}
 
@@ -80,13 +80,14 @@ Busy ==
     /\ UNCHANGED <<start, direct, end, mode, armed, mashed>>
 
 \* deliverMerged: WakeCapture.finish returns text only while the no-paste mode is still confirmed.
-\* Without text an automatic recording is transcribed locally into the history; a wake one is not.
+\* Without text, MergeFallback pastes what voice-switch heard for a promoted recording (history when the
+\* wake-time app left the front and the recording began automatically); one that ended by itself is saved.
 DirectFinish ==
     /\ phase = "delivering" /\ direct /\ phase' = "done"
-    /\ \E pasted \in Pastes :
-        out' = IF mode = "nopaste" /\ Hazard # "noresult"
-               THEN IF Promoted THEN pasted ELSE "history"
-               ELSE IF start = "auto" THEN "history" ELSE "lost"
+    /\ \E pasted \in Pastes, moved \in BOOLEAN :
+        out' = IF ~Promoted THEN "history"
+               ELSE IF mode = "nopaste" /\ Hazard # "noresult" THEN pasted
+               ELSE IF moved /\ start = "auto" THEN "history" ELSE pasted
     /\ UNCHANGED <<start, direct, end, mode, armed, mashed>>
 
 \* handoff before the file is opened. A promoted recording needs the no-paste mode: the fix selects it,

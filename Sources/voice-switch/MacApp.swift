@@ -2858,7 +2858,7 @@ final class Listener {
 
     /// origin and stopWords differ from the recording's own when the user ended an automatic recording by hand.
     @discardableResult
-    private func transcribeToHistory(_ d: Dictation, generation: Int, origin: WakeOrigin? = nil, stopWords: [String] = []) async -> JournalDelivery? {
+    private func transcribeToHistory(_ d: Dictation, generation: Int, origin: WakeOrigin? = nil, stopWords: [String] = [], historyOnly: Bool = false) async -> JournalDelivery? {
         let historyGeneration = d.historyGeneration, origin = origin ?? d.origin
         do {
             let transcript = try await transcribe(d.samples, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
@@ -2866,7 +2866,7 @@ final class Listener {
             log("dictation recognition: complete id=\(takeRecognitionId()) \(origin.fields) \(sidField(d.sessionID))")
             let heard = transcript.runs.map(\.text).joined()
             let text = stopWords.isEmpty ? heard : WakeMerge.withoutStop(heard, words: stopWords)
-            if origin.isAutomatic || d.action != nil {
+            if historyOnly || origin.isAutomatic || d.action != nil {
                 // Why: an unverified action may be recovered locally, never redirected to another recipient.
                 DictationJournal.note(d.sessionID, delivery: d.action == nil ? .history : .action)
                 DictationHistory.shared.add(id: d.sessionID, text: text, origin: origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy)
@@ -2905,7 +2905,8 @@ final class Listener {
                 let pid = target?.processIdentifier
                 guard await MainActor.run(body: { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }) else {
                     log("wake merge: the wake-time app is no longer in front, keeping the text in the history \(sidField(d.sessionID))")
-                    await transcribeToHistory(d, generation: generation)
+                    // Why: d.origin is the wake word here, so without historyOnly this pastes after pulling the app to the front.
+                    await transcribeToHistory(d, generation: generation, historyOnly: true)
                     return nil
                 }
                 let delivery = await transcribeToHistory(d, generation: generation, origin: origin, stopWords: stopWords)
