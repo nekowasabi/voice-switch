@@ -33,7 +33,7 @@ Read every result, pass or fail, with the `/statechart` skill: a violation as it
 
 ## Coverage record
 
-Sync commit: `e9798e9`。録音が終わるたびに `closeForDelivery` が `seg.reset()` を呼ぶ（e4f84ef、3247481）ことまで反映済み。2026-12-21 に `71be7a7..8a1e7c0` の差分だけを読み、`liveRoomRMS` 未満のフレームでは雑音の基準を動かさない（2a20d83）ことを反映した。`e9798e9..71be7a7` は読み直していないので、同期コミットは動かしていない。
+Sync commit: `b91c3a9`。録音が終わるたびに `closeForDelivery` が `seg.reset()` を呼ぶ（e4f84ef、3247481）ことと、`liveRoomRMS` 未満のフレームでは雑音の基準を動かさない（2a20d83）ことまで反映済み。2026-12-22 に `e9798e9..b91c3a9` の差分（MacApp.swift、MacDictationSession.swift、Segmenter.swift。HudView.swift は変更なし）を読んだ。この範囲のほかの変更（直接録音と結合、ウェイクの先読み、停止語の判定、マイクの切り替え、貼り付け）は、下の表のどの行も変えていない。
 
 | Model part | Code |
 |---|---|
@@ -55,7 +55,7 @@ Assumptions: `dictation.echoCancellation` is false (the user's config) and `noWa
 
 ## Does my change touch this?
 
-Run `git diff e9798e9 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift Sources/voice-switch/Segmenter.swift` from the repo root and look for: the frame loop in `Listener.consume` (opening condition, the dictation branch's end conditions, where `.head` is handled, `seg.adaptFloor`, `speechFrames` resets), `Segmenter.push` / `isSpeech` / `rebaseFloor`, `rebaseFloorAfterNoWake`, the phase `defer`, or `hudView`'s `switch (phase, delivery)`. Any of these needs the matching model part updated before trusting the result.
+Run `git diff b91c3a9 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift Sources/voice-switch/Segmenter.swift` from the repo root and look for: the frame loop in `Listener.consume` (opening condition, the dictation branch's end conditions, where `.head` is handled, `seg.adaptFloor`, `speechFrames` resets), `Segmenter.push` / `isSpeech` / `rebaseFloor`, `rebaseFloorAfterNoWake`, the phase `defer`, or `hudView`'s `switch (phase, delivery)`. Any of these needs the matching model part updated before trusting the result.
 
 ## When it fails
 
