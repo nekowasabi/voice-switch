@@ -1,0 +1,2 @@
+Sources/voice-switch/MacApp.swift
+Sources/voice-switch/PasteField.swift
