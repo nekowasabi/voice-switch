@@ -11,7 +11,7 @@ CONSTANTS
     EndSilence, \* dictation.noWakeWord.endSilenceMs in frames
     MaxAge      \* dictation.maxSeconds in frames
 
-Sounds == {"quiet", "noise", "voice"}
+Sounds == {"zero", "quiet", "noise", "voice"}  \* zero: a muted or starting device, below Segmenter.liveRoomRMS
 Min(a, b) == IF a < b THEN a ELSE b
 
 VARIABLES
@@ -43,8 +43,8 @@ Frame(s) ==
     LET idle   == dict = "none"
         \* Segmenter.isSpeech: energy above the threshold, or the HAL voice detector (voice only).
         speech == s = "voice" \/ (s = "noise" /\ ~floorHigh)
-        \* The floor follows non-speech frames only while seg.adaptFloor (= dictation == nil).
-        fh1    == IF ~speech /\ idle THEN s = "noise" ELSE floorHigh
+        \* The floor follows non-speech frames of a live room only while seg.adaptFloor (= dictation == nil).
+        fh1    == IF ~speech /\ idle /\ s # "zero" THEN s = "noise" ELSE floorHigh
         open0  == uttLen > 0
         len1   == IF open0 THEN uttLen + 1 ELSE IF speech THEN 1 ELSE 0
         sil1   == IF open0 /\ ~speech THEN silent + 1 ELSE 0
