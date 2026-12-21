@@ -21,16 +21,6 @@ Users reported the mic HUD staying on screen for good after dictating (2026-10-2
 
 過去の実機確認（今回の再実行ではない）：`../verify-voice-switch-mac` の定常雑音音源では、再調整ありで `dictation vad: floor rebased floor=0.0010->0.0080 threshold=0.0240` の後に `hud: hidden` が続き、新しいセッションが開かなかった。再調整なしでは `ended by maxSeconds` の直後に再開するセッションが続いた。
 
-**以下は A 案より前の表示規則で得た反例。現在の表示式での失敗証拠ではない。**
-
-1. The listener (re)starts: a new `Segmenter(cfg:)` has `floor = 0.001`, so the threshold is `vadMinRMS` (0.005), below the room noise.
-2. Noise frames read as speech (`isSpeech`), so the idle path opens an automatic session (`dictation session: automatic`, `-> session opened`, `halMs=0`).
-3. The open utterance passes `maxSeconds + hangover`, so `Segmenter.push` emits `.head` and starts skipping. The dictation branch never looks at `.head`, so `rebaseFloorAfterNoWake` is not called, and `seg.adaptFloor` is false while dictating.
-4. No non-speech frame ever comes, so the session ends only by `maxSeconds` (`dictation ended by maxSeconds`, then `dropped: automatic audio had no speech`).
-5. On the next frame the idle path sees noise as speech again and reopens a session. The utterance is still open and already skipping, so no new `.head` reaches the idle path. Back to step 3, with the HUD showing the mic glyph throughout.
-
-過去の別の反例では、`.head` がセッション開始と同じフレームに来ると、開始処理の `continue` により処理されなかった。このため録音分岐内の `.head` だけを見る修正も、旧表示式では失敗した。
-
 ## Run
 
 ```sh
@@ -43,13 +33,13 @@ Read every result, pass or fail, with the `/statechart` skill: a violation as it
 
 ## Coverage record
 
-Sync commit: `e9798e9`。録音が終わるたびに `closeForDelivery` が `seg.reset()` を呼ぶ（e4f84ef、3247481）ことまで反映済み。
+Sync commit: `e9798e9`。録音が終わるたびに `closeForDelivery` が `seg.reset()` を呼ぶ（e4f84ef、3247481）ことまで反映済み。2026-12-21 に `71be7a7..8a1e7c0` の差分だけを読み、`liveRoomRMS` 未満のフレームでは雑音の基準を動かさない（2a20d83）ことを反映した。`e9798e9..71be7a7` は読み直していないので、同期コミットは動かしていない。
 
 | Model part | Code |
 |---|---|
 | `Frame` (one step) | one iteration of `for await frame in stream` in `Listener.consume` (MacApp.swift) |
 | `speech` | `Segmenter.isSpeech`: `rms > threshold` or the HAL voice flag (`voiceBeingHeard()`), modeled as voice only |
-| `floorHigh`, `fh1` | `Segmenter.floor` / `threshold`; the floor follows non-speech frames only while `seg.adaptFloor = dictation == nil` |
+| `floorHigh`, `fh1` | `Segmenter.floor` / `threshold`; the floor follows non-speech frames only while `seg.adaptFloor = dictation == nil`, and not on a `"zero"` frame (`rms < Segmenter.liveRoomRMS`, a muted or starting device) |
 | `uttLen`, `skipping`, `silent`, `close`, `head` | `Segmenter.push`: utterance buffering, `.head` past `maxFrames + hangover`, `.utterance` / `.tail` after `hangover` silent frames |
 | dictation branch | `if var d = dictation { ... }`: `silentFrames`, end on `noWakeWord.endSilenceMs` or `maxSeconds`, `dictation = nil; session.clearRecentSpeech()` |
 | `confirmed`, `c` | `Dictation.confirmed`, set by `wordCheck` (`agreedWordCount` >= `NoWakePolicy.minAgreedCharacters`); modeled as confirming on the first voice frame of the session |
@@ -69,7 +59,7 @@ Run `git diff e9798e9 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/
 
 ## When it fails
 
-1. Read the trace with `/statechart` and retell it as steps in code words, as in "Status" above.
+1. Read the trace with `/statechart` and retell it as steps in code words.
 2. Check each step against the code it names. If every step is something the code can do, it is a real bug: report it with that story and the harm. Do not weaken the property, narrow the room further, or remove a path.
 3. If a step is something the code cannot do, the model is wrong: fix the model to match the code, and say what you changed.
 
@@ -79,7 +69,8 @@ Run `git diff e9798e9 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/
 
 今回の変異検査（2026-10-31、写しで 1 回実行）:
 
-- `maxSeconds` 終了時の `floorHigh' = (fh1 \/ (a >= MaxAge /\ ~c /\ skip1))` を `floorHigh' = fh1` に戻して `sh .claude/skills/verify-hud-noise/check.sh <写し>` を実行。2026-12-08 に写しで再実行: 終了コード 13（`Temporal properties were violated`）。現在の `HudVisible = dict = "auto"` では検出する。旧式（確認後だけ）では終了コード 0 で検出しなかった。
+- `maxSeconds` 終了時の `floorHigh' = (fh1 \/ (a >= MaxAge /\ ~c /\ skip1))` を `floorHigh' = fh1` に戻して `sh .claude/skills/verify-hud-noise/check.sh <写し>` を実行。2026-12-08 に写しで再実行: 終了コード 13（`Temporal properties were violated`）。現在の `HudVisible = dict = "auto"` では検出する。旧式（確認後だけ）では終了コード 0 で検出しなかった。2026-12-21 に `"zero"` を足した写しでも終了コード 13。
+- `fh1` から `s # "zero"` を外した写し（2026-12-21）は終了コード 0。この性質は、無音の機器で基準が下がる退行を検出しない。基準が下がっても `maxSeconds` の再調整で HUD は最後に消えるため。消えるまでの長さ（実測 50〜105 秒）はモデル外。
 
 The user prefers a code-level fix over threshold or floor tuning (2026-10-29), because a tuned floor breaks when the situation shifts.
 
