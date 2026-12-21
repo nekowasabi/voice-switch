@@ -34,11 +34,14 @@ normalize() {
 import json, re, sys
 kind, raw, root = sys.argv[1], sys.argv[2], sys.argv[3] + "/"
 text = open(raw, encoding="utf-8", errors="replace").read()
-found = {}  # (path, line, col, rule, message), in first-seen order
+found = {}  # (path, line, col, message) -&gt; rule, in first-seen order
 def add(path, line, col, rule, message):
     if path.startswith(root):
         path = path[len(root):]
-    found[(path, int(line), int(col), rule, " ".join(message.split()))] = None
+    key = (path, int(line), int(col), " ".join(message.split()))
+    # Why: Swift 6.4 sometimes repeats a warning without its [#Group] tag; keep one key, the tagged one.
+    if key not in found or rule not in ("warning", "error"):
+        found[key] = rule
 if kind == "pyright":
     for d in json.loads(text)["generalDiagnostics"]:
         s = d["range"]["start"]
@@ -59,7 +62,7 @@ else:
             if m:
                 add(m[1], m[2], m[3], m[6], m[5])
 sources = {}
-for path, line, _col, rule, message in found:
+for (path, line, _col, message), rule in found.items():
     if path not in sources:
         try:
             sources[path] = open(path, encoding="utf-8", errors="replace").read().splitlines()
