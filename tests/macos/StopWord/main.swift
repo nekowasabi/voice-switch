@@ -543,5 +543,67 @@ func checkLateOnset() {
 }
 checkLateOnset()
 
+func checkDetectorBoundary() {
+    let valid = StopDetection(word: "ストップ", startSample: 8000, endSample: 16000, standalone: false, confidence: 0.9, source: "test")
+    let match = StopWordMatch(detection: valid, sampleCount: 16480, window: true, clipped: true)
+    check(match?.cut == 8480, "StopWordMatch(detection:) computes cut from startSample")
+
+    let oobStart = StopDetection(word: "ストップ", startSample: 16480, endSample: 16480, standalone: false, confidence: 0.9, source: "test")
+    check(StopWordMatch(detection: oobStart, sampleCount: 16480, window: true, clipped: true) == nil,
+          "StopWordMatch rejects startSample >= sampleCount")
+
+    let oobEnd = StopDetection(word: "ストップ", startSample: 8000, endSample: 17000, standalone: false, confidence: 0.9, source: "test")
+    check(StopWordMatch(detection: oobEnd, sampleCount: 16480, window: true, clipped: true) == nil,
+          "StopWordMatch rejects endSample > sampleCount")
+
+    let missingEnd = StopDetection(word: "ストップ", startSample: 8000, endSample: nil, standalone: false, confidence: 0.9, source: "test")
+    check(StopWordMatch(detection: missingEnd, sampleCount: 16480, window: true, clipped: true) == nil,
+          "StopWordMatch rejects missing endSample for window")
+    check(StopWordMatch(detection: missingEnd, sampleCount: 16480, window: false, clipped: false)?.cut == 8480,
+          "StopWordMatch accepts missing endSample for closed utterance")
+
+    let stopTr = Transcript(runs: [("今日は", 0.0, 0.5), ("ストップ", 0.5, 1.0)])
+    let detStop = TranscriptStopWordDetector.detect(transcript: stopTr, words: ["ed", "ストップ"], sampleCount: 16480, window: true, clipped: false)
+    check(detStop?.word == "ストップ" && detStop?.startSample == 8000 && detStop?.endSample == 16000,
+          "TranscriptStopWordDetector matches ストップ")
+
+    let edTr = Transcript(runs: [("確認します", 0.0, 0.6), ("ed", 0.6, 0.95)])
+    let detEd = TranscriptStopWordDetector.detect(transcript: edTr, words: ["ed", "ストップ"], sampleCount: 16480, window: true, clipped: false)
+    check(detEd?.word == "ed" && detEd?.startSample == 9600 && detEd?.endSample == 15200,
+          "TranscriptStopWordDetector matches ed")
+
+    let zeroDur = Transcript(runs: [("はい", 0.0, 0.4), ("ストッ", 0.4, 0.8), ("プ", 0.8, 0.8)])
+    check(TranscriptStopWordDetector.detect(transcript: zeroDur, words: ["ストップ"], sampleCount: 12800, window: true, clipped: false, allowZeroDurationTail: false) == nil,
+          "allowZeroDurationTail false rejects zero-duration final run with 0 ms trailing silence")
+    check(TranscriptStopWordDetector.detect(transcript: zeroDur, words: ["ストップ"], sampleCount: 13760, window: true, clipped: false, allowZeroDurationTail: false) == nil,
+          "allowZeroDurationTail false rejects zero-duration final run with 60 ms trailing silence")
+    check(TranscriptStopWordDetector.detect(transcript: zeroDur, words: ["ストップ"], sampleCount: 14720, window: true, clipped: false, allowZeroDurationTail: false)?.word == "ストップ",
+          "allowZeroDurationTail false accepts zero-duration final run once >= 90 ms silence follows")
+    check(TranscriptStopWordDetector.detect(transcript: zeroDur, words: ["ストップ"], sampleCount: 12800, window: true, clipped: false, allowZeroDurationTail: true)?.word == "ストップ",
+          "allowZeroDurationTail true accepts zero-duration final run with 0 ms trailing silence")
+
+    struct FixedDetector: StopWordDetector {
+        let id: String
+        let result: StopDetection?
+        func detect(_ input: StopDetectionInput) async -> StopDetection? { result }
+    }
+    let semaphore = DispatchSemaphore(value: 0)
+    let fallback = StopDetection(word: "ed", startSample: 8000, endSample: 14000, standalone: false, confidence: 0.8, source: "second")
+    let third = StopDetection(word: "ストップ", startSample: 4000, endSample: 14000, standalone: false, confidence: 0.9, source: "third")
+    let composite = CompositeStopDetector(detectors: [
+        FixedDetector(id: "first", result: nil),
+        FixedDetector(id: "second", result: fallback),
+        FixedDetector(id: "third", result: third),
+    ])
+    let input = StopDetectionInput(samples: [Float](repeating: 0, count: 16480), stopWords: ["ed", "ストップ"], clipped: false, kind: .window)
+    Task {
+        let got = await composite.detect(input)
+        check(got == fallback, "CompositeStopDetector returns the first non-nil match")
+        semaphore.signal()
+    }
+    semaphore.wait()
+}
+checkDetectorBoundary()
+
 if failures > 0 { exit(1) }
 print("PASS stop words (\(checks) checks)")

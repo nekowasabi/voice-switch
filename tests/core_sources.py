@@ -19,7 +19,7 @@ HARNESSES = {
     "jev-contract": (*SEGMENTER, "TriageClassifier", "TriageExecution"),
     "journal": JOURNAL,
     "listening-policy": ("ListeningPolicy",),
-    "mac-dictation-session": (*SEGMENTER, "MacDictationSession"),
+    "mac-dictation-session": (*SEGMENTER, "StopWordDetector", "MacDictationSession"),
     "playback-echo": ("PlaybackEchoCanceller",),
     "recognition-slot": ("LatestRecognition",),
     "segmenter": SEGMENTER,

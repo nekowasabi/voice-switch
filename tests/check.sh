@@ -1,16 +1,26 @@
 #!/bin/sh
 # The check to run after every change (under 120 s). CHECK_FULL=1 adds the TLA+ models, locally only.
-# The gates and models stop at the first failure; the other steps then run side by side and every failing one is named.
+# The static gates run together and name every failure; models stop at the first failure. The other steps then run side by side and every failing one is named.
 # Heavier checks (mutants, the real binary in --simulate) run before a PR only: see .claude/skills/verify-triage-execution.
 set -eu
 cd "$(dirname "$0")/.."
-start=$(date +%s); slow=""; slowest=0; side=false
+start=$(date +%s); slow=""; slowest=0; side=false; collect_gates=false; gate_failed=""
 note() { # note <name> <seconds>: print a step's duration and keep the slowest for the budget message
   printf -- '-- %s: %s s\n' "$1" "$2"; if [ "$2" -gt "${slowest}" ]; then slowest=$2; slow=$1; fi
 }
 step() {
   if [ "${side}" = true ]; then spawn "$@"; return; fi
-  printf '== %s\n' "$1"; t=$(date +%s); name=$1; shift; "$@"
+  printf '== %s\n' "$1"; t=$(date +%s); name=$1; shift
+  if [ "${collect_gates}" = true ]; then
+    rc=0; "$@" || rc=$?
+    now=$(date +%s); note "${name}" $(( now - t ))
+    if [ "${rc}" -ne 0 ]; then
+      echo "FAIL ${name} (exit ${rc})" >&2
+      gate_failed="${gate_failed}${gate_failed:+; }${name}"
+    fi
+    return
+  fi
+  "$@"
   now=$(date +%s); note "${name}" $(( now - t ))
 }
 # Why: the TLA+ models take tens of seconds and should not spend CI minutes, so they run on this machine only:
@@ -38,6 +48,7 @@ if [ "${CI:-}" != true ] && { [ ! -x "${hook}" ] || [ ! "${hook}" -ef .githooks/
   echo "FAIL the pre-push hook is off, so nothing runs the TLA+ models before a push: run make hooks" >&2
   exit 1
 fi
+collect_gates=true
 step "budget (model size)" sh tests/budget.sh
 step "diff rules" sh tests/diff_rules.sh
 step "verification coverage" sh tests/coverage_gate.sh
@@ -45,6 +56,11 @@ step "swift core boundary" python3 tests/core_sources.py check
 step "journal boundary entries" python3 tests/boundary_entries.py
 step "os boundary entries" python3 tests/boundary_os_entries.py
 step "boundary list matches the code" python3 tests/boundary_list.py
+collect_gates=false
+if [ -n "${gate_failed}" ]; then
+  echo "FAIL gates: ${gate_failed}" >&2
+  exit 1
+fi
 # Why: nothing ran these drives of the verify skills, so #162 broke them and they stayed broken until the next nightly run.
 # One scratch root per checkout: two worktrees may run this file at once.
 export VS_VERIFY_ROOT="${PWD}/.build/verify" VS_AWL_VERIFY_ROOT="${PWD}/.build/verify-awl"
