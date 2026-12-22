@@ -2045,11 +2045,52 @@ final class Listener {
         log("paused")
     }
 
+    struct DirectVoiceState {
+        var firstActive: Int?
+        var lastActive: Int?
+        var activeScanned = 0
+        var silero: SileroStream?
+        var voicedScanned = 0
+        var voicedWindows = 0
+
+        mutating func activeSampleCount(in samples: [Float]) -> Int {
+            let speech: Float = 300 / 32768
+            if activeScanned > samples.count {
+                firstActive = nil; lastActive = nil; activeScanned = 0
+            }
+            for i in activeScanned ..< samples.count where abs(samples[i]) >= speech {
+                if firstActive == nil { firstActive = i }
+                lastActive = i
+            }
+            activeScanned = samples.count
+            guard let first = firstActive, let last = lastActive else { return 0 }
+            return last - first + 1
+        }
+
+        mutating func voicedWindowCount(in samples: [Float]) -> Int {
+            var stream = silero ?? SileroStream()
+            guard stream.isAvailable else { silero = stream; return 0 }
+            if voicedScanned > samples.count {
+                stream = SileroStream(); voicedScanned = 0; voicedWindows = 0
+            }
+            if voicedScanned < samples.count {
+                let chunk = Array(samples[voicedScanned ..< samples.count])
+                voicedScanned = samples.count
+                for p in stream.push(chunk) where p >= SpeechGate.threshold {
+                    voicedWindows += 1
+                }
+            }
+            silero = stream
+            return voicedWindows
+        }
+    }
+
     struct Dictation {
         var samples: [Float]
         var wakeCapture: WakeCapture?
         /// Frames a confirmed automatic recording spent with each direct-recording condition false, for the end log.
         var directMisses: [String: Int] = [:]
+        var directVoice = DirectVoiceState()
         var terminalPane: String?
         var targetPlayback = TargetPlayback.clear
         var targetPrefix: [Float]?
@@ -2479,14 +2520,22 @@ final class Listener {
                 // Why: start only after local word agreement and voice checks. The mic cannot filter other speakers.
                 if d.origin.rule == .autoB, d.confirmed, d.wakeCapture == nil, !Replay.enabled {
                     // Why: 2026-12-20 direct recording stopped starting with no log line saying which condition failed.
-                    let misses = [("sourceReady", !d.checks.sourceReady),
+                    var misses = [("sourceReady", !d.checks.sourceReady),
                                   ("wakeMerge", config.cfg.macOS?.wakeMerge != true || config.cfg.macOS?.autoWakeMerge != true),
                                   // Why: playback no longer blocks it (user decision 2026-12-20). Superwhisper then hears the
                                   // speaker too, which the user accepted; before, any browser audio forced the file handoff.
                                   ("speakerEval", speakerEval != nil), ("speaking", !speaking),
-                                  ("minHandoff", NoWakePolicy.belowMinHandoff(sampleCount: NoWakePolicy.activeSampleCount(d.samples), rate: rate, options: dc.noWakeWord)),
-                                  ("voicedWindows", ((try? SpeechGate.voicedWindows(d.samples)) ?? 0) < 2),
                                   ("supports", !WakeCapture.supports(dc))].filter(\.1).map(\.0)
+                    // Why: Eagerly running full-buffer SpeechGate.voicedWindows(d.samples) on every 30 ms frame caused
+                    // O(T^2) backlog that froze autoRecording with a blue HUD and swallowed Cmd+J.
+                    if misses.isEmpty {
+                        if NoWakePolicy.belowMinHandoff(sampleCount: d.directVoice.activeSampleCount(in: d.samples), rate: rate, options: dc.noWakeWord) {
+                            misses.append("minHandoff")
+                        }
+                        if d.directVoice.voicedWindowCount(in: d.samples) < 2 {
+                            misses.append("voicedWindows")
+                        }
+                    }
                     if misses.isEmpty {
                         d.wakeCapture = WakeCapture(config: config.cfg, cfg: dc, target: d.target, sessionID: d.sessionID, lead: [])
                     } else {
