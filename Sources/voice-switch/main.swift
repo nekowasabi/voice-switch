@@ -16,23 +16,46 @@ setvbuf(stdout, nil, _IOLBF, 0)
 // A command action that exits before reading its stdin must fail the write with EPIPE, not kill the app.
 signal(SIGPIPE, SIG_IGN)
 
+private enum CLIMode: String, CaseIterable {
+    case enrollSpeaker = "--enroll-speaker"
+    case speakerCut = "--speaker-cut"
+    case hudLabels = "--hud-labels"
+    case vadSelftest = "--vad-selftest"
+    case fire = "--fire"
+    case check = "--check"
+    case stopEval = "--stop-eval"
+    case hotkeyTest = "--hotkey-test"
+    case simulate = "--simulate"
+}
+
 let logURL = Platform.logURL
 var args = Array(CommandLine.arguments.dropFirst())
-let mode = args.first.flatMap { ["--check", "--simulate", "--hotkey-test", "--vad-selftest", "--fire", "--enroll-speaker", "--speaker-cut", "--hud-labels"].contains($0) ? $0 : nil }
-if mode != nil { args.removeFirst() }
+private let mode: CLIMode?
+if let first = args.first, first.hasPrefix("--") {
+    guard let parsed = CLIMode(rawValue: first) else {
+        let valid = CLIMode.allCases.map(\.rawValue).joined(separator: "|")
+        FileHandle.standardError.write(Data("unknown mode: \(first)\nusage: voice-switch [\(valid)]\n".utf8))
+        exit(1)
+    }
+    mode = parsed
+    args.removeFirst()
+} else {
+    mode = nil
+}
 let configPath = Platform.defaultConfigPath
 
-if mode == "--enroll-speaker" {
-    guard args.count >= 2 else { print("usage: --enroll-speaker <out.json> <16k-mono-pcm16.wav>..."); exit(1) }
-    do { try SpeakerGate.enroll(args[0], Array(args.dropFirst())); exit(0) }
-    catch { log("speaker enrollment failed: \(error)"); exit(1) }
-} else if mode == "--speaker-cut" {
+switch mode {
+case .enrollSpeaker?:
+        guard args.count >= 2 else { print("usage: --enroll-speaker <out.json> <16k-mono-pcm16.wav>..."); exit(1) }
+        do { try SpeakerGate.enroll(args[0], Array(args.dropFirst())); exit(0) }
+        catch { log("speaker enrollment failed: \(error)"); exit(1) }
+case .speakerCut?:
     // Verification only: prints how many samples SpeakerGate.withoutOtherSpeakers keeps, for comparison with the measured rule.
     guard args.count == 2 else { print("usage: --speaker-cut <enrollment.json> <16k-mono-pcm16.wav>"); exit(1) }
     let cfg = Config(speakerEnrollment: args[0])
     do { print("kept=\(SpeakerGate.withoutOtherSpeakers(try SpeakerGate.readWave(args[1]), cfg: cfg).count)"); exit(0) }
     catch { log("speaker cut failed: \(error)"); exit(1) }
-} else if mode == "--hud-labels" {
+case .hudLabels?:
     // Verification only: shows every HUD glyph, writes glyphs.txt (and a PNG per glyph when screen recording is
     // allowed) into the given folder, and fails unless every glyph is distinct, drawn, centered, and every sequence holds.
     guard args.count == 1 else { print("usage: --hud-labels <evidence-dir>"); exit(1) }
@@ -161,7 +184,7 @@ if mode == "--enroll-speaker" {
     try? report.write(to: dir.appendingPathComponent("glyphs.txt"), atomically: true, encoding: .utf8)
     print(report, terminator: "")
     exit(failures.isEmpty ? 0 : 1)
-} else if mode == "--vad-selftest" {
+case .vadSelftest?:
     // Catches an app bundle that lost the Silero resource; the runtime gate itself fails open.
     let silence = [Float](repeating: 0, count: Int(rate))
     guard (try? SpeechGate.voicedWindows(silence)) == 0,
@@ -178,19 +201,24 @@ if mode == "--enroll-speaker" {
     }
     vadSelftest()
     exit(0)
-} else if mode == "--fire" {
+case .fire?:
     do {
         let cfg = try ConfigFile(path: configPath).cfg
         guard Platform.runMacAction(cfg, wait: true) else { exit(1) }
         RunLoop.main.run(until: Date() + 1)
         exit(0)
     } catch { log("fatal: \(error)"); exit(1) }
-} else if mode == "--check" {
+case .check?:
     Task {
         do { try await check(args, cfg: ConfigFile(path: configPath, strict: true).cfg); exit(0) } catch { log("fatal: \(error)"); exit(1) }
     }
     dispatchMain()
-} else if mode == "--hotkey-test" {
+case .stopEval?:
+    Task {
+        do { try await stopEval(args, cfg: ConfigFile(path: configPath).cfg); exit(0) } catch { log("fatal: \(error)"); exit(1) }
+    }
+    dispatchMain()
+case .hotkeyTest?:
     Hotkeys.begin { CFRunLoopStop(CFRunLoopGetMain()) }
     CFRunLoopRunInMode(.defaultMode, 8, false)
     if let c = Hotkeys.end() {
@@ -199,7 +227,7 @@ if mode == "--enroll-speaker" {
     log("hotkey-test: tap idle, keys pass through")
     RunLoop.main.run(until: Date() + 8)
     exit(0)
-} else if mode == "--simulate" {
+case .simulate?:
     guard args.count == 1 || Replay.enabled || (args.count == 3 && args[1] == "--triage-fixture") else {
         log("usage: --simulate <audio> [replay [--reference <audio>]|--triage-fixture <fixture.json>]")
         exit(1)
@@ -283,7 +311,7 @@ if mode == "--enroll-speaker" {
     withExtendedLifetime(triage) { RunLoop.main.run(until: Date() + min(40, max(1, fixture?.seconds ?? 40))) }
     if Replay.enabled { log("replay: timed out before input drained"); exit(1) }
     exit(0)
-} else {
+case nil:
     if isatty(STDOUT_FILENO) == 0 {
         try? FileManager.default.createDirectory(at: logURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: logURL.path) {
