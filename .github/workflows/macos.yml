@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# Why: cancel older queued/running PR checks on re-push to save hosted runner slots, while keeping main pushes queued.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     # xcode-27 is the arm64 image with Xcode 27 (actions/runner-images README, images/macos/xcode-27-arm64-Readme.md).
