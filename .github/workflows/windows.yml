@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+# Why: cancel older queued/running PR checks on re-push to save hosted runner slots, while keeping main pushes queued.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   windows:
     runs-on: windows-latest
