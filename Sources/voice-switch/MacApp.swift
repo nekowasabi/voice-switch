@@ -1171,6 +1171,24 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     return .delivered
 }
 
+private func runOffCooperativePool(
+    onFailure: ((String) -> Void)?,
+    onNotSent: (() -> Void)?,
+    _ body: @escaping @Sendable (@escaping (String) -> Void, @escaping () -> Void) -> Bool
+) async -> Bool {
+    let result: (sent: Bool, failure: String?, notSent: Bool) = await withCheckedContinuation { continuation in
+        DispatchQueue.global(qos: .utility).async {
+            var failure: String?
+            var notSent = false
+            let sent = body({ failure = $0 }, { notSent = true })
+            continuation.resume(returning: (sent, failure, notSent))
+        }
+    }
+    if let failure = result.failure { onFailure?(failure) }
+    if result.notSent { onNotSent?() }
+    return result.sent
+}
+
 func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: Bool = false, quiet: Bool = false,
                        onFailure: ((String) -> Void)? = nil, onNotSent: (() -> Void)? = nil) async -> Bool {
     switch action.delivery {
@@ -1193,12 +1211,28 @@ func executeWakeAction(_ action: WakeAction, text: String, app: String?, wait: B
         if !quiet, GrokBotPrompt.isPrompt(url.rawValue), GrokBotPrompt.fit(text).1 {
             log("grokbot prompt text truncated to 1000 encoded chars for action \(action.name)")
         }
+        let arguments = action.openArguments(input: text)
+        if wait {
+            return await runOffCooperativePool(onFailure: onFailure, onNotSent: onNotSent) { fail, notSent in
+                let process = Platform.urlProcess(url)
+                process.arguments = arguments
+                return Platform.runURLProcess(process, wait: true, quiet: quiet, onFailure: fail, onNotLaunched: notSent)
+            }
+        }
         let process = Platform.urlProcess(url)
         process.arguments = action.openArguments(input: text)
         return Platform.runURLProcess(process, wait: wait, quiet: quiet, onFailure: onFailure, onNotLaunched: onNotSent)
     case .command(let command):
-        let sent = Platform.runCommand(command, stdin: text, environment: ["VOICE_SWITCH_APP": app ?? ""],
-                                       wait: wait, quiet: quiet, onFailure: onFailure, onNotLaunched: onNotSent)
+        let env = ["VOICE_SWITCH_APP": app ?? ""]
+        let sent: Bool
+        if wait {
+            sent = await runOffCooperativePool(onFailure: onFailure, onNotSent: onNotSent) { fail, notSent in
+                Platform.runCommand(command, stdin: text, environment: env, wait: true, quiet: quiet, onFailure: fail, onNotLaunched: notSent)
+            }
+        } else {
+            sent = Platform.runCommand(command, stdin: text, environment: ["VOICE_SWITCH_APP": app ?? ""],
+                                        wait: wait, quiet: quiet, onFailure: onFailure, onNotLaunched: onNotSent)
+        }
         if !quiet { log("dictation delivered: command \(action.name)") }
         return sent
     }

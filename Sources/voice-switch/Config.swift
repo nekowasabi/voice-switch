@@ -788,7 +788,7 @@ public enum GrokBotPrompt {
     }
 }
 
-public struct ActionURL: Decodable, Equatable {
+public struct ActionURL: Decodable, Equatable, Sendable {
     public let rawValue: String
     var openArguments: [String] { ["-g", "--", rawValue] }
 

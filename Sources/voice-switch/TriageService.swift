@@ -28,11 +28,14 @@ public final class TriageService {
     private let files: TriageFiles
     private let simulation: Simulation?
     private let routes: [TriageKind: [TriageSettings.Route]]
+    private let routeIDs: [TriageKind: [String]]
+    private let routeDisplayNames: [TriageKind: [String]]
     private let rules: TriageExecution.Rules
     private var state = TriageExecution.State(alive: false)
     private var proposals: [String: TriageProposal] = [:]
     private var classificationTail: Task<Void, Never>?
     private var timer: Timer?
+    private var applyDepth = 0
     public private(set) var paused = false
     public private(set) var storeError = false
     public var onChange: (() -> Void)?
@@ -52,10 +55,17 @@ public final class TriageService {
         self.stopWords = stopWords
         self.simulation = simulation
         files = TriageFiles(journalDir: journalDir, home: home)
-        routes = Dictionary(uniqueKeysWithValues: settings.routes.compactMap { name, route in
+        let builtRoutes = Dictionary(uniqueKeysWithValues: settings.routes.compactMap { name, route in
             TriageKind(rawValue: name).map { ($0, route) }
         })
-        rules = TriageExecution.Rules(routes: routes.mapValues(\.count), heavy: routes.mapValues { candidates in
+        routes = builtRoutes
+        routeIDs = builtRoutes.mapValues { candidates in
+            candidates.map(Self.identity)
+        }
+        routeDisplayNames = Dictionary(uniqueKeysWithValues: builtRoutes.map { kind, candidates in
+            (kind, candidates.map { Self.displayName($0) ?? kind.rawValue })
+        })
+        rules = TriageExecution.Rules(routes: builtRoutes.mapValues(\.count), heavy: builtRoutes.mapValues { candidates in
             Set(candidates.indices.filter { candidates[$0].heavy })
         })
     }
@@ -120,27 +130,34 @@ public final class TriageService {
     }
 
     public var review: [TriageProposal] {
-        sorted.filter {
+        proposals.values.filter {
             let stage = state.rows[$0.id]?.stage
             return [.review, .unknown, .failed].contains(stage) || (stage == .pending && !canAutoSend($0))
-        }
+        }.sorted { $0.createdAt > $1.createdAt }
     }
 
     public var pending: [TriageProposal] {
-        sorted.filter { state.rows[$0.id]?.stage == .pending && canAutoSend($0) }
-            .sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
+        proposals.values.filter { state.rows[$0.id]?.stage == .pending && canAutoSend($0) }
+            .sorted {
+                let lhs = $0.deadline ?? .distantFuture
+                let rhs = $1.deadline ?? .distantFuture
+                return lhs == rhs ? $0.createdAt > $1.createdAt : lhs < rhs
+            }
     }
 
     public var today: [TriageProposal] {
-        sorted.filter { state.rows[$0.id]?.stage == .done && Calendar.current.isDateInToday($0.updatedAt) }
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: Date())
+        let endOfToday = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? Date.distantFuture
+        return proposals.values.filter {
+            state.rows[$0.id]?.stage == .done && $0.updatedAt >= startOfToday && $0.updatedAt < endOfToday
+        }.sorted { $0.createdAt > $1.createdAt }
     }
-
-    private var sorted: [TriageProposal] { proposals.values.sorted { $0.createdAt > $1.createdAt } }
 
     public func stage(of id: String) -> TriageExecution.Stage? { state.rows[id]?.stage }
 
     public func routeNames(_ kind: TriageKind) -> [String] {
-        (routes[kind] ?? []).map { routeName($0) ?? kind.rawValue }
+        routeDisplayNames[kind] ?? []
     }
 
     public struct SendChoice: Equatable {
@@ -168,9 +185,10 @@ public final class TriageService {
     }
 
     public func routeName(_ proposal: TriageProposal) -> String? {
-        proposal.routeName ?? proposal.kind.flatMap { kind in
-            route(kind, at: proposal.routeIndex ?? 0).flatMap(routeName)
-        }
+        if let saved = proposal.routeName { return saved }
+        guard let kind = proposal.kind, let names = routeDisplayNames[kind] else { return nil }
+        let index = proposal.routeIndex ?? 0
+        return names.indices.contains(index) ? names[index] : nil
     }
 
     private func route(_ kind: TriageKind, at index: Int) -> TriageSettings.Route? {
@@ -342,7 +360,7 @@ public final class TriageService {
         return [correction, noSend, withdrawal].contains { body.range(of: $0, options: .regularExpression) != nil }
     }
 
-    private func routeName(_ route: TriageSettings.Route) -> String? {
+    private static func displayName(_ route: TriageSettings.Route) -> String? {
         if let name = route.name { return name }
         switch route.action.delivery {
         case .target: return nil
@@ -604,7 +622,7 @@ public final class TriageService {
         }
     }
 
-    private func identity(_ route: TriageSettings.Route) -> String {
+    private static func identity(_ route: TriageSettings.Route) -> String {
         let action = route.action
         let values: [String]
         switch action.delivery {
@@ -619,7 +637,8 @@ public final class TriageService {
     }
 
     private func select(_ route: TriageSettings.Route, kind: TriageKind, index: Int, for proposal: inout TriageProposal) {
-        let id = identity(route)
+        let id = routeIDs[kind].flatMap { $0.indices.contains(index) ? $0[index] : nil } ?? Self.identity(route)
+        let name = routeDisplayNames[kind].flatMap { $0.indices.contains(index) ? $0[index] : nil } ?? (Self.displayName(route) ?? kind.rawValue)
         if proposal.kind != kind || proposal.routeID != id || (proposal.routeIndex ?? 0) != index {
             proposal.verified = nil
             proposal.userSelectedRoute = nil
@@ -627,25 +646,28 @@ public final class TriageService {
         proposal.kind = kind
         proposal.routeIndex = index
         proposal.routeID = id
-        proposal.routeName = routeName(route) ?? kind.rawValue
+        proposal.routeName = name
     }
 
     private func savedRoute(_ proposal: TriageProposal) -> TriageSettings.Route? {
-        guard let kind = proposal.kind, let route = route(kind, at: proposal.routeIndex ?? 0),
-              isSaved(route, kind: kind, of: proposal) else { return nil }
+        let index = proposal.routeIndex ?? 0
+        guard let kind = proposal.kind, let route = route(kind, at: index),
+              isSaved(index: index, kind: kind, of: proposal) else { return nil }
         return route
     }
 
     /// Where the saved destination sits now: the config may have reordered its candidates since the row was saved.
     private func savedIndex(_ proposal: TriageProposal) -> Int? {
         if savedRoute(proposal) != nil { return proposal.routeIndex ?? 0 }
-        guard let kind = proposal.kind else { return nil }
-        return routes[kind]?.firstIndex { isSaved($0, kind: kind, of: proposal) }
+        guard let kind = proposal.kind, let candidates = routes[kind] else { return nil }
+        return candidates.indices.first { isSaved(index: $0, kind: kind, of: proposal) }
     }
 
-    private func isSaved(_ route: TriageSettings.Route, kind: TriageKind, of proposal: TriageProposal) -> Bool {
-        proposal.routeID == identity(route)
-            && (proposal.routeName == nil || proposal.routeName == (routeName(route) ?? kind.rawValue))
+    private func isSaved(index: Int, kind: TriageKind, of proposal: TriageProposal) -> Bool {
+        guard let ids = routeIDs[kind], ids.indices.contains(index),
+              let names = routeDisplayNames[kind], names.indices.contains(index) else { return false }
+        return proposal.routeID == ids[index]
+            && (proposal.routeName == nil || proposal.routeName == names[index])
     }
 
     private func canAutoSend(_ proposal: TriageProposal) -> Bool {
@@ -657,6 +679,8 @@ public final class TriageService {
     private func apply(_ event: TriageExecution.Event, updated: TriageProposal? = nil,
                        trigger: TriageProposal.SendTrigger? = nil) -> Bool {
         guard !storeError, let transition = TriageExecution.reduce(state, event, rules: rules) else { return false }
+        applyDepth += 1
+        defer { applyDepth -= 1 }
         for effect in transition.effects {
             guard case .persist(let id, let stage) = effect, var proposal = updated ?? proposals[id] else { continue }
             proposal.stage = stage
@@ -703,8 +727,11 @@ public final class TriageService {
             case .restoredUnknown(let id): log("triage: \(id) restored unknown")
             }
         }
-        armTimer()
-        onChange?()
+        // Why: Nested transitions (.sendNow/.fix -> .start, .run -> .record) should notify the UI once instead of redrawing twice per send.
+        if applyDepth == 1 {
+            armTimer()
+            onChange?()
+        }
         return true
     }
 
