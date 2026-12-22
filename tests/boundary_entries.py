@@ -55,6 +55,7 @@ SWIFT_DECODERS = {
     "Config.swift:ConfigFile.load": "not this boundary: config.json",
     "Config.swift:UnknownConfigKeys.paths": "not this boundary: config.json keys no setting reads (same bytes as ConfigFile.load)",
     "MacApp.swift:Hotkeys.parseShortcut": "not this boundary: a Superwhisper shortcut setting",
+    "MacApp.swift:stopEval": "not this boundary: the --stop-eval offline manifest JSONL",
     "MacWakeUI.swift:MacModeRestoreStore.read": "not this boundary: the saved Superwhisper mode",
     "SpeakerGate.swift:SpeakerGate.load": "not this boundary: the speaker enrollment",
     "SuperwhisperModes.swift:jsonStringField": "not this boundary: Superwhisper mode JSON",

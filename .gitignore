@@ -17,3 +17,5 @@ tests/**/obj/
 .tgrep/
 __pycache__/
 .claude/hillclimb/**/traces/
+docs/experiments/stop-word/data/
+docs/experiments/stop-word/results/

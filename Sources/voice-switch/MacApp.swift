@@ -54,19 +54,40 @@ struct TranscribeTimeoutError: Error, CustomStringConvertible {
 /// One-shot Apple Speech with the Windows-matching deadline (RESEARCH hyp 2).
 /// On timeout, throws `TranscribeTimeoutError` so callers take the existing `transcribe failed` path.
 /// cancelAll alone still waits for children; `transcribeUnbounded` hard-stops via cancelAndFinishNow.
+struct SpeechTranscriptSet: Sendable {
+    let primary: Transcript
+    let alternatives: [Transcript]
+}
+
 func transcribe(_ samples: [Float], locale: Locale, prepared: Task<Transcript, Error>? = nil) async throws -> Transcript {
+    try await transcribeDetailed(samples, locale: locale, prepared: prepared).primary
+}
+
+func transcribeDetailed(
+    _ samples: [Float],
+    locale: Locale,
+    contextualStrings: [String] = [],
+    includeAlternatives: Bool = false,
+    prepared: Task<Transcript, Error>? = nil
+) async throws -> SpeechTranscriptSet {
     let limit = transcribeDeadlineSeconds(audioSeconds: Double(samples.count) / rate)
-    return try await withThrowingTaskGroup(of: Transcript.self) { group in
+    return try await withThrowingTaskGroup(of: SpeechTranscriptSet.self) { group in
         group.addTask {
-            if let prepared {
-                return try await withTaskCancellationHandler {
+            if let prepared, contextualStrings.isEmpty, !includeAlternatives {
+                let primary = try await withTaskCancellationHandler {
                     try await prepared.value
                 } onCancel: { prepared.cancel() }
+                return SpeechTranscriptSet(primary: primary, alternatives: [])
             }
             let (stream, input) = AsyncStream<[Float]>.makeStream()
             input.yield(samples)
             input.finish()
-            return try await transcribeUnbounded(stream, locale: locale)
+            return try await transcribeDetailedUnbounded(
+                stream,
+                locale: locale,
+                contextualStrings: contextualStrings,
+                includeAlternatives: includeAlternatives
+            )
         }
         group.addTask {
             try await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
@@ -77,7 +98,7 @@ func transcribe(_ samples: [Float], locale: Locale, prepared: Task<Transcript, E
                 throw TranscribeTimeoutError(seconds: limit)
             }
             group.cancelAll()
-            if Replay.enabled { Replay.mark("recognition\t\(result.text)") }
+            if Replay.enabled { Replay.mark("recognition\t\(result.primary.text)") }
             return result
         } catch {
             group.cancelAll()
@@ -94,18 +115,159 @@ func agreedWordCount(_ samples: [Float], locale: Locale) async throws -> Int {
     return NoWakePolicy.agreedWithWhisper(apple: try await appleText, whisper: try await whisperText)
 }
 
+struct SpeechStopWordDetector: StopWordDetector {
+    struct DiagnosticResult: Sendable {
+        let detection: StopDetection?
+        let primaryText: String?
+        let alternativeTexts: [String]
+        let recognizerFailed: Bool
+        let elapsedMs: Int
+    }
+
+    let id: String
+    let locale: Locale
+    let useContextualStrings: Bool
+    let useAlternatives: Bool
+    let allowZeroDurationTail: Bool
+
+    static func production(locale: Locale) -> SpeechStopWordDetector {
+        SpeechStopWordDetector(
+            id: "prod",
+            locale: locale,
+            useContextualStrings: false,
+            useAlternatives: true,
+            allowZeroDurationTail: false
+        )
+    }
+
+    func detectDetailed(_ input: StopDetectionInput, prepared: Task<Transcript, Error>? = nil) async -> DiagnosticResult {
+        let began = Date()
+        let isWindow = input.kind == .window
+        if let existing = input.existingTranscript {
+            let elapsed = Int(Date().timeIntervalSince(began) * 1000)
+            let match = TranscriptStopWordDetector.detect(
+                transcript: existing,
+                words: input.stopWords,
+                sampleCount: input.samples.count,
+                window: isWindow,
+                clipped: input.clipped,
+                source: "\(id):primary",
+                confidence: 1.0,
+                allowZeroDurationTail: allowZeroDurationTail
+            )
+            return DiagnosticResult(detection: match, primaryText: existing.text, alternativeTexts: [], recognizerFailed: false, elapsedMs: elapsed)
+        }
+
+        let hints = useContextualStrings ? input.stopWords : []
+        var primary: Transcript
+        var alternatives: [Transcript] = []
+
+        if let prepared, hints.isEmpty, useAlternatives {
+            guard let firstPass = try? await transcribeDetailed(
+                input.samples,
+                locale: locale,
+                contextualStrings: [],
+                includeAlternatives: false,
+                prepared: prepared
+            ) else {
+                let elapsed = Int(Date().timeIntervalSince(began) * 1000)
+                return DiagnosticResult(detection: nil, primaryText: nil, alternativeTexts: [], recognizerFailed: true, elapsedMs: elapsed)
+            }
+            primary = firstPass.primary
+            if let match = TranscriptStopWordDetector.detect(
+                transcript: primary,
+                words: input.stopWords,
+                sampleCount: input.samples.count,
+                window: isWindow,
+                clipped: input.clipped,
+                source: "\(id):primary",
+                confidence: 1.0,
+                allowZeroDurationTail: allowZeroDurationTail
+            ) {
+                let elapsed = Int(Date().timeIntervalSince(began) * 1000)
+                return DiagnosticResult(detection: match, primaryText: primary.text, alternativeTexts: [], recognizerFailed: false, elapsedMs: elapsed)
+            }
+            if let altPass = try? await transcribeDetailed(
+                input.samples,
+                locale: locale,
+                contextualStrings: [],
+                includeAlternatives: true,
+                prepared: nil
+            ) {
+                primary = altPass.primary
+                alternatives = altPass.alternatives
+            }
+        } else {
+            guard let set = try? await transcribeDetailed(
+                input.samples,
+                locale: locale,
+                contextualStrings: hints,
+                includeAlternatives: useAlternatives,
+                prepared: prepared
+            ) else {
+                let elapsed = Int(Date().timeIntervalSince(began) * 1000)
+                return DiagnosticResult(detection: nil, primaryText: nil, alternativeTexts: [], recognizerFailed: true, elapsedMs: elapsed)
+            }
+            primary = set.primary
+            alternatives = set.alternatives
+        }
+        let elapsed = Int(Date().timeIntervalSince(began) * 1000)
+        let altTexts = alternatives.map(\.text)
+        if let match = TranscriptStopWordDetector.detect(
+            transcript: primary,
+            words: input.stopWords,
+            sampleCount: input.samples.count,
+            window: isWindow,
+            clipped: input.clipped,
+            source: "\(id):primary",
+            confidence: 1.0,
+            allowZeroDurationTail: allowZeroDurationTail
+        ) {
+            return DiagnosticResult(detection: match, primaryText: primary.text, alternativeTexts: altTexts, recognizerFailed: false, elapsedMs: elapsed)
+        }
+        if useAlternatives {
+            for (idx, alt) in alternatives.enumerated() {
+                if let match = TranscriptStopWordDetector.detect(
+                    transcript: alt,
+                    words: input.stopWords,
+                    sampleCount: input.samples.count,
+                    window: isWindow,
+                    clipped: input.clipped,
+                    source: "\(id):alt\(idx)",
+                    confidence: max(0.5, 0.9 - Float(idx) * 0.1),
+                    allowZeroDurationTail: allowZeroDurationTail
+                ) {
+                    return DiagnosticResult(detection: match, primaryText: primary.text, alternativeTexts: altTexts, recognizerFailed: false, elapsedMs: elapsed)
+                }
+            }
+        }
+        return DiagnosticResult(detection: nil, primaryText: primary.text, alternativeTexts: altTexts, recognizerFailed: false, elapsedMs: elapsed)
+    }
+
+    func detect(_ input: StopDetectionInput) async -> StopDetection? {
+        await detectDetailed(input).detection
+    }
+}
+
 /// `heard` is a transcript of `u` already taken this frame, so the utterance is not recognized twice.
 /// Runs beside the frame loop, so it may wait on the recognizer.
 func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: Locale, quiet: Bool, kind: String,
                  clipped: Bool, sessionID: UUID, prepared: Task<Transcript, Error>?) async -> StopWordMatch? {
     let head = "stop check: kind=\(kind) utt=\(u.count * 1000 / Int(rate)) ms"
-    let t: Transcript
-    if let heard { t = heard } else {
-        guard let tr = try? await transcribe(u, locale: locale, prepared: prepared) else { log("\(head) recognizer=failed \(sidField(sessionID))"); return .none }
-        t = tr
+    let windowKind = StopWindowKind(rawValue: kind) ?? .window
+    let input = StopDetectionInput(samples: u, stopWords: stopWords, clipped: clipped, kind: windowKind, existingTranscript: heard)
+    let detector = SpeechStopWordDetector.production(locale: locale)
+    let result = await detector.detectDetailed(input, prepared: prepared)
+    if result.recognizerFailed {
+        log("\(head) recognizer=failed \(sidField(sessionID))")
+        return .none
     }
-    if !quiet { log("dictating: \(t.text)  [utt \(u.count * 1000 / Int(rate)) ms]") }
-    let match = StopWordMatch(t, words: stopWords, sampleCount: u.count, window: kind == "window", clipped: clipped)
+    if !quiet, let text = result.primaryText {
+        log("dictating: \(text)  [utt \(u.count * 1000 / Int(rate)) ms]")
+    }
+    let match = result.detection.flatMap {
+        StopWordMatch(detection: $0, sampleCount: u.count, window: windowKind == .window, clipped: clipped)
+    }
     if kind != "window" || match != nil {
         log("\(head) recognizer=ok matched=\(match == nil ? "no" : "heard") cut=\((match?.cut ?? 0) * 1000 / Int(rate)) ms \(sidField(sessionID))")
     }
@@ -116,8 +278,23 @@ func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: 
 /// `withThrowingTaskGroup.cancelAll` still waits for children; analyzeSequence/finalize may ignore
 /// Task cancellation alone, so without cancelAndFinishNow the deadline never frees the group.
 func transcribeUnbounded(_ chunks: AsyncStream<[Float]>, locale: Locale) async throws -> Transcript {
-    let tr = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+    try await transcribeDetailedUnbounded(chunks, locale: locale).primary
+}
+
+func transcribeDetailedUnbounded(
+    _ chunks: AsyncStream<[Float]>,
+    locale: Locale,
+    contextualStrings: [String] = [],
+    includeAlternatives: Bool = false
+) async throws -> SpeechTranscriptSet {
+    let reportingOptions: Set<SpeechTranscriber.ReportingOption> = includeAlternatives ? [.alternativeTranscriptions] : []
+    let tr = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: reportingOptions, attributeOptions: [.audioTimeRange])
     let an = SpeechAnalyzer(modules: [tr])
+    if !contextualStrings.isEmpty {
+        let context = AnalysisContext()
+        context.contextualStrings = [.general: contextualStrings]
+        try await an.setContext(context)
+    }
     let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [tr])
     var audio = chunks
     if let format, format.sampleRate != rate {
@@ -133,16 +310,32 @@ func transcribeUnbounded(_ chunks: AsyncStream<[Float]>, locale: Locale) async t
            let out = convert(input, with: conv, flush: true) { input = out }
         return AnalyzerInput(buffer: input)
     }
-    let collect = Task { () throws -> Transcript in
-        var t = Transcript(runs: [])
+    let collect = Task { () throws -> SpeechTranscriptSet in
+        var primaryRuns: [(text: String, start: Double?, end: Double?)] = []
+        var prefixRunsBeforeLast: [(text: String, start: Double?, end: Double?)] = []
+        var lastAlternatives: [[(text: String, start: Double?, end: Double?)]] = []
         for try await r in tr.results {
             try Task.checkCancellation()
+            var chunkRuns: [(text: String, start: Double?, end: Double?)] = []
             for run in r.text.runs {
                 let range = run.audioTimeRange
-                t.runs.append((String(r.text[run.range].characters), range?.start.seconds, range?.end.seconds))
+                chunkRuns.append((String(r.text[run.range].characters), range?.start.seconds, range?.end.seconds))
             }
+            if includeAlternatives, !chunkRuns.isEmpty {
+                prefixRunsBeforeLast = primaryRuns
+                lastAlternatives = r.alternatives.map { alt in
+                    alt.runs.map { run in
+                        let range = run.audioTimeRange
+                        return (String(alt[run.range].characters), range?.start.seconds, range?.end.seconds)
+                    }
+                }
+            }
+            primaryRuns.append(contentsOf: chunkRuns)
         }
-        return t
+        let altTranscripts = includeAlternatives
+            ? lastAlternatives.map { Transcript(runs: prefixRunsBeforeLast + $0) }
+            : []
+        return SpeechTranscriptSet(primary: Transcript(runs: primaryRuns), alternatives: altTranscripts)
     }
     return try await withTaskCancellationHandler {
         do {
@@ -235,6 +428,176 @@ func check(_ paths: [String], cfg: Config) async throws {
         let whisper = (try? WhisperGate.transcribe(samples)) ?? "<unavailable>"
         let agreed = whisper == "<unavailable>" ? 0 : NoWakePolicy.agreedWithWhisper(apple: apple, whisper: whisper)
         FileHandle.standardError.write(Data("\(path)\tagreed=\(agreed)\tapple=\(apple)\twhisper=\(whisper)\n".utf8))
+    }
+}
+
+private struct StopEvalManifestItem: Decodable {
+    let id: String
+    let path: String
+    let split: String
+    let category: String
+    let expected_word: String?
+    let stop_words: [String]?
+    let window_sec: Double?
+}
+
+private struct StopEvalRecord: Encodable {
+    let id: String
+    let mode: String
+    let split: String
+    let category: String
+    let expected_word: String?
+    let matched: Bool
+    let raw_detected: Bool
+    let detected_word: String?
+    let source: String?
+    let start_ms: Int?
+    let end_ms: Int?
+    let cut_ms: Int?
+    let window_ms: Int
+    let tail_silence_ms: Int?
+    let elapsed_ms: Int
+    let primary_text: String?
+    let alternatives: [String]
+    let recognizer_failed: Bool
+}
+
+private enum StopEvalMode: String, CaseIterable {
+    case h0
+    case h1a
+    case h1b
+    case h1ab
+    case h1abc
+    case prod
+
+    func detector(locale: Locale) -> SpeechStopWordDetector {
+        switch self {
+        case .prod:
+            return SpeechStopWordDetector.production(locale: locale)
+        case .h0:
+            return SpeechStopWordDetector(id: rawValue, locale: locale, useContextualStrings: false, useAlternatives: false, allowZeroDurationTail: false)
+        case .h1a:
+            return SpeechStopWordDetector(id: rawValue, locale: locale, useContextualStrings: true, useAlternatives: false, allowZeroDurationTail: false)
+        case .h1b:
+            return SpeechStopWordDetector(id: rawValue, locale: locale, useContextualStrings: false, useAlternatives: true, allowZeroDurationTail: false)
+        case .h1ab:
+            return SpeechStopWordDetector(id: rawValue, locale: locale, useContextualStrings: true, useAlternatives: true, allowZeroDurationTail: false)
+        case .h1abc:
+            return SpeechStopWordDetector(id: rawValue, locale: locale, useContextualStrings: true, useAlternatives: true, allowZeroDurationTail: true)
+        }
+    }
+}
+
+func stopEval(_ args: [String], cfg: Config) async throws {
+    let validModes = StopEvalMode.allCases.map(\.rawValue).joined(separator: ",")
+    guard let manifestPath = args.first, !manifestPath.hasPrefix("-") else {
+        throw NSError(domain: "voice-switch.stop-eval", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "usage: --stop-eval <manifest.jsonl> [--modes \(validModes)] [--pad-silence-ms <ms>] [--out <results.jsonl>]"
+        ])
+    }
+    var modes = StopEvalMode.allCases
+    var padSilenceMs = 0
+    var outPath: String?
+    var i = 1
+    while i < args.count {
+        switch args[i] {
+        case "--modes":
+            guard i + 1 < args.count else {
+                throw NSError(domain: "voice-switch.stop-eval", code: 1, userInfo: [NSLocalizedDescriptionKey: "--modes requires a value"])
+            }
+            let rawModes = args[i + 1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            modes = try rawModes.map { raw in
+                guard let mode = StopEvalMode(rawValue: raw) else {
+                    throw NSError(domain: "voice-switch.stop-eval", code: 2, userInfo: [NSLocalizedDescriptionKey: "unknown mode: \(raw) (valid: \(validModes))"])
+                }
+                return mode
+            }
+            i += 2
+        case "--pad-silence-ms":
+            guard i + 1 < args.count, let ms = Int(args[i + 1]), ms >= 0 else {
+                throw NSError(domain: "voice-switch.stop-eval", code: 1, userInfo: [NSLocalizedDescriptionKey: "--pad-silence-ms requires a non-negative integer"])
+            }
+            padSilenceMs = ms
+            i += 2
+        case "--out":
+            guard i + 1 < args.count else {
+                throw NSError(domain: "voice-switch.stop-eval", code: 1, userInfo: [NSLocalizedDescriptionKey: "--out requires a path"])
+            }
+            outPath = args[i + 1]
+            i += 2
+        default:
+            throw NSError(domain: "voice-switch.stop-eval", code: 1, userInfo: [NSLocalizedDescriptionKey: "unknown option: \(args[i])"])
+        }
+    }
+    let locale = Locale(identifier: cfg.locale ?? "ja_JP")
+    let detectors = modes.map { $0.detector(locale: locale) }
+    try await ensureModel(locale)
+
+    let rawManifest = try String(contentsOfFile: manifestPath, encoding: .utf8)
+    let decoder = JSONDecoder()
+    let encoder = JSONEncoder()
+    let defaultWords = cfg.stopWords ?? ["ed", "ストップ"]
+
+    let items: [StopEvalManifestItem] = try rawManifest
+        .split(whereSeparator: \.isNewline)
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+        .map { try decoder.decode(StopEvalManifestItem.self, from: Data($0.utf8)) }
+
+    let silencePad = padSilenceMs > 0 ? [Float](repeating: 0, count: Int(rate) * padSilenceMs / 1000) : []
+    var lines: [String] = []
+    lines.reserveCapacity(items.count * detectors.count)
+    for item in items {
+        var samples = try loadSamples(item.path)
+        if !silencePad.isEmpty { samples += silencePad }
+        let windowSec = item.window_sec ?? 3.0
+        let windowCap = max(1, Int((windowSec * rate).rounded()))
+        let tail = samples.count > windowCap ? Array(samples.suffix(windowCap)) : samples
+        let clipped = samples.count > tail.count
+        let words = item.stop_words ?? defaultWords
+        let input = StopDetectionInput(samples: tail, stopWords: words, clipped: clipped, kind: .window)
+        let windowMs = tail.count * 1000 / Int(rate)
+
+        for detector in detectors {
+            let result = await detector.detectDetailed(input)
+            let match = result.detection.flatMap {
+                StopWordMatch(detection: $0, sampleCount: tail.count, window: true, clipped: clipped)
+            }
+            let endMs = result.detection?.endSample.map { $0 * 1000 / Int(rate) }
+            let record = StopEvalRecord(
+                id: item.id,
+                mode: detector.id,
+                split: item.split,
+                category: item.category,
+                expected_word: item.expected_word,
+                matched: match != nil,
+                raw_detected: result.detection != nil,
+                detected_word: result.detection?.word,
+                source: result.detection?.source,
+                start_ms: result.detection.map { $0.startSample * 1000 / Int(rate) },
+                end_ms: endMs,
+                cut_ms: match.map { $0.cut * 1000 / Int(rate) },
+                window_ms: windowMs,
+                tail_silence_ms: endMs.map { windowMs - $0 },
+                elapsed_ms: result.elapsedMs,
+                primary_text: result.primaryText,
+                alternatives: result.alternativeTexts,
+                recognizer_failed: result.recognizerFailed
+            )
+            let data = try encoder.encode(record)
+            guard let jsonLine = String(data: data, encoding: .utf8) else { continue }
+            lines.append(jsonLine)
+        }
+    }
+
+    let output = lines.joined(separator: "\n") + (lines.isEmpty ? "" : "\n")
+    if let outPath {
+        let outURL = URL(fileURLWithPath: outPath)
+        try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try output.write(to: outURL, atomically: true, encoding: .utf8)
+        log("stop-eval: wrote \(lines.count) records to \(outPath)")
+    } else {
+        print(output, terminator: "")
     }
 }
 

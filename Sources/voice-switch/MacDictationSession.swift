@@ -286,35 +286,32 @@ package struct StopWordMatch: Sendable {
     fileprivate let standalone: Bool
     fileprivate let clipped: Bool
 
-    package init?(_ t: Transcript, words: [String], sampleCount: Int, window: Bool, clipped: Bool) {
-        guard var start = stopWordStart(t, stopWords: words) else { return nil }
-        if start == 0 && (window || clipped) {
-            // Why: estimate a stretched first run only when the window starts mid-sentence.
-            // Applying this to a whole "ストップ" left 180 ms of the command.
-            if let first = t.runs.first?.start, first > 0 {
-                start = first
-            } else if clipped {
-                guard t.runs.count > 1, !normalize(t.runs[1].text).isEmpty,
-                      let second = t.runs[1].start, let end = t.runs[1].end, end > second else { return nil }
-                start = max(0, second - (end - second))
-            }
-        }
-        // Why: even a closed utterance can repeat the old stop after missing a spoken correction.
-        if let last = t.runs.last(where: { !normalize($0.text).isEmpty }), let end = last.end,
-           end > start, end <= Double(sampleCount) / rate {
-            // Why: in a sentence, Speech predicted プ with zero duration in the gap after ッ.
-            if window, start > 0, let onset = last.start, onset >= end { return nil }
-            tail = sampleCount - Int((end * rate).rounded())
+    package init?(detection: StopDetection, sampleCount: Int, window: Bool, clipped: Bool) {
+        guard detection.startSample >= 0, detection.startSample < sampleCount else { return nil }
+        let cut = sampleCount - detection.startSample
+        guard cut > 0 else { return nil }
+        if let endSample = detection.endSample {
+            guard endSample > detection.startSample, endSample <= sampleCount else { return nil }
+            tail = sampleCount - endSample
         } else {
             guard !window else { return nil }
             tail = nil
         }
+        self.cut = cut
         self.window = window
-        guard start >= 0, start < Double(sampleCount) / rate else { return nil }
-        cut = sampleCount - Int((start * rate).rounded())
-        guard cut > 0 else { return nil }
-        standalone = start == 0 && !clipped
+        self.standalone = detection.standalone
         self.clipped = clipped
+    }
+
+    package init?(_ t: Transcript, words: [String], sampleCount: Int, window: Bool, clipped: Bool) {
+        guard let detection = TranscriptStopWordDetector.detect(
+            transcript: t,
+            words: words,
+            sampleCount: sampleCount,
+            window: window,
+            clipped: clipped
+        ) else { return nil }
+        self.init(detection: detection, sampleCount: sampleCount, window: window, clipped: clipped)
     }
 }
 

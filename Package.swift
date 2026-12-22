@@ -19,6 +19,7 @@ let coreSources = [
     "SpeakerGate.swift",
     "SpeechGate.swift",
     "StickyMode.swift",
+    "StopWordDetector.swift",
     "SuperwhisperModes.swift",
     "Transcript.swift",
     "TriageClassifier.swift",
