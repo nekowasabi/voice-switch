@@ -366,13 +366,13 @@ def check_swift_cli_call_chain(result: Result, repo: SourceTree) -> None:
         result,
         "Swift CLI --fire branch waits for macOS action result",
         main_swift,
-        ['"--fire"', 'mode == "--fire"', "ConfigFile(path: configPath).cfg", "Platform.runMacAction(cfg, wait: true)"],
+        ['"--fire"', "case .fire?:", "ConfigFile(path: configPath).cfg", "Platform.runMacAction(cfg, wait: true)"],
     )
     require_substrings(
         result,
         "Swift CLI --vad-selftest branch reaches vadSelftest",
         main_swift,
-        ['"--vad-selftest"', 'mode == "--vad-selftest"', "vadSelftest()"],
+        ['"--vad-selftest"', "case .vadSelftest?:", "vadSelftest()"],
     )
 
 
@@ -428,7 +428,7 @@ def check_transcribe_deadline(result: Result, repo: SourceTree) -> None:
         [
             "struct TranscribeTimeoutError",
             "transcribeDeadlineSeconds(audioSeconds: Double(samples.count) / rate)",
-            "withThrowingTaskGroup(of: Transcript.self)",
+            "withThrowingTaskGroup(of: SpeechTranscriptSet.self)",
             "transcribeUnbounded",
             "transcribe failed:",
         ],
