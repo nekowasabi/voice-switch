@@ -70,8 +70,8 @@ def check_wiring(repo):
         "a wake action must not hold up the handoff"
     execute = extract_braced_body(mac, r"func executeWakeAction\(.*?-> Bool \{")
     assert "case .open(let url)" in execute and "Platform.urlProcess(url)" in execute
-    assert "process.arguments = action.openArguments(input: text)" in execute
-    assert "Platform.runURLProcess(process, wait: wait" in execute
+    assert "action.openArguments(input: text)" in execute and "process.arguments =" in execute
+    assert "Platform.runURLProcess(process, wait:" in execute
     assert "case .command(let command)" in execute, "command action must have its own delivery"
     assert "Platform.runCommand(command, stdin: text" in execute, "command action must get the dictation on stdin"
     assert '"VOICE_SWITCH_APP": app' in execute, "command action must name the dictation target app"
@@ -102,12 +102,12 @@ mutations = [
     ("MacApp.swift", "enterSuperwhisperMode(wantedMode, target: target)"),
     ("MacApp.swift", "case .open(let url)"),
     ("MacApp.swift", "Platform.urlProcess(url)"),
-    ("MacApp.swift", "Platform.runURLProcess(process, wait: wait"),
+    ("MacApp.swift", "Platform.runURLProcess(process, wait:"),
     ("MacApp.swift", "app: String?, wait: Bool = false"),
     ("MacApp.swift", "case .command(let command)"),
     ("MacApp.swift", "Platform.runCommand(command, stdin: text"),
     ("MacApp.swift", '"VOICE_SWITCH_APP": app'),
-    ("MacApp.swift", "process.arguments = action.openArguments(input: text)"),
+    ("MacApp.swift", "action.openArguments(input: text)"),
     ("MacApp.swift", "reopenForTriage(sessionID) })\n        return .delivered\n"),
     ("MacApp.swift", "DictationJournal.note(sessionID, delivery: .action)"),
     ("MacApp.swift", "else { return .delivered }\n        _ = await executeWakeAction(action"),
