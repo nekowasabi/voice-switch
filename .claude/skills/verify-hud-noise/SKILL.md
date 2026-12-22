@@ -17,7 +17,7 @@ Users reported the mic HUD staying on screen for good after dictating (2026-10-2
 
 ## Status
 
-**A 案の表示規則に同期し、今回の検査で性質に合格**。`HudVisible` は `dict = "auto"`（8316b74 以降、未確認の自動セッションは灰色の波形 `.listening`、確認後は青 `.autoRecording`。2026-12-08 に確認後だけの式から直した）。待機中のフレーズの灰色の波形はモデル外。`maxSeconds` 終了時の `rebaseFloorAfterNoWake(&seg)` は維持している。2026-12-08 から表示式が未確認の自動セッションも含むので、この再調整を外す変異は `HUD の性質` に違反する（下の変異検査）。
+**A 案の表示規則に同期し、今回の検査で性質に合格**。`HudVisible` は `dict = "auto"`（8316b74 以降、未確認の自動セッションは灰色の波形 `.listening`、確認後は青 `.autoRecording`。2026-12-08 に確認後だけの式から直した）。待機中のフレーズの灰色の波形はモデル外。
 
 過去の実機確認（今回の再実行ではない）：`../verify-voice-switch-mac` の定常雑音音源では、再調整ありで `dictation vad: floor rebased floor=0.0010->0.0080 threshold=0.0240` の後に `hud: hidden` が続き、新しいセッションが開かなかった。再調整なしでは `ended by maxSeconds` の直後に再開するセッションが続いた。
 
@@ -33,7 +33,7 @@ Read every result, pass or fail, with the `/statechart` skill: a violation as it
 
 ## Coverage record
 
-Sync commit: `b91c3a9`。録音が終わるたびに `closeForDelivery` が `seg.reset()` を呼ぶ（e4f84ef、3247481）ことと、`liveRoomRMS` 未満のフレームでは雑音の基準を動かさない（2a20d83）ことまで反映済み。2026-12-22 に `e9798e9..b91c3a9` の差分（MacApp.swift、MacDictationSession.swift、Segmenter.swift。HudView.swift は変更なし）を読んだ。この範囲のほかの変更（直接録音と結合、ウェイクの先読み、停止語の判定、マイクの切り替え、貼り付け）は、下の表のどの行も変えていない。
+Sync commit: `988b56a`。録音が終わるたびに `closeForDelivery` が `seg.reset()` を呼ぶ（e4f84ef、3247481）ことと、`liveRoomRMS` 未満のフレームでは雑音の基準を動かさない（2a20d83）ことまで反映済み。
 
 | Model part | Code |
 |---|---|
@@ -55,7 +55,7 @@ Assumptions: `dictation.echoCancellation` is false (the user's config) and `noWa
 
 ## Does my change touch this?
 
-Run `git diff b91c3a9 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift Sources/voice-switch/Segmenter.swift` from the repo root and look for: the frame loop in `Listener.consume` (opening condition, the dictation branch's end conditions, where `.head` is handled, `seg.adaptFloor`, `speechFrames` resets), `Segmenter.push` / `isSpeech` / `rebaseFloor`, `rebaseFloorAfterNoWake`, the phase `defer`, or `hudView`'s `switch (phase, delivery)`. Any of these needs the matching model part updated before trusting the result.
+Run `git diff 988b56a -- Sources/voice-switch/MacApp.swift Sources/voice-switch/HudView.swift Sources/voice-switch/MacDictationSession.swift Sources/voice-switch/Segmenter.swift` from the repo root and look for: the frame loop in `Listener.consume` (opening condition, the dictation branch's end conditions, where `.head` is handled, `seg.adaptFloor`, `speechFrames` resets), `Segmenter.push` / `isSpeech` / `rebaseFloor`, `rebaseFloorAfterNoWake`, the phase `defer`, or `hudView`'s `switch (phase, delivery)`. Any of these needs the matching model part updated before trusting the result.
 
 ## When it fails
 
@@ -67,10 +67,9 @@ Run `git diff b91c3a9 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/
 
 コードの変更を `Frame` / `HudVisible` に同期して検査する。写しで変更を外し、終了コードと違反文言の有無を記録する。失敗しない場合は何を検出できなくなったかを明記し、過去の反例を現在の証拠として使わない。表示式を旧式へ戻す検査は `../verify-hud-blip/break.sh` を使う。
 
-今回の変異検査（2026-10-31、写しで 1 回実行）:
+`sh .claude/skills/verify-hud-noise/break.sh` は `maxSeconds` 終了時の再調整を外した写しで違反を要求する（`CHECK_FULL=1 sh tests/check.sh` が走らせる）。
 
-- `maxSeconds` 終了時の `floorHigh' = (fh1 \/ (a >= MaxAge /\ ~c /\ skip1))` を `floorHigh' = fh1` に戻して `sh .claude/skills/verify-hud-noise/check.sh <写し>` を実行。2026-12-08 に写しで再実行: 終了コード 13（`Temporal properties were violated`）。現在の `HudVisible = dict = "auto"` では検出する。旧式（確認後だけ）では終了コード 0 で検出しなかった。2026-12-21 に `"zero"` を足した写しでも終了コード 13。
-- `fh1` から `s # "zero"` を外した写し（2026-12-21）は終了コード 0。この性質は、無音の機器で基準が下がる退行を検出しない。基準が下がっても `maxSeconds` の再調整で HUD は最後に消えるため。消えるまでの長さ（実測 50〜105 秒）はモデル外。
+`fh1` から `s # "zero"` を外しても、この性質は違反にならない。無音の機器で基準が下がっても、`maxSeconds` の再調整で HUD は最後に消えるため。消えるまでの長さ（実測 50〜105 秒）はモデル外。
 
 The user prefers a code-level fix over threshold or floor tuning (2026-10-29), because a tuned floor breaks when the situation shifts.
 
