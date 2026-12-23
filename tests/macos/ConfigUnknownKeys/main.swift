@@ -77,6 +77,24 @@ for invalid: Any in ["整文", ["整文", 1], ["整文", NSNull()]] {
            "launch rejects invalid cleanup mode names")
 }
 
+// 1b. transcriptReplacements: a before-to-after object, or a list whose "before" is one spoken form or several.
+let replacementsKey = "dictation.transcriptReplacements"
+func replacements(_ value: Any) -> [String: String]? {
+    let path = scratch + "/replacements.json"
+    FileManager.default.createFile(atPath: path, contents: data(setting(json("config.example.json"), replacementsKey, value)))
+    return (try? ConfigFile(path: path, strict: true))?.cfg.dictation?.transcriptReplacements
+}
+expect(replacements(["a": "x"]) == ["a": "x"], "the object form is read as written")
+expect(replacements([["before": ["a", "b"], "after": "x"], ["before": "c", "after": "y"]]) == ["a": "x", "b": "x", "c": "y"],
+       "the list form reads one spoken form or several")
+expect(replacements([["before": "a", "after": "x"], ["before": ["a"], "after": "y"]]) == ["a": "y"], "a spoken form listed twice keeps the last")
+expect(replacements([Any]()) == [:], "an empty list is an empty dictionary")
+for invalid: Any in [["a": ["x"]], [["before": "a"]], [["after": "x"]], [["before": [1], "after": "x"]], ["a"], "a"] {
+    expect(launch(data(setting(json("config.example.json"), replacementsKey, invalid))) == nil, "launch rejects transcriptReplacements \(invalid)")
+}
+let entryTypo = check(data(setting(json("config.example.json"), replacementsKey, [["before": "a", "after": "x", "afterr": "y"]])))
+expect(entryTypo?.contains("dictation.transcriptReplacements[0].afterr") == true, "--check names a typo in an entry (\(entryTypo ?? "passed"))")
+
 // 2. One typo key: launch still loads and warns once naming its path; --check fails naming it.
 let typo = data(setting(json("config.example.json"), "dictation.endSilenseMs", 1200))
 let typoLines = launch(typo)

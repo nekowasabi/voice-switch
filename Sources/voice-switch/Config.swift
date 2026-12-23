@@ -109,8 +109,18 @@ public struct DictationConfig: Decodable {
     public var superwhisperMode: String?
     /// Exact Superwhisper display names that may substitute the original transcript for a rewrite.
     public var preserveTranscriptModeNames: [String]?
-    /// Literal spoken forms and their approved spelling in the protected modes.
+    /// Literal spoken forms and their approved spelling. A protected mode's rewrite may contain them, and on macOS the
+    /// text voice-switch itself pastes has them replaced (replaceForPaste); history keeps the spoken text.
+    /// Written as {"before": "after"} or as [{"before": ["one", "two"], "after": "x"}].
+    @TranscriptReplacements
     public var transcriptReplacements: [String: String]?
+    /// macOS: also drop the 、 and 。 around brackets in the text voice-switch itself pastes (replaceForPaste). Absent stays off.
+    public var trimBracketPunctuation: Bool?
+    /// macOS: the same on both sides of any other symbol a replacement wrote, such as ダッシュ → ——. Absent stays off.
+    public var trimSymbolPunctuation: Bool?
+    /// macOS: in that text, also find the registered names of symbols by their reading, and close a bracket whose name is
+    /// said again (replaceForPaste). Absent stays off.
+    public var spokenSymbols: Bool?
     /// macOS: superwhisper mode key or display name that wake-word dictations paste in (auto-paste on). voice-switch
     /// selects it at launch and before each wake-word handoff, since superwhisper was seen running the first recording
     /// after a relaunch in another mode (2026-10-28). Unset keeps superwhisper's active mode.
@@ -133,6 +143,48 @@ public struct DictationConfig: Decodable {
     public var missCaptureDir: String? = nil
 
     public init() {}
+}
+
+/// Reads both ways to write `dictation.transcriptReplacements` into one before-to-after dictionary. A spoken form listed
+/// twice keeps its last entry, as a key written twice does.
+@propertyWrapper
+public struct TranscriptReplacements: Decodable {
+    private struct Entry: Decodable {
+        let before: [String]
+        let after: String
+
+        private enum CodingKeys: String, CodingKey { case before, after }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            if let one = try? c.decode(String.self, forKey: .before) {
+                before = [one]
+            } else {
+                before = try c.decode([String].self, forKey: .before)
+            }
+            after = try c.decode(String.self, forKey: .after)
+        }
+    }
+
+    public var wrappedValue: [String: String]?
+
+    public init(wrappedValue: [String: String]?) { self.wrappedValue = wrappedValue }
+
+    public init(from decoder: Decoder) throws {
+        if (try? decoder.unkeyedContainer()) != nil {
+            let entries = try [Entry](from: decoder)
+            wrappedValue = Dictionary(entries.flatMap { entry in entry.before.map { ($0, entry.after) } }, uniquingKeysWith: { $1 })
+        } else {
+            wrappedValue = try [String: String](from: decoder)
+        }
+    }
+}
+
+extension KeyedDecodingContainer {
+    /// The synthesized DictationConfig decoder calls this, so a config without the key still loads.
+    func decode(_ type: TranscriptReplacements.Type, forKey key: Key) throws -> TranscriptReplacements {
+        try decodeIfPresent(type, forKey: key) ?? TranscriptReplacements(wrappedValue: nil)
+    }
 }
 
 public struct TriageSettings: Decodable {
