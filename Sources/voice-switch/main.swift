@@ -250,11 +250,10 @@ case .simulate?:
     }
     let config = try ConfigFile(path: configPath, strict: Replay.enabled)
     if Replay.enabled {
-        let merge = config.cfg.macOS?.onlyWakeMerge == true
         guard let dc = config.cfg.dictation, dc.missCaptureDir == nil,
-              (dc.noWakeWord == nil && dc.superwhisperMode == (merge ? "replay" : nil)) ||
-                (!merge && dc.noWakeWord?.enabled == true && dc.superwhisperMode == "replay"),
-              dc.triage == nil, config.cfg.macOS == nil || merge, config.cfg.macrowhisper == nil,
+              (dc.noWakeWord == nil && dc.superwhisperMode == nil) ||
+                (dc.noWakeWord?.enabled == true && dc.superwhisperMode == "replay"),
+              dc.triage == nil, config.cfg.macOS == nil, config.cfg.macrowhisper == nil,
               SpeakerGate.evaluator(config.cfg) == nil,
               dc.excludeBundleIDs?.isEmpty != false,
               config.cfg.skipWhileMicInUseBy?.isEmpty != false else {
