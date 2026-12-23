@@ -86,6 +86,7 @@ model "tla+ hud blip (mac)" sh .claude/skills/verify-hud-blip/check.sh mac
 model "tla+ hud blip (windows)" sh .claude/skills/verify-hud-blip/check.sh windows
 model "tla+ transcript preservation" sh .claude/skills/verify-voice-input/preserve.sh
 model "tla+ hud noise" sh .claude/skills/verify-hud-noise/check.sh
+model "tla+ autowake mic parity" sh .claude/skills/verify-autowake-mic-parity/check.sh
 model "tla+ meet pause (mac)" sh .claude/skills/verify-meet-pause/check.sh
 model "tla+ meet pause (windows)" sh .claude/skills/verify-meet-pause-windows/check.sh
 model "tla+ mic fallback" sh .claude/skills/verify-mic-fallback/check.sh
