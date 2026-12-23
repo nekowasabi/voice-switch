@@ -46,8 +46,12 @@ class TriageServiceOverHTTP(unittest.TestCase):
                  *(str(src / f"{name}.swift") for name in ("TriageRequest", "TriageFiles", "TriageService"))],
                 check=True, cwd=ROOT, timeout=300,
             )
-            run = subprocess.run([str(binary), str(ROOT / "Resources/triage_questions.json")],
-                                 capture_output=True, text=True, timeout=120, check=False, env={**os.environ, "TMPDIR": work})
+            try:
+                run = subprocess.run([str(binary), str(ROOT / "Resources/triage_questions.json")],
+                                     capture_output=True, text=True, timeout=120, check=False, env={**os.environ, "TMPDIR": work})
+            except subprocess.TimeoutExpired as slow:
+                # Why: each failing case waits 3 s, so a mutant reaches the limit and its FAIL lines were lost.
+                self.fail(f"timed out after 120 s\n{os.fsdecode(slow.stdout or b'')}")
             self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
             homes = [line.removeprefix("cache-shared home ") for line in run.stdout.splitlines()
                      if line.startswith("cache-shared home ")]

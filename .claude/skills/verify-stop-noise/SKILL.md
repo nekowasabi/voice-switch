@@ -10,7 +10,7 @@ description: macOSの停止語が一瞬オレンジ表示になって録音に�
 ## Run
 
 1. **最初に実機版で症状を観察・再現する。** 元の不具合を確認できない場合は未検証として記録し、後段の結果で代用しない。常駐版は入れ替えない。2026年12月18日09:35の実機ログとインストール済み版の隔離再生で確認済み。再現条件は下記。修正時は変更前の証拠を先に確認する。
-2. **変更ごと** にリポジトリ直下で次を実行する。Apple Swift 6.4.2（swiftlang-6.4.2.1.9）、arm64 macOSで確認。対象のSwiftソースを一時ビルドし、そのまま検査する。終了値0は範囲内の全入力で確定、1かつ `FAIL` は反例。ビルド失敗・事前条件違反・ツールの不一致は検査環境を確認する。
+2. **変更ごと** にリポジトリ直下で次を実行する。Apple Swift 6.4.4（swiftlang-6.4.4.3.6）、arm64 macOSで確認。対象のSwiftソースを一時ビルドし、そのまま検査する。終了値0は範囲内の全入力で確定、1かつ `FAIL` は反例。ビルド失敗・事前条件違反・ツールの不一致は検査環境を確認する。
 
    ```sh
    sh .claude/skills/verify-stop-noise/run.sh
@@ -48,14 +48,14 @@ description: macOSの停止語が一瞬オレンジ表示になって録音に�
 - 音声再開なし。Sileroは語末前0.9、以降32ミリ秒窓ごとに0.02を仮定。HAL・再生音・送信先指定なし。物音後270ミリ秒は長い録音で要求する250ミリ秒を30ミリ秒単位に切り上げた観測境界。画面の表示期限とは別。
 - 最初の反例だけを語とピークごとに表示する。修正前はピーク17、開始60ミリ秒、再認識待ち30ミリ秒のとき、音量上昇で `resumeSpeech` が候補を消し、`receive` が再開前の語末を棄却した。修正後もこの条件を探索に含める。
 
-検査対象は停止位置が得られるまで。実音の認識精度、実際の言い直し、連続騒音、再生音、非同期処理の全順序、閉じた発話の処理、画面描画、本文送信は保証しない。連続音で候補が残り続ける事例は別検証。誤停止は既存の `sh tests/macos/StopWord/run.sh` でも確認する。
+検査対象は停止位置が得られるまで。語末の長さがゼロの認識結果（90ms以上の無音が続けば受理）と代替候補は入力に含めない。前者は `tests/macos/StopWord/main.swift` の `checkDetectorBoundary` が検査する。実音の認識精度、実際の言い直し、連続騒音、再生音、非同期処理の全順序、閉じた発話の処理、画面描画、本文送信は保証しない。連続音で候補が残り続ける事例は別検証。誤停止は既存の `sh tests/macos/StopWord/run.sh` でも確認する。
 
 ## 同期記録
 
-同期コミット `8a1e7c0`。対象は `Sources/voice-switch/` 以下。
+同期コミット `988b56a`。対象は `Sources/voice-switch/` 以下。
 
 - `Segmenter.swift` の `threshold`、`isSpeech`、`push`、`stopWindow`。窓は長い発話の末尾に限定。
-- `Transcript.swift` の `stopWordStart` と `stopWordIndex`、`MacDictationSession.swift` の `StopWordMatch.init`、`StopWordCheck` の `shouldProbe/start/receive/sileroTail/possibleTransient/observeFrame/resumeSpeech/noteSilero/shouldPreview/cut/mayBeResuming`。
+- `Transcript.swift` の `stopWordStart` と `stopWordIndex`、`StopWordDetector.swift` の `TranscriptStopWordDetector.detect`（一致の判定）、`MacDictationSession.swift` の `StopWordMatch.init`、`StopWordCheck` の `shouldProbe/start/receive/sileroTail/possibleTransient/observeFrame/resumeSpeech/noteSilero/shouldPreview/cut/mayBeResuming`。
 - 呼び出し順の照合先は `MacApp.swift` の `finishStop`、`stopCheck.take`、`onset`、`stopCheck.submit`。音声判定の照合先は `SpeechGate.swift` の `SileroStream.push`。この2ファイルは直接コンパイル対象外。
 
 変更後は同期コミットとの差分で、音量と声の扱い、判定順、結果受領時刻、窓の基準、代替経路を確認する。実際に到達不能な反例なら入力生成を直し、到達可能なら製品側の問題として報告する。仕様変更時は利用者が守りたい性質を再確認し、壊し版と実機の再検証後に限り同期コミットを更新する。未同期の変更には /maintain-formal-verification-skill を使う。

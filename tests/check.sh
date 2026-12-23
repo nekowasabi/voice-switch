@@ -98,6 +98,7 @@ model "tla+ sticky delivery" sh .claude/skills/verify-sticky-mode/check.sh
 # Why: removing a guard, including the F1 terminal guard, must still produce a counterexample.
 model "tla+ sticky breaks" sh .claude/skills/verify-sticky-mode/break.sh
 model "tla+ sticky field fallback regression" sh .claude/skills/verify-sticky-mode/finding.sh
+model "tla+ hud noise break" sh .claude/skills/verify-hud-noise/break.sh
 model "tla+ hud blip break" sh .claude/skills/verify-hud-blip/break.sh
 model "tla+ boundary (mac utterance)" sh .claude/skills/verify-voice-switch-mac/boundary/check.sh
 model "tla+ boundary break" sh .claude/skills/verify-voice-switch-mac/boundary/break.sh

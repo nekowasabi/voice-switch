@@ -56,6 +56,8 @@ exit "$rc"
 
 ## Helpers
 
+認識だけを比べるときは `.build/release/voice-switch --stop-eval 一覧.jsonl --modes h0,prod --pad-silence-ms 90` を使う。h0 は第一候補だけ、prod は製品と同じ代替候補つき。一覧の書式と合格ラインは [実験キット](../../../docs/experiments/stop-word/README.md)。`source` が `prod:alt0` のように alt なら代替候補での一致。先読みの再利用、無音待ち、HUD は通らないので、上の再生の代わりにはならない。
+
 実機は [採点条件](../../../docs/requirements/stop-word.md) に従う。収録済みの `device.jsonl` があるディレクトリを E として実行する。
 
 ```sh
