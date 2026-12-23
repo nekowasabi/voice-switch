@@ -134,12 +134,12 @@ step "swift listening policy" sh tests/macos/ListeningPolicy/run.sh
 step "swift HUD view" sh tests/macos/HudView/run.sh
 step "swift paste field" sh tests/macos/PasteField/run.sh
 step "swift paste replacement" sh tests/macos/PasteReplacement/run.sh
-step "swift spoken stop" sh tests/macos/SpokenStop/run.sh
 step "swift pane triage (DeliveredNotListed)" sh tests/macos/PaneTriage/run.sh
 step "swift wake action triage (unsent action reopened)" sh tests/macos/WakeActionTriage/run.sh
 step "swift voice target (simulated field and send key)" sh tests/macos/VoiceTarget/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
+step "swift spoken stop" sh tests/macos/SpokenStop/run.sh
 step "swift superwhisper paste mode" sh tests/macos/SuperwhisperResult/run-paste-mode.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh
 step "swift sticky step" sh tests/macos/StickyMode/run.sh
