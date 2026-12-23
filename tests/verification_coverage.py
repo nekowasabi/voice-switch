@@ -22,7 +22,7 @@ DECLARATIONS = {
         r"\b(?:class|struct|interface|enum|record(?:\s+(?:class|struct))?)\s+(\w+)"
         r"|(?:(?:public|private|protected|internal|static|async|readonly|required|"
         r"volatile|const|virtual|override|new|unsafe)\s+)+"
-        r"(?:[\w.<>?,\[\]]+\s+)*(\w+)(?=\s*(?:[<(={;]|$)))"
+        r"(?:(?:[\w.<>?,\[\]]+|\([^()]*\)\??)\s+)*(\w+)(?=\s*(?:[<(={;]|$)))"
     ),
     ".py": re.compile(r"^(?:async\s+)?(?:def|class)\s+(\w+)"),
 }
@@ -71,6 +71,15 @@ def is_source(path):
     )
 
 
+def missing_symbols(owners):
+    """Entries whose declaration is not in their file. affected never selects a skill through them."""
+    declared = {path: set().union(*declaration_names(path, Path(path).read_bytes())) for path in owners}
+    for path in sorted(owners):
+        for skill, symbol in owners[path]:
+            if symbol and symbol not in declared[path]:
+                yield skill, path, symbol, sorted(other for other in declared if symbol in declared[other])
+
+
 def gate(owners):
     tracked = git_paths("ls-files", "-z", "--", "Sources/voice-switch", "dotnet", "scripts")
     sources = {path for path in tracked if is_source(path)}
@@ -78,7 +87,12 @@ def gate(owners):
     missing = sources - owners.keys() - exceptions
     for path in sorted(missing):
         print(f"FAIL verification coverage: {path} is missing from covers.txt and {EXCEPTIONS}", file=sys.stderr)
-    if missing:
+    stale = list(missing_symbols(owners))
+    for skill, path, symbol, now in stale:
+        where = f"it is declared in {', '.join(now)}" if now else "no covered file declares it"
+        print(f"FAIL verification coverage: {SKILLS / skill}/covers.txt names {symbol}, which {path} does not declare; "
+              f"{where}. Point the entry at the current file and name", file=sys.stderr)
+    if missing or stale:
         return 1
     print(f"PASS verification coverage ({len(sources)} tracked sources)")
     return 0
