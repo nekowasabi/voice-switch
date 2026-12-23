@@ -33,6 +33,10 @@ func checkWakeHistory() {
     precondition(NoWakePolicy.belowMinHandoff(sampleCount: 15999, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 1000)))
     precondition(!NoWakePolicy.belowMinHandoff(sampleCount: 16000, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 1000)))
     precondition(!NoWakePolicy.belowMinHandoff(sampleCount: 0, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 0)))
+    // A stop word caps a raised limit at the default 500 ms and never raises a lower one.
+    precondition(!NoWakePolicy.belowMinHandoff(sampleCount: 14560, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 1000), endedByStopWord: true))
+    precondition(NoWakePolicy.belowMinHandoff(sampleCount: 7999, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 1000), endedByStopWord: true))
+    precondition(!NoWakePolicy.belowMinHandoff(sampleCount: 3200, rate: 16000, options: NoWakeWordConfig(minHandoffMs: 200), endedByStopWord: true))
     // Pure fillers, breaths, sighs, and coughs are dropped; soliloquies and real short words stay.
     for filler in ["うん", "うーん。", "えーっと", "あのー", "はぁー", "フッ。", "あははは", "ふぅ", "うん、ええ"] {
         precondition(NoWakePolicy.isPureFiller(filler), "expected pure filler: \(filler)")
