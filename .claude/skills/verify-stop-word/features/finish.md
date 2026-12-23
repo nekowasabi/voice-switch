@@ -2,7 +2,7 @@
 
 ## Sub-features
 
-本文と停止語の間を空ける、続けて話す、本文なしで終了する。
+本文と停止語の間を空ける、続けて話す、本文なしで終了する。第一候補に停止語が無くても、認識の代替候補の末尾にあれば終了する。
 
 ## How to get to it (user POV)
 
@@ -13,5 +13,7 @@
 [共通手順](../SKILL.md) の separate、inline、stop-alone を確認。語末から100ms以内に ended とその描画が揃う。本文ありは StandaloneStop が1回、本文は「今日は晴れです」。本文なしは引き渡しゼロ。
 
 ## Gotchas
+
+代替候補での終了は実行ログに出ない（`stop check:` は `matched=heard` だけ）。`--stop-eval` の `source` で見分ける。合成音声の separate・inline・stop-alone はどれも第一候補で一致するので、代替候補での終了は未確認。
 
 stopping は撤回できる。無音終了、上限終了、先走った確定、表示欠落も不合格。長文・送信可能な操作はモデルと実機で別途確認する。
