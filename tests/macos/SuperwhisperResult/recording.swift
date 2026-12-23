@@ -87,15 +87,15 @@ func openSuperwhisperURL(_ url: String, wait: Bool = false) throws -> Bool {
                 try? await Task.sleep(for: .milliseconds(folderLag))
             }
             let id = String(Int(Date().timeIntervalSince1970))
-            // Why: Set activeID before creating the folder so a stop triggered immediately on folder detection never sees nil.
-            let omitFolder = fake.withLock { st -> Bool in
+            // Why: one lock over ID, folder and mic. A stop sent once the folder appeared ran between the steps, and the
+            // late mic = true made the recorder send a second stop (98bb096 moved only the ID; it failed again 2026-12-23).
+            fake.withLock { st in
                 st.activeID = st.omitFolder ? nil : id
-                return st.omitFolder
+                if !st.omitFolder {
+                    do { try metadata(id) } catch { fatalError("write failed") }
+                }
+                st.mic = !st.noMic
             }
-            if !omitFolder {
-                do { try metadata(id) } catch { fatalError("write failed") }
-            }
-            fake.withLock { $0.mic = !$0.noMic }
         }
         return true
     case "superwhisper://record/stop":
