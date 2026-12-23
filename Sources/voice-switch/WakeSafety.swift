@@ -473,8 +473,10 @@ public enum NoWakePolicy {
         return last - first + 1
     }
 
-    public static func belowMinHandoff(sampleCount: Int, rate: Double, options: NoWakeWordConfig?) -> Bool {
-        sampleCount < Int(rate) * (options?.minHandoffMs ?? defaultMinHandoffMs) / 1000
+    public static func belowMinHandoff(sampleCount: Int, rate: Double, options: NoWakeWordConfig?, endedByStopWord: Bool = false) -> Bool {
+        let limit = options?.minHandoffMs ?? defaultMinHandoffMs
+        // Why: a stop word marks the recording as meant, so a raised limit must not drop a short sentence ("確認しました。" is 0.9 s).
+        return sampleCount < Int(rate) * (endedByStopWord ? min(limit, defaultMinHandoffMs) : limit) / 1000
     }
 
     public static func onSpeech(_ options: NoWakeWordConfig?, idleSeconds: Double?, inFollowupWindow: Bool) -> WakeOrigin? {

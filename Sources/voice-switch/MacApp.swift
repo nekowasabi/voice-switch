@@ -3310,7 +3310,7 @@ final class Listener {
         if d.origin.isAutomatic {
             let activeSamples = whisperRMS.map { NoWakePolicy.whisperSamples(d.samples, rms: $0).count }
                 ?? NoWakePolicy.activeSampleCount(d.samples)
-            if NoWakePolicy.belowMinHandoff(sampleCount: activeSamples, rate: rate, options: cfg.noWakeWord) {
+            if NoWakePolicy.belowMinHandoff(sampleCount: activeSamples, rate: rate, options: cfg.noWakeWord, endedByStopWord: token == "StandaloneStop") {
                 log("dictation dropped: automatic audio shorter than minHandoffMs (\(activeSamples * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
                 return
             }
