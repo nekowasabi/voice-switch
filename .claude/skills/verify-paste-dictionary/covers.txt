@@ -4,3 +4,7 @@ Sources/voice-switch/MacApp.swift deliverWithoutAutoPaste
 Sources/voice-switch/MacApp.swift deliverSticky
 Sources/voice-switch/MacApp.swift transcribeToHistory
 Sources/voice-switch/MacApp.swift pasteDictation
+Sources/voice-switch/SuperwhisperModes.swift PasteRules
+Sources/voice-switch/SuperwhisperModes.swift SpokenSymbols
+Sources/voice-switch/Transcript.swift withoutSpokenStop
+Sources/voice-switch/MacApp.swift finishStop

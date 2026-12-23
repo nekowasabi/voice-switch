@@ -38,6 +38,8 @@ def doctor():
         test("WezTerm を起動",lambda: run("pgrep","-x","wezterm-gui").isdigit())
     if mode in ("cmdj","opaque"):
         test("Hammerspoon を起動し Cmd+J の記録を有効に", lambda: run("pgrep","-x","Hammerspoon").isdigit() and keys.is_file())
+    # Why: windows do not answer behind a locked screen (TextEdit hung on 2026-12-24).
+    test("画面のロックを解除", lambda: '"IOConsoleLocked" = Yes' not in run("ioreg","-n","Root","-d1"))
     test("make app", lambda: binary.is_file() and not run("codesign", "-v", str(app)))
     test("VoiceSwitch を終了", lambda: subprocess.call(["pgrep","-x","voice-switch"], stdout=subprocess.DEVNULL) == 1)
     test("open -a superwhisper", lambda: run("pgrep","-x","superwhisper").isdigit())
