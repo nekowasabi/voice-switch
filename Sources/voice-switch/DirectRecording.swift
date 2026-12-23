@@ -12,6 +12,11 @@ final class DirectRecording: Sendable {
         let replacements: [String: String]?
     }
 
+    struct Result: Sendable {
+        let text: String
+        let segments: [SuperwhisperSegment]
+    }
+
     static let pending = DispatchGroup()
 
     private struct State {
@@ -20,7 +25,7 @@ final class DirectRecording: Sendable {
     }
 
     private let state: OSAllocatedUnfairLock<State>
-    private let result: Task<String?, Never>
+    private let result: Task<Result?, Never>
     func recordingBegan(by time: ContinuousClock.Instant = .now) -> Bool {
         state.withLock { $0.began.map { $0 <= time } ?? false }
     }
@@ -53,6 +58,10 @@ final class DirectRecording: Sendable {
     func cancel() { _ = stop() }
 
     func finish() async -> String? {
+        await finishDetailed()?.text
+    }
+
+    func finishDetailed() async -> Result? {
         guard stop() else { return nil }
         return await result.value
     }
@@ -76,7 +85,7 @@ final class DirectRecording: Sendable {
     }
 
     private static func record(_ settings: Settings, target: NSRunningApplication?, sessionID: UUID, wake: TimeInterval,
-                               state: OSAllocatedUnfairLock<State>, stream: AsyncStream<Void>) async -> String? {
+                               state: OSAllocatedUnfairLock<State>, stream: AsyncStream<Void>) async -> Result? {
         func note(_ event: String) { log("direct recording: \(event) \(sidField(sessionID))") }
         func elapsed(_ start: TimeInterval) -> Int { Int((ProcessInfo.processInfo.systemUptime - start) * 1000) }
         let dir = Platform.expandPath(settings.directory)
@@ -178,15 +187,17 @@ final class DirectRecording: Sendable {
             }
         }
         guard let id else { note("recording folder not confirmed"); return nil }
+        var segments: [SuperwhisperSegment] = []
         let text = await awaitResult(in: dir, since: since, excluding: previous, waitForLLM: mode.waitForLLM,
                                      preserveTranscriptModeNames: settings.protectedNames,
                                      transcriptReplacements: settings.replacements, direct: (id, mode.name),
-                                     restoreFocus: { await restoreFocusIfSuperwhisper(target) }, onRun: note)
+                                     restoreFocus: { await restoreFocusIfSuperwhisper(target) },
+                                     onSegments: { segments = $0 }, onRun: note)
         guard let text, modeConfirmed(), folders() == [id] else {
             note("result, mode or recording not confirmed")
             return nil
         }
-        return text
+        return Result(text: text, segments: segments)
     }
 }
 #endif

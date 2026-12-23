@@ -8,13 +8,32 @@ package enum WakeMerge {
     }
 
     package static func withoutStop(_ text: String, words: [String]) -> String {
-        let transcript = Transcript(runs: text.map { (String($0), nil, nil) })
-        guard let cut = stopWordIndex(transcript, stopWords: words) else { return text }
-        return String(text.prefix(cut)).trimmingCharacters(in: .whitespacesAndNewlines)
+        var current = text
+        while !current.isEmpty {
+            let transcript = Transcript(runs: current.map { (String($0), nil, nil) })
+            guard let cut = stopWordIndex(transcript, stopWords: words) else { break }
+            let next = String(current.prefix(cut)).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard next.count < current.count else { break }
+            current = next
+        }
+        return current
+    }
+
+    /// Trims trailing Superwhisper output whose segment start timestamps fall past the body's stop-word cut.
+    package static func trimStopTail(_ text: String, segments: [SuperwhisperSegment], bodyDuration: Double) -> String {
+        guard !text.isEmpty, !segments.isEmpty, bodyDuration.isFinite, bodyDuration >= 0 else { return text }
+        guard let cut = segments.firstIndex(where: { $0.start >= bodyDuration }) else { return text }
+        let all = letters(text)
+        let tail = letters(segments[cut...].map(\.text).joined())
+        // Why: polished text may differ from the raw segments. A matching prefix alone cannot justify deleting the rest.
+        guard !tail.isEmpty, all.count >= tail.count,
+              all.suffix(tail.count).map(\.value) == tail.map(\.value) else { return text }
+        if all.count == tail.count { return cut == 0 ? "" : text }
+        return String(text[..<all[all.count - tail.count].index]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     package static func merge(prefix: String, transcript: String, complete: Bool = false) -> String {
-        if transcript.hasPrefix(prefix) { return transcript }
+        if !complete && transcript.hasPrefix(prefix) { return transcript }
         if transcript.allSatisfy({ $0.isWhitespace || $0.isPunctuation }) { return prefix }
         let left = letters(prefix)
         let right = letters(transcript, limit: left.count + 1)
@@ -36,7 +55,57 @@ package enum WakeMerge {
                     guard size >= 4, a.kana, b.kana else { continue }
                 } else if !a.ideograph || !b.ideograph { continue }
             }
+            if complete {
+                var trimmedEnd = transcript.index(after: right[size - 1].index)
+                while trimmedEnd < transcript.endIndex, "。！？!?".contains(transcript[trimmedEnd]) {
+                    trimmedEnd = transcript.index(after: trimmedEnd)
+                }
+                let extra = letters(String(transcript[trimmedEnd...]))
+                if extra.count >= 2, extra.count <= tail.count,
+                   tail.suffix(extra.count).map(\.value) == extra.map(\.value) {
+                    return size == left.count ? String(transcript[..<trimmedEnd])
+                        : prefix[..<start.index] + String(transcript[..<trimmedEnd])
+                }
+            }
             return size == left.count ? transcript : prefix[..<start.index] + transcript
+        }
+
+        if transcript.hasPrefix(prefix) { return transcript }
+
+        // Why: Superwhisper can drop one interior character near its startup seam (e.g. 今日はどちらへお伺い + 今日は。ちらへお伺いですか).
+        if left.count >= 5, right.count >= 4 {
+            for size in stride(from: min(left.count, right.count + 1), through: 5, by: -1) {
+                let tail = Array(left.suffix(size))
+                let headRight = Array(right.prefix(size - 1))
+                guard tail[0].value == headRight[0].value,
+                      tail[size - 1].value == headRight[size - 2].value else { continue }
+                if size - 1 < right.count, right[size - 2].value.first?.isNumber == true,
+                   right[size - 1].value.first?.isNumber == true { continue }
+                if tail[0].value.first?.isASCII == true, tail[0].index != prefix.startIndex {
+                    let previous = prefix[prefix.index(before: tail[0].index)]
+                    if previous.isASCII && (previous.isLetter || previous.isNumber) { continue }
+                }
+                var li = 1
+                var ri = 1
+                var skipped: Part?
+                var matched = true
+                while li < size - 1, ri < size - 2 {
+                    if tail[li].value == headRight[ri].value {
+                        li += 1
+                        ri += 1
+                    } else if skipped == nil {
+                        skipped = tail[li]
+                        li += 1
+                    } else {
+                        matched = false
+                        break
+                    }
+                }
+                if matched, skipped == nil, li < size - 1 { skipped = tail[li] }
+                guard matched, let dropped = skipped, dropped.value.first?.isNumber != true, dropped.value != "." else { continue }
+                return String(prefix[...tail[size - 1].index])
+                    + String(transcript[transcript.index(after: headRight[size - 2].index)...])
+            }
         }
 
         // Why: a clipped recording can hallucinate a suffix already covered by the full local transcript.
@@ -61,6 +130,13 @@ package enum WakeMerge {
         let result = normalize(candidate)
         guard result.hasPrefix(head) else { return prefix + transcript }
         if result.hasSuffix(body) { return candidate }
+        // Why: Superwhisper can drop one interior character near its startup seam (e.g. 今日はどちらへお伺い + 今日は。ちらへお伺いですか).
+        // Require the deletion to sit inside the shared overlap AND before a matching suffix so missing names/words outside the seam are kept.
+        if body.count >= 5, result.count >= body.count + 1,
+           let overlap = Optional(head.count + body.count - result.count), overlap >= 4 {
+            let suffixMatch = merge(prefix: prefix, transcript: transcript, complete: false)
+            if suffixMatch != prefix + transcript { return suffixMatch }
+        }
 
         // Why: the mic may omit the prefix's final kana. Require a shared phrase and the entire remaining transcript.
         let overlap = head.count + body.count - result.count

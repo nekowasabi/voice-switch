@@ -159,6 +159,34 @@ public func protectedTranscriptModes(_ names: [String]?) -> Set<String> {
     Set((names ?? []).filter { !$0.allSatisfy(\.isWhitespace) })
 }
 
+public struct SuperwhisperSegment: Sendable, Equatable {
+    public let start: Double
+    public let end: Double
+    public let text: String
+
+    public init(start: Double, end: Double, text: String) {
+        self.start = start
+        self.end = end
+        self.text = text
+    }
+}
+
+public func superwhisperSegments(in meta: [String: Any]) -> [SuperwhisperSegment] {
+    guard let raw = meta["segments"] as? [[String: Any]] else { return [] }
+    var segments: [SuperwhisperSegment] = []
+    for entry in raw {
+        guard let startNum = entry["start"] as? NSNumber,
+              let endNum = entry["end"] as? NSNumber,
+              CFGetTypeID(startNum) != CFBooleanGetTypeID(), CFGetTypeID(endNum) != CFBooleanGetTypeID(),
+              let text = entry["text"] as? String, !text.isEmpty else { return [] }
+        let start = startNum.doubleValue
+        let end = endNum.doubleValue
+        guard start.isFinite, end.isFinite, start >= (segments.last?.start ?? 0), end >= start else { return [] }
+        segments.append(SuperwhisperSegment(start: start, end: end, text: text))
+    }
+    return segments
+}
+
 /// Polls superwhisper's recordings folder for the run that started at or after `since` (unix seconds).
 /// "" means there is no deliverable text. nil means a timeout or ambiguous recording.
 /// waitForLLM: superwhisper writes `result` first and `llmResult` after its language model; it pastes per the mode active
@@ -169,9 +197,10 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                         requireSingleRecording: Bool = false, direct: (id: String, modeName: String)? = nil,
                         expectedModeName: String? = nil, restoreFocus: () async -> Void = {},
                         onRetained: () -> Void = {},
+                        onSegments: ([SuperwhisperSegment]) -> Void = { _ in },
                         onRun: (String) -> Void = { _ in }) async -> String? {
     let protected = protectedTranscriptModes(preserveTranscriptModeNames)
-    var early: (id: String, text: String)?
+    var early: (id: String, text: String, segments: [SuperwhisperSegment])?
     var seen: Set<String> = []
     var observedFolders: Set<String> = []
     if let direct { observedFolders.insert(direct.id) }
@@ -214,6 +243,7 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                         } == true
                     if matches, emptyRewrite || changedTranscript(original, text, replacements: transcriptReplacements) {
                         onRetained()
+                        onSegments(superwhisperSegments(in: meta))
                         onRun("result id=\(name) kind=retained")
                         return original
                     }
@@ -222,6 +252,7 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                         return direct == nil ? "" : nil
                     }
                 }
+                onSegments(superwhisperSegments(in: meta))
                 onRun("result id=\(name) kind=polished")
                 return text
             case let .transcribed(text):
@@ -229,6 +260,7 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                 if direct != nil, matches, let elapsed = meta["roundTripTime"] as? NSNumber,
                    CFGetTypeID(elapsed) != CFBooleanGetTypeID(), elapsed.doubleValue > 0 {
                     onRetained()
+                    onSegments(superwhisperSegments(in: meta))
                     onRun("result id=\(name) kind=retained")
                     return text
                 }
@@ -236,17 +268,21 @@ public func awaitResult(in dir: String, since: Int, excluding previousRuns: Set<
                 // done, whichever mode the dictation ran in. (Waiting used to need a temporary mode switch.)
                 let needsTransformation = !protected.isEmpty && !matches
                 guard needsTransformation || waitForLLM || run.inFlight(meta: meta) else {
+                    onSegments(superwhisperSegments(in: meta))
                     onRun("result id=\(name) kind=transcribed")
                     return text
                 }
                 // The newest judged run is ours; an older finished run must not stand in while it waits.
-                if !exclusive { early = (name, text) }
+                if !exclusive { early = (name, text, superwhisperSegments(in: meta)) }
                 break runs
             }
         }
         try? await Task.sleep(for: .milliseconds(100))
     }
-    if let early { onRun("result id=\(early.id) kind=transcribed (language model did not finish)") }
+    if let early {
+        onSegments(early.segments)
+        onRun("result id=\(early.id) kind=transcribed (language model did not finish)")
+    }
     return early?.text
 }
 

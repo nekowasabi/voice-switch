@@ -7,6 +7,7 @@ final class WakeCapture {
     private let locale: Locale
     private let lead: [Float]
     private let words: [String]
+    private let sessionID: UUID
     private var micAt: Int?
     private var prefix: (count: Int, text: Task<String?, Never>)?
 
@@ -15,6 +16,7 @@ final class WakeCapture {
                                     selectDedicated: config.macOS?.autoWakeMerge == true && cfg.pasteMode == cfg.superwhisperMode)
         locale = Locale(identifier: config.locale ?? "ja_JP")
         words = config.wakeWords
+        self.sessionID = sessionID
         self.lead = lead
     }
 
@@ -54,7 +56,7 @@ final class WakeCapture {
 
     func finish(_ samples: [Float], stopWords: [String]) async -> String? {
         let direct = recording
-        async let result = direct.finish()
+        async let result = direct.finishDetailed()
         let complete = micAt != 0 && ((prefix?.count ?? samples.count) >= samples.count)
         let local: String?
         if micAt == 0 {
@@ -64,22 +66,33 @@ final class WakeCapture {
         } else {
             local = await Self.recognize(lead: lead, body: samples, words: words, locale: locale)
         }
-        guard let right = await result else { return nil }
-        if right.isEmpty {
+        guard let directResult = await result else { return nil }
+        var body = directResult.text
+        if !stopWords.isEmpty, let micAt {
+            let bodyDuration = Double(max(0, samples.count - micAt)) / rate
+            body = WakeMerge.trimStopTail(body, segments: directResult.segments, bodyDuration: bodyDuration)
+        }
+        if body.allSatisfy(\.isWhitespace) {
             if complete { return local }
             return await Self.recognize(lead: lead, body: samples, words: words, locale: locale)
         }
-        let body = stopWords.isEmpty ? right : WakeMerge.withoutStop(right, words: stopWords)
+        if !stopWords.isEmpty { body = WakeMerge.withoutStop(body, words: stopWords) }
         guard !body.allSatisfy(\.isWhitespace) else { return nil }
         if micAt == 0 { return body }
         // Why: an empty first recognition still needs the full-audio retry when the mic started mid-sentence.
         let left = local ?? ""
         let merged = WakeMerge.merge(prefix: left, transcript: body, complete: complete)
+        let finalResult: String
         if !complete, merged == left + body,
            let full = await Self.recognize(lead: lead, body: samples, words: words, locale: locale), !full.isEmpty {
-            return WakeMerge.retry(prefix: left, transcript: body, full: full)
+            finalResult = WakeMerge.retry(prefix: left, transcript: body, full: full)
+        } else {
+            finalResult = merged
         }
-        return merged
+        if !left.isEmpty, !body.isEmpty, finalResult == left + body {
+            log("wake merge: no overlap found, concatenated prefix=\(left.count) transcript=\(body.count) \(sidField(sessionID))")
+        }
+        return finalResult
     }
 }
 #endif
