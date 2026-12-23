@@ -102,7 +102,7 @@ If you finish a second regular dictation while the first is still processing, Vo
 
 With protection on, VoiceSwitch only accepts `llmResult` from a different or unidentified mode. A separate mode that produces only raw text will therefore leave no entry in VoiceSwitch history. VoiceSwitch also withholds delivery if the language model times out or if it sees multiple new recording folders while waiting.
 
-For example, add `"transcriptReplacements": {"アオペン": "AoPen"}` to `dictation` to accept “Open AoPen” for “Open アオペン”. If the rewrite also drops “do not” or changes a number, VoiceSwitch keeps the original. This dictionary only checks the rewrite. It ignores empty entries and never edits the transcript itself. Register only unambiguous terms.
+For example, add `"transcriptReplacements": {"アオペン": "AoPen"}` to `dictation` to accept “Open AoPen” for “Open アオペン”. If the rewrite also drops “do not” or changes a number, VoiceSwitch keeps the original. This check ignores empty entries and never edits the transcript. On macOS, text that VoiceSwitch itself pastes also has the registered terms replaced just before the paste: the longest term wins, a replacement is not replaced again, and word boundaries are not checked. History, wake actions and routing keep the original. To give one term several spoken forms, write the whole setting as a list: `[{"before": ["スーパーウィスパー", "スーパービスパー"], "after": "superwhisper"}]`. Register only unambiguous terms.
 
 The top-level `maxSeconds` (sample 2.5) caps a short wake-word utterance. It is not the dictation cap.
 

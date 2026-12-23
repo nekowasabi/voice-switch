@@ -109,6 +109,31 @@ public struct DirectMode: Equatable {
     }
 }
 
+/// The usable `transcriptReplacements` entries, longest spoken form first, so まるかっことじ wins over まるかっこ.
+private func approvedReplacements(_ replacements: [String: String]?) -> [(key: String, value: String)] {
+    (replacements ?? [:]).filter { key, value in
+        !key.allSatisfy(\.isWhitespace) && !value.allSatisfy(\.isWhitespace)
+    }.sorted { $0.key.count > $1.key.count }
+}
+
+/// The text a paste writes. Only the paste uses it: routing, the sticky Return, actions and history read the spoken text,
+/// since a rule such as かぎかっこ → 「 changes which words count as quoted. One pass; a replacement is not replaced again.
+public func replaceForPaste(_ spoken: String, _ replacements: [String: String]?) -> String {
+    let rules = approvedReplacements(replacements)
+    var rest = spoken[...]
+    var pasted = ""
+    while let next = rest.first {
+        if let rule = rules.first(where: { rest.hasPrefix($0.key) }) {
+            pasted += rule.value
+            rest = rest.dropFirst(rule.key.count)
+        } else {
+            pasted.append(next)
+            rest = rest.dropFirst()
+        }
+    }
+    return pasted
+}
+
 // Why: a size or similarity threshold misses one changed digit. Keep decimal points and signs significant.
 private func changedTranscript(_ original: String, _ polished: String, replacements: [String: String]?) -> Bool {
     func content(_ text: String) -> String {
@@ -129,10 +154,7 @@ private func changedTranscript(_ original: String, _ polished: String, replaceme
     if before.isEmpty { return false }
     if numericParts(original) != numericParts(polished) { return true }
     if before == after { return false }
-    let approved = (replacements ?? [:]).filter { key, value in
-        !key.allSatisfy(\.isWhitespace) && !value.allSatisfy(\.isWhitespace)
-    }.sorted { $0.key.count > $1.key.count }
-    let rules = Dictionary(grouping: approved, by: { $0.key.first })
+    let rules = Dictionary(grouping: approvedReplacements(replacements), by: { $0.key.first })
 
     // Consume each match once. Replacing in an intermediate string would allow chained rewrites.
     func matches(_ input: Substring) -> Bool {
