@@ -90,6 +90,8 @@ package enum WakeMerge {
                         : prefix[..<start.index] + String(transcript[..<trimmedEnd])
                 }
             }
+            // Why: a word said twice (費用が) also matches the end. The transcript starts at the longer overlap.
+            if let cut = readingCut(prefix, transcript), cut < start.index { return prefix[..<cut] + transcript }
             return size == left.count ? transcript : prefix[..<start.index] + transcript
         }
 
@@ -135,15 +137,20 @@ package enum WakeMerge {
         let unmatched = complete ? prefix : prefix + transcript
         guard prefix.contains(where: { $0.isLetter && !$0.isASCII }),
               prefix.last?.isNumber != true else { return unmatched }
+        return readingCut(prefix, transcript).map { prefix[..<$0] + transcript } ?? unmatched
+    }
+
+    /// The first word of the prefix from which its whole rest reads like the start of the transcript.
+    private static func readingCut(_ prefix: String, _ transcript: String) -> String.Index? {
         let words = readings(prefix)
         let head = readings(transcript, limit: words.reduce(0) { $0 + $1.value.count }).map(\.value).joined()
         var suffix = ""
-        var cut = prefix.endIndex
+        var cut: String.Index?
         for word in words.reversed() {
             suffix = word.value + suffix
             if suffix.count >= 3, head.hasPrefix(suffix) { cut = word.index }
         }
-        return cut == prefix.endIndex ? unmatched : prefix[..<cut] + transcript
+        return cut
     }
 
     package static func retry(prefix: String, transcript: String, full: String) -> String {
@@ -187,7 +194,10 @@ package enum WakeMerge {
         let shared = Array(a[run.a..<run.a + run.count])
         guard occurrences(of: shared, in: a).count == 1, occurrences(of: shared, in: b).count == 1 else { return nil }
         let heard = occurrences(of: shared, in: f)
-        if heard.isEmpty {
+        // Why: the full recognition can spell X as エックス. The letters before it still show the speech was said once.
+        let core = Array(shared.prefix { !$0.exact })
+        let coreHeardOnce = core.count >= 4 && occurrences(of: core, in: f).count == 1
+        if heard.isEmpty, !coreHeardOnce {
             let anchor = sound(prefix[shared[0].index...shared[run.count - 1].index])
             guard !anchor.isEmpty, sound(full[first.index...last.index]).components(separatedBy: anchor).count == 2 else { return nil }
         } else if heard.count > 1 { return nil }
@@ -288,6 +298,10 @@ package enum WakeMerge {
             return !reading.isEmpty && sound(prefix[...a[i].index]).suffix(8).contains(reading) ? start : nil
         }
         guard run.b + run.count - j >= 6 else { return nil }
+        // Why: a recording that starts inside a word spells the rest as another word (止まりました for まとまりました).
+        let heard = readings(String(transcript[...b[run.b + run.count - 1].index])).map(\.value).joined().lowercased()
+        let said = readings(String(prefix[...a[run.a + run.count - 1].index])).map(\.value).joined().lowercased()
+        if !heard.isEmpty, said.hasSuffix(heard) { return start }
         // Why: a noun in place of another noun (兄が / 姉が) is a new statement unless it is a homophone (認識の / 式の).
         guard hiragana.contains(prefix[a[i - 1].index]) else {
             let clipped = readings(String(transcript[..<b[j].index])).map(\.value).joined()
@@ -365,6 +379,10 @@ package enum WakeMerge {
     }
 
     private static func readings(_ text: String, limit: Int = .max) -> [Part] {
+        // Why: the tokenizer reads 二つ as futatsu but 2つ as 2tsu.
+        let text = text.replacing(#/[一二三四五六七八九](?=つ)/#) { match in
+            String("一二三四五六七八九".prefix { $0 != match.output.first }.count + 1)
+        }
         let range = CFRange(location: 0, length: text.utf16.count)
         guard let tokenizer = CFStringTokenizerCreate(nil, text as CFString, range, kCFStringTokenizerUnitWord,
                                                       Locale(identifier: "ja_JP") as CFLocale) else { return [] }
