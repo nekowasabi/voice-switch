@@ -3,7 +3,6 @@ Sources/voice-switch/MacApp.swift handoff
 Sources/voice-switch/MacApp.swift Listener.submit
 Sources/voice-switch/MacApp.swift AppDelegate
 Sources/voice-switch/HudView.swift menuBarStatus
-dotnet/VoiceSwitch.Windows/DictationRuntime.cs WindowsDictationRuntime.Submit
 dotnet/VoiceSwitch.Windows/Tray/TrayHost.cs TrayHost
 dotnet/VoiceSwitch.Windows/Tray/VoiceSwitchTrayContext.cs VoiceSwitchTrayContext
 dotnet/VoiceSwitch.Windows/Tray/ProductionRuntimeFactory.cs TrayRuntimeHooks
@@ -21,7 +20,7 @@ dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs VoiceSwitchConfig
 dotnet/VoiceSwitch.Windows.Core/Segmenter.cs Segmenter
 dotnet/VoiceSwitch.Windows.Core/DictationCore.cs DictationAudio
 dotnet/VoiceSwitch.Windows.Core/NoWakePolicy.cs NoWakePolicy.WhisperSamples
-dotnet/VoiceSwitch.Windows/DictationRuntime.cs DictationRuntime
+dotnet/VoiceSwitch.Windows/DictationRuntime.cs WindowsDictationRuntime
 tests/parity/fixtures/segmenter.json
 tests/parity/run_parity.py
 tests/parity/swift/main.swift

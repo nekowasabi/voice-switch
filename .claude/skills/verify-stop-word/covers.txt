@@ -1,5 +1,6 @@
 Sources/voice-switch/LatestRecognition.swift
 Sources/voice-switch/MacApp.swift Listener
+Sources/voice-switch/MacApp.swift SpeechStopWordDetector
 Sources/voice-switch/MacApp.swift stopWordCut
 Sources/voice-switch/MacDictationSession.swift StopWordCheck
 Sources/voice-switch/MacDictationSession.swift StopWordMatch
