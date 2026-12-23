@@ -301,7 +301,7 @@ LaunchServices、実マイク、Superwhisper の録音・文字起こし・貼�
 
 自動録音は、Superwhisper を開く前に次の 3 つの確認を通ります。ウェイクワードと Ctrl+Shift+F10 の録音には適用しません。
 
-1. 有声区間（前後の無音・微弱雑音を除いた区間）が `noWakeWord.minHandoffMs`（既定 500 ms）以上あること。短ければ `dictation dropped: automatic audio shorter than minHandoffMs` と記録して捨てます。
+1. 有声区間（前後の無音・微弱雑音を除いた区間）が `noWakeWord.minHandoffMs`（既定 500 ms）以上あること。macOS では、停止語で終えた録音は 500 ms を超える設定でも 500 ms で判定します。短ければ `dictation dropped: automatic audio shorter than minHandoffMs` と記録して捨てます。
 2. Silero VAD が32ミリ秒の区間で声を検出すること。Macでは2区間以上、Windowsでは1区間以上が必要です。条件に届かなければ `dictation dropped: automatic audio had no speech` を記録します。
 3. 2 つの認識器の書き起こしから単独のフィラー・息・咳・相づちだけの発話を除いたうえで、順序どおり共通する文字が 3 文字以上あること。Mac は Apple Speech と `speech.cpp` の `parakeet-tdt_ctc-0.6b-ja-dialogue`（未導入時は Whisper large-v3-turbo へフォールバック）、Windows は [speech.cpp](https://github.com/nyosegawa/speech.cpp) の `parakeet-tdt_ctc-0.6b-ja-dialogue` と Qwen3-ASR 0.6B を使います（BUILD.md を参照）。咳払いからは認識器ごとに別の言葉が出ますが、話した言葉はどちらでも同じになります。咳払いやフィラーは `dictation agreement: shared=<n>` に続けて `dictation dropped: automatic audio had no agreed words` と記録して捨てます。録音中に一致した録音は、渡す前の確認を省きます。
 
