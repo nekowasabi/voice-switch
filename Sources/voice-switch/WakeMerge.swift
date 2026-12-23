@@ -32,6 +32,29 @@ package enum WakeMerge {
         return String(text[..<all[all.count - tail.count].index]).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Superwhisper's text without the stop word. Its segment times drift by seconds, so a late tail goes only when its
+    /// text is also a broken stop word or an echo of the body.
+    package static func body(_ text: String, segments: [SuperwhisperSegment], bodyDuration: Double, stopWords: [String]) -> String {
+        // Why: cutting by time first removed ップ from ストップ, and the スト left over matched no stop word (2026-12-23).
+        let spoken = withoutStop(text, words: stopWords)
+        guard spoken == text else { return spoken }
+        let trimmed = trimStopTail(text, segments: segments, bodyDuration: bodyDuration)
+        let all = letters(text)
+        let count = letters(trimmed).count
+        guard count < all.count else { return text }
+        let kept = all.prefix(count).map(\.value)
+        let tail = all.dropFirst(count).map(\.value)
+        let words = stopWords.map { letters($0).map(\.value) }.filter { $0.count > 1 }
+        // Why: a cut inside an intact quoted 「ストップ」 would leave スト.
+        let joined = count > 0 && text.index(after: all[count - 1].index) == all[count].index
+        if joined, words.contains(where: { word in
+            (1..<word.count).contains { kept.suffix($0).elementsEqual(word.prefix($0)) && tail.starts(with: word.dropFirst($0)) }
+        }) { return text }
+        let broken = tail.count >= 2 && words.contains { tail.contains($0[$0.count - 1]) && tail.allSatisfy($0.contains) }
+        let echo = tail.count >= 2 && kept.suffix(tail.count).elementsEqual(tail)
+        return broken || echo ? withoutStop(trimmed, words: stopWords) : text
+    }
+
     package static func merge(prefix: String, transcript: String, complete: Bool = false) -> String {
         if !complete && transcript.hasPrefix(prefix) { return transcript }
         if transcript.allSatisfy({ $0.isWhitespace || $0.isPunctuation }) { return prefix }

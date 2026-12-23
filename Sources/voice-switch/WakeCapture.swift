@@ -68,15 +68,14 @@ final class WakeCapture {
         }
         guard let directResult = await result else { return nil }
         var body = directResult.text
-        if !stopWords.isEmpty, let micAt {
-            let bodyDuration = Double(max(0, samples.count - micAt)) / rate
-            body = WakeMerge.trimStopTail(body, segments: directResult.segments, bodyDuration: bodyDuration)
+        if !stopWords.isEmpty {
+            let bodyDuration = Double(max(0, samples.count - (micAt ?? 0))) / rate
+            body = WakeMerge.body(body, segments: directResult.segments, bodyDuration: bodyDuration, stopWords: stopWords)
         }
-        if body.allSatisfy(\.isWhitespace) {
+        if directResult.text.allSatisfy(\.isWhitespace) {
             if complete { return local }
             return await Self.recognize(lead: lead, body: samples, words: words, locale: locale)
         }
-        if !stopWords.isEmpty { body = WakeMerge.withoutStop(body, words: stopWords) }
         guard !body.allSatisfy(\.isWhitespace) else { return nil }
         if micAt == 0 { return body }
         // Why: an empty first recognition still needs the full-audio retry when the mic started mid-sentence.
