@@ -4852,6 +4852,21 @@ static TestOutcome SuperwhisperResultFixture()
         try { LoadModes(invalid); return TestOutcome.Fail("invalid cleanup mode names must be rejected"); }
         catch (InvalidDataException) { }
     }
+    IReadOnlyDictionary<string, string>? LoadReplacements(string json)
+    {
+        File.WriteAllText(path, """{"wakeWords":["test"],"command":"wake","dictation":{"transcriptReplacements":""" + json + "}}");
+        return ConfigLoader.Load(path).Dictation!.TranscriptReplacements;
+    }
+    if (LoadReplacements("""{"a":"x"}""") is not { Count: 1 } single || single["a"] != "x")
+        return TestOutcome.Fail("the object form of transcriptReplacements is read as written");
+    if (LoadReplacements("""[{"before":["a","b"],"after":"x"},{"before":"c","after":"y"},{"before":"c","after":"z"}]""") is not { Count: 3 } several
+        || several["a"] != "x" || several["b"] != "x" || several["c"] != "z")
+        return TestOutcome.Fail("the list form of transcriptReplacements reads one spoken form or several");
+    foreach (var invalid in new[] { """{"a":["x"]}""", """[{"before":"a"}]""", """[{"after":"x"}]""", """[{"before":[1],"after":"x"}]""", """["a"]""", "\"a\"" })
+    {
+        try { LoadReplacements(invalid); return TestOutcome.Fail("invalid transcriptReplacements must be rejected: " + invalid); }
+        catch (InvalidDataException) { }
+    }
     var protectedModes = LoadModes(new[] { "整文", "自動整文", "", " " });
     foreach (var item in ParityFixture("superwhisper_result.json").EnumerateArray())
     {

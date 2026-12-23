@@ -78,7 +78,7 @@ def check_wiring(repo):
     # The other two journal mappings (PR R1): a sticky paste that pasted nothing and a local paste that failed are history.
     assert "var journalDelivery: JournalDelivery { .reached(paneID == nil ? .sticky : .pane, delivered: state.deliveries > 0) }" in mac
     local = extract_braced_body(mac, r"private func transcribeToHistory[^\{]*\{")
-    assert "return .reached(.paste, delivered: await MainActor.run { pasteDictation(text, target: target) })" in local
+    assert "return .reached(.paste, delivered: await MainActor.run { pasteDictation(pasted, target: target) })" in local
 
 repo = SourceTree(root)
 check_wiring(repo)
