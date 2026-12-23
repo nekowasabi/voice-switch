@@ -308,7 +308,8 @@ public enum SuperwhisperRun: Equatable {
     public func inFlight(meta: [String: Any]) -> Bool {
         switch self {
         case .unjudged: true
-        case .transcribed: meta["languageModelKey"] != nil
+        // Why: Superwhisper 3.9 writes an empty key for a mode without a language model.
+        case .transcribed: (meta["languageModelKey"] as? String)?.isEmpty == false
         case .heardNothing, .polished: false
         }
     }
