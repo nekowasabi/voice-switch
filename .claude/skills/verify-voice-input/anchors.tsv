@@ -1,3 +1,6 @@
 ClassifyUnsure	case .unsure: return ["unjudged:intent"]
 ClassifyListed	} else if proposal.destinations == ["thought"] { verdict = .thought }
 ClassifyReview	} else { verdict = .unjudged proposal.reasons = [kinds.isEmpty ? reason(for: proposal.destinations.first) : "種類が複数"]
+RecordingOtherMode	if let expectedModeName, run != .unjudged, meta["modeName"] as? String != expectedModeName {
+RecordingWait	guard needsTransformation || waitForLLM || run.inFlight(meta: meta) else {
+RecordingOwnModel	case .transcribed: (meta["languageModelKey"] as? String)?.isEmpty == false
