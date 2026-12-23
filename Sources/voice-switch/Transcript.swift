@@ -119,6 +119,21 @@ func stopWordIndex(_ t: Transcript, stopWords: [String]) -> Int? {
     return i
 }
 
+/// `text` without the stop words said at its very end: "…かぎかっこ閉じストップ。" keeps "…かぎかっこ閉じ".
+/// Only an exact spelling goes. A misheard one ("ストック") stays visible: guessing there could eat the body.
+public func withoutSpokenStop(_ text: String, words: [String]) -> String {
+    let forms = words.filter { !$0.isEmpty }.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
+    guard !forms.isEmpty,
+          let said = text.range(of: "(?:(?:\(forms.joined(separator: "|")))[\\s、。,.!?！？]*)+$", options: [.regularExpression, .caseInsensitive]) else { return text }
+    let body = text[..<said.lowerBound]
+    // The word boundaries stopWordIndex keeps: "work" + "ed", "ノン" + "ストップ", "音楽をストップ".
+    if let previous = body.last, let first = text[said].first {
+        if first.isASCII && previous.isASCII && (previous.isLetter || previous.isNumber) { return text }
+        if !first.isASCII && (previous == "を" || ("ァ"..."ヶ").contains(previous)) { return text }
+    }
+    return body.trimmingCharacters(in: CharacterSet(charactersIn: "、,").union(.whitespacesAndNewlines))
+}
+
 func leadingWake(_ t: Transcript, wakeWords: [String]) -> (next: Int, end: Double?, word: String)? {
     let targets = Set(wakeWords.map(normalize))
     let longest = targets.map(\.count).max() ?? 0
