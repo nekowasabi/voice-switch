@@ -59,6 +59,12 @@ Task {
           "without a language model the transcribed result is final")
     check(await run("llm-no-switch", waitForLLM: false, steps: [(0, placeholder), (700, transcribedPending), (1400, polished)]) == "なるほど。",
           "a run whose language model is still to write is awaited even when voice-switch did not switch modes")
+    checks = 0
+    let noModel = await awaitResult(in: "\(root)/no-model", since: 100, preserveTranscriptModeNames: ["raw"], expectedModeName: "raw", restoreFocus: {
+        checks += 1
+        if checks == 1 { write("no-model/100", #"{"modeName":"raw","result":"ああなるほど。","processingTime":100,"duration":6261,"languageModelKey":""}"#) }
+    })
+    check(noModel == "ああなるほど。" && checks == 1, "an empty languageModelKey means the mode has no language model to wait for")
     check(await run("silent", waitForLLM: true, steps: [(0, placeholder), (500, heardNothing)]) == "",
           "a filled duration with an empty result is a run that heard no words")
     let newest = "\(root)/newest"

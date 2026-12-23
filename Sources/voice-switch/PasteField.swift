@@ -54,11 +54,3 @@ public enum PasteWait: Equatable {
         return waited >= limitSeconds ? .giveUp : .wait(quietSeconds - idleSeconds)
     }
 }
-
-/// What happens to the text voice-switch heard itself when Superwhisper returned nothing to merge it with.
-public enum MergeFallback: Equatable {
-    case paste, history
-
-    /// explicitFinish: the user ended the recording with the finish key or the stop word, which asks for a paste.
-    public static func afterFailedMerge(explicitFinish: Bool) -> MergeFallback { explicitFinish ? .paste : .history }
-}

@@ -15,6 +15,7 @@ REQUIRED = {"AudioGate", "EchoTail", "PlaybackCheck", "ReferenceGap", "Trigger",
 
 # Each non-default configuration names the invariant it must break, or None for a full pass.
 CONFIGS = {
+    "AutoWakeLifecycle": {"Ideal": None, "Current": None},
     "StopRecovery": {"StopRecovery": None, "Energy": "Progress", "Discard": "Stable",
                      "Early": "Safe", "Stale": "Fresh", "Twice": "Once",
                      "Flash": "Stable", "Unverified": "Verified"},

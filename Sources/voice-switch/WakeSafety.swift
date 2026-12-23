@@ -462,9 +462,12 @@ public enum NoWakePolicy {
         return samples[max(0, first - 12 * window)..<min(samples.count, last + 15 * window)]
     }
 
+    // Why: Lower fixed amplitude threshold from 300/32768 so low-gain / low-SNR mics do not count real speech as 0 active samples.
+    public static let activeAmplitudeThreshold: Float = 100 / 32768
+
     /// Active (non-quiet) span of samples between the first and last sample at or above the speech amplitude threshold.
-    public static func activeSampleCount(_ samples: [Float]) -> Int {
-        let speech: Float = 300 / 32768
+    public static func activeSampleCount(_ samples: [Float], noiseFloor: Float = 0) -> Int {
+        let speech = max(activeAmplitudeThreshold, noiseFloor * 1.15)
         guard let first = samples.firstIndex(where: { abs($0) >= speech }),
               let last = samples.lastIndex(where: { abs($0) >= speech }) else { return 0 }
         return last - first + 1

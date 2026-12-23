@@ -3,6 +3,7 @@ describe code that no longer exists and still pass, so this fails until the mode
 order.tsv beside it (before<TAB>after, anchor names in the same file) fails when two separately anchored steps swap."""
 
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -34,7 +35,31 @@ def stale_anchors(root):
     return stale
 
 
+def git(root, *args):
+    return subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=False)
+
+
+def unread_models(root, base):
+    """Tables whose old anchor text changed since base while the model and the skill's map beside them did not."""
+    unread = []
+    for path in git(root, "diff", "--name-only", base, "--", "*anchors.tsv").stdout.splitlines():
+        old = git(root, "show", f"{base}:{path}")
+        table = root / path
+        if old.returncode or not table.exists() or set(old.stdout.splitlines()) <= set(table.read_text(encoding="utf-8").splitlines()):
+            continue
+        folder = Path(path).parent
+        if not git(root, "diff", "--name-only", base, "--", f"{folder}/*.tla", f"{folder}/SKILL.md").stdout:
+            unread.append(path)
+    return unread
+
+
 class ModelAnchors(unittest.TestCase):
+    def test_a_changed_anchor_comes_with_its_model(self):
+        # Why: 0d53efe updated an anchor to pass while the model's map still said only the HAL detector hears speech.
+        base = git(ROOT, "merge-base", "HEAD", "origin/main").stdout.strip() or git(ROOT, "merge-base", "HEAD", "main").stdout.strip()
+        self.assertTrue(base, "no merge-base with main")
+        self.assertEqual(unread_models(ROOT, base), [], "re-read the model against the changed code, then update its .tla or the SKILL.md map beside the anchor")
+
     def test_models_rest_on_the_current_code(self):
         self.assertEqual(stale_anchors(ROOT), [], "update the .tla action this anchor names, then the anchor")
 

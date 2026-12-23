@@ -61,12 +61,6 @@ wait("still moving after 3 s of waiting", idle: 0.5, waited: 3, .wait(0.5))
 wait("never quiet for 5 s", idle: 0.2, waited: 5, .giveUp)
 wait("idle time unreadable", idle: nil, waited: 0, .paste)
 
-// The user ended the recording with Cmd+J or the stop word and Superwhisper returned nothing:
-// the text voice-switch heard itself is pasted. One that ended on silence stays in the history.
-rows += 2
-if MergeFallback.afterFailedMerge(explicitFinish: true) != .paste { failures.append("merge failed after Cmd+J or the stop word: expected the local text to be pasted") }
-if MergeFallback.afterFailedMerge(explicitFinish: false) != .history { failures.append("merge failed after silence: expected history only") }
-
 if failures.isEmpty {
     print("PASS paste field: typing places take the text, uncertain places take one line, non-typing places and secrets refuse, input delays the paste (\(rows) rows)")
 } else {

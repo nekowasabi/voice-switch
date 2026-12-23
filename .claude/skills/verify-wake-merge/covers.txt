@@ -1,8 +1,0 @@
-Sources/voice-switch/DirectRecording.swift
-Sources/voice-switch/WakeMerge.swift
-Sources/voice-switch/WakeCapture.swift
-Sources/voice-switch/Config.swift MacOSActions
-Sources/voice-switch/MacApp.swift Listener
-Sources/voice-switch/SuperwhisperModes.swift DirectMode
-Sources/voice-switch/SuperwhisperModes.swift awaitResult
-Sources/voice-switch/Segmenter.swift Segmenter

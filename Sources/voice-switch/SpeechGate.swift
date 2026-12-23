@@ -68,23 +68,58 @@ public enum SpeechGate {
 /// Its own session, so the frame loop never waits on the gate scoring a whole recording.
 public struct SileroStream {
     private static let session = SpeechGate.makeSession()
+    private static let recoveryCooldownFrames = 1000
     private var state = [Float](repeating: 0, count: 2 * 128)
     private var input = [Float](repeating: 0, count: SpeechGate.context + SpeechGate.window)
     private var pending: [Float] = []
+    private var failed = false
+    private var failedFrames = 0
+    private var degradationLogged = false
 
     public init() {}
 
-    public var isAvailable: Bool { (try? Self.session.get()) != nil }
+    public var isAvailable: Bool { !failed && (try? Self.session.get()) != nil }
 
     /// Probabilities of the windows this frame completed (usually one, sometimes none); empty when the model is missing.
     public mutating func push(_ f: [Float]) -> [Float] {
-        guard let session = try? Self.session.get() else { return [] }
+        guard let session = try? Self.session.get() else {
+            if !degradationLogged {
+                degradationLogged = true
+                log("speech gate: silero unavailable, falling back to energy/HAL")
+            }
+            return []
+        }
+        if failed {
+            failedFrames += 1
+            if failedFrames < Self.recoveryCooldownFrames { return [] }
+            failed = false
+            failedFrames = 0
+            pending.removeAll()
+            state = [Float](repeating: 0, count: 2 * 128)
+            input = [Float](repeating: 0, count: SpeechGate.context + SpeechGate.window)
+            log("speech gate: retrying silero after cooldown")
+        }
         pending += f
         var probs: [Float] = []
         while pending.count >= SpeechGate.window {
-            guard let p = try? SpeechGate.score(pending.prefix(SpeechGate.window), input: &input, state: &state, session: session) else { return probs }
+            guard let p = try? SpeechGate.score(pending.prefix(SpeechGate.window), input: &input, state: &state, session: session) else {
+                pending.removeAll()
+                state = [Float](repeating: 0, count: 2 * 128)
+                input = [Float](repeating: 0, count: SpeechGate.context + SpeechGate.window)
+                failed = true
+                failedFrames = 0
+                if !degradationLogged {
+                    degradationLogged = true
+                    log("speech gate: silero inference failed, falling back to energy/HAL")
+                }
+                return probs
+            }
             probs.append(p)
             pending.removeFirst(SpeechGate.window)
+        }
+        if degradationLogged && !probs.isEmpty {
+            degradationLogged = false
+            log("speech gate: silero recovered")
         }
         return probs
     }

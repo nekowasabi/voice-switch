@@ -43,7 +43,7 @@ def doctor():
     test("open -a superwhisper", lambda: run("pgrep","-x","superwhisper").isdigit())
     test("録音を終了", lambda: not re.search(r'w .*recordings/.*/output\.ogg', run("lsof","-p",run("pgrep","-x","superwhisper"))))
     test("専用モードの設定", lambda: all(json.loads((recordings.parent/"modes/input.json").read_text()).get(k)==v for k,v in
-         dict(key="input", name="input-voice-switch", autoPaste=False, realtimeOutput=True).items()))
+         dict(key="input", name="input-voice-switch", autoPaste=False).items()))
     test("録音キーを Option+Shift+J に設定", lambda: all(json.loads(run("defaults","read",sw,"KeyboardShortcuts_toggleRecording"))[k]==v
           for k,v in dict(carbonModifiers=2560,carbonKeyCode=38).items()))
     test("画面収録、アクセシビリティ",lambda:run("swift",str(helper),"doctor"))
@@ -121,9 +121,6 @@ def opaque_trial(tag):
     finally:
         subprocess.run(["pkill","-f",str(exe)])
         time.sleep(1)
-        if tag=="nomerge":
-            run("open","-g","-b",sw)
-            time.sleep(5)
 
 def trial(tag):
     if mode=="wezterm": return wezterm_trial(tag)
@@ -147,7 +144,6 @@ def drive(tag, focused, body):
     # opaque runs with the user's own input method selected when VS_TEST_IME names it: selecting one must not block a paste.
     run(str(out/"windows"), mode=="opaque" and os.environ.get("VS_TEST_IME") or "com.apple.keylayout.ABC")
     if mode!="wezterm": snap(tag+"-before","com.apple.TextEdit")
-    prior = {w[1] for w in windows() if w[0]==sw}
     for _ in range(45):
         last = session().split("dictation session: automatic rule=")
         if len(last)==1 or any(e in last[-1] for e in ["delivery: done","delivery: failed","dictation dropped:","dictation cancelled:"]):
@@ -162,20 +158,10 @@ def drive(tag, focused, body):
             f.seek(pos)
             return f.read().decode(errors="replace")
     changes = []
-    if tag=="nomerge":
-        # Superwhisper quits while the speech still plays, so it is gone when the finish key arrives and returns nothing
-        # to merge. Quitting after the speech left 2.5 s of silence, which ended the recording before the key (09:01:58).
-        subprocess.Popen(["sh","-c",f"sleep 4; osascript -e 'tell application id \"{sw}\" to quit'"])
     player = subprocess.Popen(["afplay",str(out/("speech-stop.aiff" if tag=="stop" else "speech.aiff"))])
     try:
-        live = False
-        time.sleep(2)
-        while player.poll() is None:
-            if snap(tag+("-next" if live else "-live"),sw,prior) and player.poll() is None:
-                live = True
-            time.sleep(.35)
+        player.wait(timeout=60)
         before = events()
-        player.wait(timeout=15)
         require(focused(), "終了前にフォーカスが変化")
         premature = body()
         start = time.monotonic()
@@ -194,7 +180,7 @@ def drive(tag, focused, body):
             else:
                 apple('tell application "System Events" to key code 38 using {option down, shift down}')
         elapsed = None
-        while time.monotonic()-start < (60 if tag=="nomerge" else 23):
+        while time.monotonic()-start < 23:
             value = body()
             if value != (changes[-1] if changes else ""):
                 changes.append(value)
@@ -217,21 +203,14 @@ def drive(tag, focused, body):
         sessions.add(ident)
         records = [r for r in rows()[previous:] if r["id"]==ident]
         print(tag, "sid",ident,"seconds",elapsed,"changes",len(changes),"rows",len(records),flush=True)
-        if tag=="nomerge":
-            require("wake merge: pasted what voice-switch heard, delivery=paste" in trace and "delivery: done" in trace
-                    and len(changes)==1 and norm(changes[0]).startswith("明日の会議") and records[0]["delivery"]=="paste",
-                    "Superwhisper の結果が無いとき、聞き取った本文を貼ること")
-            return
-        require(live and any("direct recording: microphone active" in line and "sid="+ident in line for line in before.splitlines()) and "superwhisper handoff: open audio" not in trace, "R1 発話中の直接録音なし")
-        ids = re.findall(r"direct recording: started id=(\d+) sid="+ident,trace)
+        require("superwhisper handoff: open audio" in trace, "Superwhisper へのファイル渡しなし")
+        ids = re.findall(r"superwhisper run: started id=(\d+) .*?sid="+ident,trace)
         require(len(ids)==1 and ids[0] not in used,"録音の重複または欠落")
         used.add(ids[0])
         meta=json.loads((recordings/ids[0]/"meta.json").read_text())
-        require(meta.get("realtimeEnabled") and meta.get("modeName")=="input-voice-switch","リアルタイム専用モードではない")
+        require(meta.get("modeName")=="input-voice-switch","専用モードではない")
         if mode=="wezterm":
-            raw = norm(meta.get("result",""))
-            require(raw and "明日の会議" not in raw, "途中からの録音を確認できない")
-            require(norm(value).startswith("明日の会議") and norm(value).count("明日の会議")==1, "録音開始前の冒頭が欠落または重複")
+            require(norm(value).startswith("明日の会議") and norm(value).count("明日の会議")==1, "冒頭が欠落または重複")
         # opaque checks where the text lands, not how well it was heard; R2 keeps the exact-text rule.
         require(len(records)==1 and (mode=="opaque" or norm(records[0]["text"])==norm(text)),"履歴に正解が一件必要")
         if tag in ("blocked","silence"):
@@ -254,8 +233,8 @@ sessions=set()
 run("swiftc",str(helper),"-o",str(out/"windows"))
 run("say","-v","Kyoko","-r","145","-o",str(out/"speech.aiff"),text)
 run("say","-v","Kyoko","-r","145","-o",str(out/"speech-stop.aiff"),text+"[[slnc 900]]入力ストップ")
-cfg=json.loads((root/"config.example.macos-wake-merge.json").read_text())
-cfg["macOS"]["autoWakeMerge"]=True
+cfg=dict(wakeWords=["音声入力"],locale="ja_JP",command="false",stopWords=["入力ストップ"],skipWhileMicInUseBy=[sw],
+    dictation=dict(superwhisperMode="input",startTimeoutMs=3000,maxSeconds=60))
 # Why: the speech plays at an ordinary speaking level (output volume 40), not loud. The defaults do not hear that;
 # these are the user's own listening settings (2026-12-20).
 cfg.update(whisperMode=True,vadMinRMS=0.005)
@@ -276,9 +255,9 @@ try:
         time.sleep(.1)
     require(proc.poll() is None and "listening on" in session() and run("defaults","read",sw,"activeModeKey")=="input","起動失敗")
     time.sleep(2)
-    for tag in (["one","two","three"] if mode in ("repeat","wezterm") else ["one","two"] if mode=="cmdj" else os.environ.get("VS_OPAQUE_TRIALS","one stop blocked nomerge").split() if mode=="opaque" else ["silence"]):
+    for tag in (["one","two","three"] if mode in ("repeat","wezterm") else ["one","two"] if mode=="cmdj" else os.environ.get("VS_OPAQUE_TRIALS","one stop blocked").split() if mode=="opaque" else ["silence"]):
         trial(tag)
-    print("PASS automated checks; inspect live images for R1")
+    print("PASS automated checks")
 finally:
     if proc.poll() is None:
         if run("pgrep","-x","voice-switch")==str(proc.pid):

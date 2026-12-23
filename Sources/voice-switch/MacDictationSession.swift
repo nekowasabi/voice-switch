@@ -328,6 +328,7 @@ package struct StopWordCheck {
     private var recheckingPreview = false
     private var quietBeforeTransient = false
     private var match: StopWordMatch?
+    package private(set) var lastRejectedEnd: (end: Int, resumedAt: Int)?
     private var sileroSawVoice = false
     private var sileroSilentMs = 0
     private var background: (rms: Float, since: Int, quietMs: Int)?
@@ -346,11 +347,15 @@ package struct StopWordCheck {
     }
 
     package mutating func receive(_ result: Result, session: UUID, generation: Int) {
+        lastRejectedEnd = nil
         guard pending, result.session == session, result.generation == generation else { return }
         pending = false
         defer { if !heard { recheckingPreview = false } }
         // Why: even a new recognition can repeat a stop word from before speech resumed.
-        if let tail = result.match?.tail, checkedSamples - tail <= resumedAt { return }
+        if let tail = result.match?.tail, checkedSamples - tail <= resumedAt {
+            lastRejectedEnd = (checkedSamples - tail, resumedAt)
+            return
+        }
         match = result.match
     }
 
@@ -378,7 +383,9 @@ package struct StopWordCheck {
     package func possibleTransient(_ frame: [Float], threshold: Float, rms: Float, quietFrames: Int, detectedVoice: Bool) -> Bool {
         // Why: Silero can still be releasing the last syllable. A renewed voice after silence must win.
         guard frame.count == frameLen, quietFrames > 0, !detectedVoice || sileroTail else { return false }
-        if rms < 0.0025, rms > threshold, rms <= threshold * 1.15 { return true }
+        if detectedVoice, sileroTail, rms <= threshold { return true }
+        // Why: A slight crossing (<= 1.15x) on a high-floor mic (threshold > 0.005) without detectedVoice is treated as a transient candidate; ordinary speech at the default floor (0.005) still revokes immediately.
+        if (rms < 0.0025 || (!detectedVoice && threshold > 0.005)), rms > threshold, rms <= threshold * 1.15 { return true }
         guard quietFrames >= 2 else { return false }
         // Why: one frame below the quiet-room noise floor can still exceed the whisper threshold severalfold.
         if !detectedVoice, rms > threshold, rms <= 0.001 { return true }
@@ -427,11 +434,17 @@ package struct StopWordCheck {
         } else if p < 0.35, sileroSawVoice {
             // Why: a pause before "という" also scored below 0.35 for 96 ms. Require two firmer windows to confirm.
             sileroSilentMs = p < 0.1 ? sileroSilentMs + 32 : 32
+            if sileroSilentMs >= 96 { unverifiedOnset = nil }
         }
     }
 
-    package func shouldEnd(silent: Bool, atLimit: Bool) -> Bool {
-        !pending && (atLimit || (silent && match == nil))
+    package static let maxPendingLimitSamples = Int(rate) * 3
+
+    package func shouldEnd(silent: Bool, atLimit: Bool, sampleCount: Int? = nil) -> Bool {
+        if atLimit, pending, let sampleCount, sampleCount - checkedSamples >= Self.maxPendingLimitSamples {
+            return true
+        }
+        return !pending && (atLimit || (silent && match == nil))
     }
 
     package func shouldPreview(quietFrames: Int) -> Bool {
