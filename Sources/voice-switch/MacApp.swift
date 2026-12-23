@@ -918,8 +918,8 @@ final class StickySession {
     var journalDelivery: JournalDelivery { .reached(paneID == nil ? .sticky : .pane, delivered: state.deliveries > 0) }
     /// bundleID is in macOS.stickyEnterApps.
     var enter = false
-    /// dictation.transcriptReplacements, set right before deliverSticky.
-    var replacements: [String: String]?
+    /// Set right before deliverSticky.
+    var pasteRules = PasteRules()
     /// The target app's bundle, drawn in the HUD instead of the mic so a sticky dictation shows where its text goes.
     var appPath: String?
     init(state: StickyState, pid: pid_t, bundleID: String?, element: AXUIElement?, field: StickyField?, window: AXUIElement?, paneID: String?, capturedAt: Date) {
@@ -1161,10 +1161,17 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     log("sticky: fallback chars=\(text.count) reason=\(reason)")
 }
 
+extension DictationConfig {
+    var pasteRules: PasteRules {
+        PasteRules(replacements: transcriptReplacements, trimBracketPunctuation: trimBracketPunctuation,
+                   trimSymbolPunctuation: trimSymbolPunctuation, spokenSymbols: spokenSymbols)
+    }
+}
+
 /// `text` is what was said and decides the Return; the target, or the clipboard on a fallback, gets it with the
-/// session's replacements applied.
+/// session's paste rules applied.
 @MainActor func deliverSticky(_ session: StickySession, text: String, stillCurrent: () -> Bool) async {
-    let pasted = replaceForPaste(text, session.replacements)
+    let pasted = replaceForPaste(text, session.pasteRules)
     func current() -> Bool { !Task.isCancelled && stillCurrent() }
     guard current() else { return }
     let enter = session.enter && deliveryInstruction(text) != nil
@@ -1373,7 +1380,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
 
 private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin, generation: Int,
                                      policy: AutomaticTranscriptPolicy, target: NSRunningApplication?, pane: String?,
-                                     replacements: [String: String]?, current: () -> Bool) async -> JournalDelivery? {
+                                     pasteRules: PasteRules, current: () -> Bool) async -> JournalDelivery? {
     await deliverThenJournal(id: id, text: text, origin: origin, expectedGeneration: generation, policy: policy) {
         guard current() else { return nil }
         switch await routeDictation(text).disposition {
@@ -1383,7 +1390,7 @@ private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin,
             // Why: `current` is not Sendable; check it here, right before the hop to the main actor.
             await waitForPasteIdle()
             let still = current()
-            let pasted = replaceForPaste(text, replacements)
+            let pasted = replaceForPaste(text, pasteRules)
             let delivered = await MainActor.run { still && pasteDictation(pasted, target: target, pane: pane) }
             return .reached(.paste, delivered: delivered)
         }
@@ -1522,7 +1529,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     log("dictation: \(result.count) chars in \(Int(Date().timeIntervalSince(submitted) * 1000)) ms audio=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(samples.count) / rate))s \(sidField(sessionID))")
     guard stillCurrent() else { return .delivered }
     if let stickySession {
-        stickySession.replacements = cfg.transcriptReplacements
+        stickySession.pasteRules = cfg.pasteRules
         await deliverThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) {
             await deliverSticky(stickySession, text: result, stillCurrent: stillCurrent)
             if stickySession.state.deliveries == 0 && (Task.isCancelled || !stillCurrent()) { return nil }
@@ -1552,7 +1559,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         }
         let delivery = await deliverWithoutAutoPaste(id: sessionID, text: result, origin: origin, generation: historyGeneration,
                                                      policy: transcriptPolicy, target: target, pane: pane,
-                                                     replacements: cfg.transcriptReplacements, current: stillCurrent)
+                                                     pasteRules: cfg.pasteRules, current: stillCurrent)
         log("file handoff: delivery=\(delivery?.rawValue ?? "none") \(sidField(sessionID))")
         return delivery == .paste || delivery == .pane ? .delivered : .noResult
     }
@@ -3288,10 +3295,10 @@ final class Listener {
                 DictationHistory.shared.add(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy)
                 return
             }
-            let replacements = config.cfg.dictation?.transcriptReplacements
+            let pasteRules = config.cfg.dictation?.pasteRules ?? PasteRules()
             await deliverThenJournal(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy) {
                 if let sticky = d.sticky {
-                    sticky.replacements = replacements
+                    sticky.pasteRules = pasteRules
                     func current() -> Bool {
                         localHistoryState.withLock { $0.generation == generation } && DictationHistory.shared.generation == historyGeneration
                     }
@@ -3301,7 +3308,7 @@ final class Listener {
                 }
                 await waitForPasteIdle()
                 let target = d.target
-                let pasted = replaceForPaste(text, replacements)
+                let pasted = replaceForPaste(text, pasteRules)
                 return .reached(.paste, delivered: await MainActor.run { pasteDictation(pasted, target: target) })
             }
         } catch { log("local history transcription failed") }

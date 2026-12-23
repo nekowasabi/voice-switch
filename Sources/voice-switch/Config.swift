@@ -114,6 +114,13 @@ public struct DictationConfig: Decodable {
     /// Written as {"before": "after"} or as [{"before": ["one", "two"], "after": "x"}].
     @TranscriptReplacements
     public var transcriptReplacements: [String: String]?
+    /// macOS: also drop the 、 and 。 around brackets in the text voice-switch itself pastes (replaceForPaste). Absent stays off.
+    public var trimBracketPunctuation: Bool?
+    /// macOS: the same on both sides of any other symbol a replacement wrote, such as ダッシュ → ——. Absent stays off.
+    public var trimSymbolPunctuation: Bool?
+    /// macOS: in that text, also find the registered names of symbols by their reading, and close a bracket whose name is
+    /// said again (replaceForPaste). Absent stays off.
+    public var spokenSymbols: Bool?
     /// macOS: superwhisper mode key or display name that wake-word dictations paste in (auto-paste on). voice-switch
     /// selects it at launch and before each wake-word handoff, since superwhisper was seen running the first recording
     /// after a relaunch in another mode (2026-10-28). Unset keeps superwhisper's active mode.

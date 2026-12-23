@@ -29,7 +29,13 @@ public sealed record DictationConfig(
     string[]? PreserveTranscriptModeNames = null,
     // {"before": "after"}, or [{"before": ["one", "two"], "after": "x"}] when several spoken forms share a spelling.
     [property: JsonConverter(typeof(TranscriptReplacementsConverter))]
-    IReadOnlyDictionary<string, string>? TranscriptReplacements = null);
+    IReadOnlyDictionary<string, string>? TranscriptReplacements = null,
+    // macOS only. Drops the punctuation around brackets in pasted text; Windows decodes it and does not use it.
+    bool? TrimBracketPunctuation = null,
+    // macOS only. The same around other symbols; Windows decodes it and does not use it.
+    bool? TrimSymbolPunctuation = null,
+    // macOS only. Finds spoken names of symbols by reading in pasted text; Windows decodes it and does not use it.
+    bool? SpokenSymbols = null);
 
 /// <summary>Reads both ways to write transcriptReplacements, as macOS does. A spoken form listed twice keeps its last entry.</summary>
 public sealed class TranscriptReplacementsConverter : JsonConverter<IReadOnlyDictionary<string, string>>

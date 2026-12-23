@@ -116,22 +116,127 @@ private func approvedReplacements(_ replacements: [String: String]?) -> [(key: S
     }.sorted { $0.key.count > $1.key.count }
 }
 
+/// The `dictation` settings that shape a paste.
+public struct PasteRules {
+    var replacements: [String: String]?
+    var trimBracketPunctuation: Bool?
+    var trimSymbolPunctuation: Bool?
+    var spokenSymbols: Bool?
+
+    public init(replacements: [String: String]? = nil, trimBracketPunctuation: Bool? = nil, trimSymbolPunctuation: Bool? = nil,
+                spokenSymbols: Bool? = nil) {
+        self.replacements = replacements
+        self.trimBracketPunctuation = trimBracketPunctuation
+        self.trimSymbolPunctuation = trimSymbolPunctuation
+        self.spokenSymbols = spokenSymbols
+    }
+}
+
 /// The text a paste writes. Only the paste uses it: routing, the sticky Return, actions and history read the spoken text,
 /// since a rule such as かぎかっこ → 「 changes which words count as quoted. One pass; a replacement is not replaced again.
-public func replaceForPaste(_ spoken: String, _ replacements: [String: String]?) -> String {
-    let rules = approvedReplacements(replacements)
+/// `spokenSymbols` finds the names of symbols by their reading, and the name of an open bracket said again closes it: a
+/// recognizer hears かぎかっこ reliably and the short 閉じ after it not (7 of 29 recordings, 2026-12-23).
+/// `trimBracketPunctuation` then drops the 、 and 。 a recognizer writes for the pauses around a spoken bracket: after an
+/// opening one, before a closing one, and 。 after a closing one. 、 after a closing one stays, as in 「A」、「B」.
+/// `trimSymbolPunctuation` drops them on both sides of any other symbol a rule wrote, such as ダッシュ → ——.
+public func replaceForPaste(_ spoken: String, _ rules: PasteRules) -> String {
+    let words = approvedReplacements(rules.replacements)
+    let symbols = rules.spokenSymbols == true ? SpokenSymbols(words) : nil
     var rest = spoken[...]
     var pasted = ""
+    var open: [Character] = []
     while let next = rest.first {
-        if let rule = rules.first(where: { rest.hasPrefix($0.key) }) {
-            pasted += rule.value
-            rest = rest.dropFirst(rule.key.count)
-        } else {
+        var found = words.first { rest.hasPrefix($0.key) }.map { (count: $0.key.count, value: $0.value) }
+        if let heard = symbols?.match(rest), heard.count > found?.count ?? 0 { found = heard }
+        guard let found else {
             pasted.append(next)
             rest = rest.dropFirst()
+            continue
+        }
+        rest = rest.dropFirst(found.count)
+        if rules.trimSymbolPunctuation == true, isSymbol(found.value), !found.value.contains(where: isBracket) {
+            while let last = pasted.last, "、。".contains(last) { pasted.removeLast() }
+            rest = rest.drop { "、。".contains($0) }
+        }
+        guard symbols != nil, found.value.count == 1, let mark = found.value.first else {
+            pasted += found.value
+            continue
+        }
+        if let closing = closingBracket(mark) {
+            if let start = open.lastIndex(of: mark) {
+                open.removeSubrange(start...)
+                pasted.append(closing)
+                continue
+            }
+            open.append(mark)
+        } else if let start = open.lastIndex(where: { closingBracket($0) == mark }) {
+            open.removeSubrange(start...)
+        }
+        pasted.append(mark)
+    }
+    guard rules.trimBracketPunctuation == true else { return pasted }
+    // Ps and Pe are Unicode's opening and closing brackets, so a newly registered bracket needs no rule of its own.
+    return pasted.replacingOccurrences(of: #"(?<=\p{Ps})[、。]+|[、。]+(?=\p{Pe})|(?<=\p{Pe})。+"#, with: "", options: .regularExpression)
+}
+
+private func isSymbol(_ value: String) -> Bool { !value.contains { $0.isLetter || $0.isNumber } }
+
+private func isBracket(_ mark: Character) -> Bool {
+    mark.unicodeScalars.contains { [.openPunctuation, .closePunctuation].contains($0.properties.generalCategory) }
+}
+
+/// The partner of an opening bracket, or nil for anything else. Unicode puts it one code point later, or two for [ and {.
+private func closingBracket(_ mark: Character) -> Character? {
+    guard mark.unicodeScalars.count == 1, let scalar = mark.unicodeScalars.first, scalar.properties.generalCategory == .openPunctuation else { return nil }
+    return [1, 2].compactMap { Unicode.Scalar(scalar.value + $0) }.first { $0.properties.generalCategory == .closePunctuation }.map(Character.init)
+}
+
+/// How a Japanese text is read, in hiragana: 丸括弧, 丸カッコ and まるかっこ are all まるかっこ, and 鍵かっこと字 is かぎかっことじ.
+private func japaneseReading(_ text: Substring) -> String {
+    let source = String(text)
+    let tokens = CFStringTokenizerCreate(nil, source as CFString, CFRange(location: 0, length: source.utf16.count), kCFStringTokenizerUnitWord,
+                                         Locale(identifier: "ja_JP") as CFLocale)
+    var latin = ""
+    while !CFStringTokenizerAdvanceToNextToken(tokens).isEmpty {
+        latin += CFStringTokenizerCopyCurrentTokenAttribute(tokens, kCFStringTokenizerAttributeLatinTranscription) as? String ?? ""
+    }
+    return latin.applyingTransform(.latinToHiragana, reverse: false) ?? ""
+}
+
+/// The registered names whose spelling is a symbol, by reading. An opening bracket also gets its name + 閉じ.
+private struct SpokenSymbols {
+    private var values: [String: String] = [:]
+    private var kana: Set<Character> = []
+    private var longest = 0
+
+    init(_ words: [(key: String, value: String)]) {
+        for (name, value) in words where !name.isEmpty && name.allSatisfy(\.isLetter) && isSymbol(value) {
+            let reading = japaneseReading(name[...])
+            if let mark = value.first, value.count == 1, let closing = closingBracket(mark) { add(reading + "とじ", String(closing)) }
+            add(reading, value)
         }
     }
-    return pasted
+
+    // Why: a short name has homophones (てん is 点, 店 and 天), so it is only found as it is registered.
+    private mutating func add(_ reading: String, _ value: String) {
+        guard reading.count >= 4 else { return }
+        values[reading] = value
+        kana.formUnion(reading)
+        longest = max(longest, reading.count)
+    }
+
+    /// The longest name `text` starts with. A kana reads as itself, so one no name has ends the search before the slow reading.
+    func match(_ text: Substring) -> (count: Int, value: String)? {
+        let near = text.prefix(longest).prefix { character in
+            guard character.isLetter, !character.isASCII else { return false }
+            let hiragana = String(character).applyingTransform(.hiraganaToKatakana, reverse: true) ?? ""
+            return !("ぁ"..."ゖ").contains(hiragana) || kana.contains(Character(hiragana))
+        }
+        for count in stride(from: near.count, to: 1, by: -1) {
+            if let value = values[japaneseReading(near.prefix(count))] { return (count, value) }
+        }
+        return nil
+    }
 }
 
 // Why: a size or similarity threshold misses one changed digit. Keep decimal points and signs significant.
