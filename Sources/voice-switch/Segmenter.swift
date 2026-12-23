@@ -6,6 +6,55 @@ public let frameLen = 480 // 30 ms
 
 public func frames(ms: Int) -> Int { max(1, ms * Int(rate) / 1000 / frameLen) }
 
+/// Second-order Butterworth high-pass biquad (Direct Form II Transposed, Double state) for the detection path.
+public struct HighPassFilter: Sendable {
+    private let b0, b1, b2, a1, a2: Double
+    private var z1 = 0.0
+    private var z2 = 0.0
+
+    public init(cutoffHz: Double = 80, sampleRate: Double = rate) {
+        let omega = 2.0 * .pi * cutoffHz / sampleRate
+        let cosW = cos(omega)
+        let alpha = sin(omega) / (2.0 * 0.7071067811865476)
+        let a0 = 1.0 + alpha
+        b0 = ((1.0 + cosW) * 0.5) / a0
+        b1 = (-(1.0 + cosW)) / a0
+        b2 = ((1.0 + cosW) * 0.5) / a0
+        a1 = (-2.0 * cosW) / a0
+        a2 = (1.0 - alpha) / a0
+    }
+
+    public mutating func reset() {
+        z1 = 0.0
+        z2 = 0.0
+    }
+
+    public mutating func process(_ frame: [Float]) -> [Float] {
+        var out = [Float](repeating: 0, count: frame.count)
+        for i in frame.indices {
+            let raw = frame[i]
+            guard raw.isFinite else {
+                reset()
+                out[i] = 0
+                continue
+            }
+            let x = Double(raw)
+            let y = b0 * x + z1
+            let nextZ1 = b1 * x - a1 * y + z2
+            let nextZ2 = b2 * x - a2 * y
+            if !y.isFinite || !nextZ1.isFinite || !nextZ2.isFinite {
+                reset()
+                out[i] = 0
+            } else {
+                z1 = nextZ1
+                z2 = nextZ2
+                out[i] = Float(y)
+            }
+        }
+        return out
+    }
+}
+
 struct RecentVoice {
     private var bits = 0
     var heard: Bool { bits.nonzeroBitCount >= frames(ms: 90) }
@@ -49,6 +98,7 @@ public struct Segmenter {
     /// Frames since the energy VAD last heard the open utterance; `silent` also waits for the HAL voice detector.
     public private(set) var energySilent = 0
     private var skipping = false
+    private var sileroHold = 0
     private var tailFrames: [[Float]] = []
     public private(set) var lastRms: Float = 0
     private var levelSum: Double = 0
@@ -70,7 +120,8 @@ public struct Segmenter {
     public init(cfg: Config) { self.cfg = cfg }
 
     public var noiseFloor: Float { floor }
-    public var whisperRMS: Float? { cfg.whisperMode == true ? max(0.0002, 1.5 * floor) : nil }
+    // Why: Cap whisperRMS at minimum (vadMinRMS) so high-floor mics never raise whisper mode above the normal speech floor.
+    public var whisperRMS: Float? { cfg.whisperMode == true ? min(minimum, max(0.0002, 1.5 * floor)) : nil }
     private var relative: Float { floor * (cfg.vadRatio ?? 3) }
     private var minimum: Float { cfg.vadMinRMS ?? 0.005 }
     private var quietRoom: Bool { cfg.whisperMode == true && relative < minimum / 2 }
@@ -128,8 +179,6 @@ public struct Segmenter {
     /// buffered audio when a short internal gap (2 silent frames, 60 ms) just closed or `earlyWakeMs` of audio
     /// accumulated since the last probe, so the caller can run STT before the hangover. nil when off or not due.
     private var lastProbe = 0
-    private var partialWake = false
-    private var onlyDefaultWake = false
     private var pendingBare: Transcript?
     private var prediction: (word: String, end: Double, expires: Double)?
     // HAL can hold voice across a gap. Use that gap for recognition only, never as a verdict.
@@ -199,8 +248,7 @@ public struct Segmenter {
 
     private var canProbe: Bool {
         // An action wake word gets the silence-gap probes without earlyWakeMs; speech-interval probes stay opt-in.
-        (cfg.earlyWakeMs != nil || cfg.macOS?.wakeMerge == true || !(cfg.macOS?.actions ?? []).isEmpty)
-            && !utt.isEmpty && !skipping && commandAllowed
+        (cfg.earlyWakeMs != nil || !(cfg.macOS?.actions ?? []).isEmpty) && !utt.isEmpty && !skipping && commandAllowed
     }
 
     public func audioForNextProbe(continuing: Bool) -> [Float]? {
@@ -214,9 +262,7 @@ public struct Segmenter {
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
         guard utt.count >= minFrames else { return nil }
         let gap = heldGap || rechecking || silent == 2 || silent == Segmenter.prefixGapFrames || voiceEdge
-        let interval = cfg.earlyWakeMs ?? (cfg.macOS?.wakeMerge == true ? (partialWake ? 60 : 300) : nil)
-        guard gap || interval.map({ utt.count - lastProbe >= frames(ms: $0) }) == true else { return nil }
-        onlyDefaultWake = !gap && cfg.earlyWakeMs == nil
+        guard gap || cfg.earlyWakeMs.map({ utt.count - lastProbe >= frames(ms: $0) }) == true else { return nil }
         lastProbe = utt.count
         return Array(utt.joined())
     }
@@ -227,10 +273,6 @@ public struct Segmenter {
         guard let samples = probe() else { return nil }
         if let pendingBare { return (samples, pendingBare, true) }
         let tr = try await recognize(samples)
-        if cfg.macOS?.wakeMerge == true {
-            let text = tr.text
-            partialWake = !text.isEmpty && cfg.wakeWords.contains { normalize($0).hasPrefix(text) }
-        }
         if rechecking, tr.text != prediction?.word { return nil }
         if let addressLead, !tr.beginsWithQuote, isPartialTarget(tr.text) {
             // Why: counting the first speech frame as preroll merged に and 15番 into 25番. Other wakes lose matches if shifted.
@@ -253,15 +295,6 @@ public struct Segmenter {
         }
         if heldGap { return nil }
         return (samples, tr, false)
-    }
-
-    public func confirmedProbe(_ hit: WakeVerdict?) -> WakeVerdict? {
-        guard let hit else { return nil }
-        if hit.action != nil || hit.sticky { return onlyDefaultWake ? nil : hit }
-        // Why: 音声入力について and 音声入出力 can first appear as 音声入力に and 音声入力力.
-        if cfg.macOS?.wakeMerge == true, let rest = hit.start?.rest,
-           rest.count == 1 || "について".hasPrefix(rest) || "という".hasPrefix(rest) { return nil }
-        return hit
     }
 
     private func isPartialTarget(_ text: String) -> Bool {
@@ -293,7 +326,7 @@ public struct Segmenter {
         targetPlayback = .clear
         heardIndependent = false
         mixedWithPlayback = false
-        utt = []; ring = []; skipping = false; silent = 0; energySilent = 0; lastProbe = 0
+        utt = []; ring = []; tailFrames = []; skipping = false; sileroHold = 0; silent = 0; energySilent = 0; lastProbe = 0
         levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false; prediction = nil
     }
 
@@ -305,7 +338,21 @@ public struct Segmenter {
         let minFrames = frames(ms: cfg.minSpeechMs ?? 300)
         let maxFrames = Int((cfg.maxSeconds ?? 2.5) * rate) / frameLen
         // Why: the detector has an extra block of delay. A wake cut must use the same audio as the rest of the recording.
-        let speech = isSpeech(detection, voice: voice)
+        // Why: Outside playback, let Silero VAD sustain speech on low-SNR / high-floor mics whose energy stays below threshold.
+        let sileroVoice = !playback && detectedVoice
+        let sileroSustained: Bool
+        if sileroVoice {
+            sileroHold = !adaptFloor ? 1 : 0
+            sileroSustained = true
+        } else if !playback && !adaptFloor && !utt.isEmpty && sileroHold > 0 {
+            sileroHold -= 1
+            sileroSustained = true
+        } else {
+            sileroHold = 0
+            sileroSustained = false
+        }
+        let voiceSignal = voice || sileroSustained
+        let speech = isSpeech(detection, voice: voiceSignal)
         let f = recording ?? detection
         precondition(f.count == detection.count)
         lastWasSpeech = speech
@@ -337,7 +384,7 @@ public struct Segmenter {
                 prediction = (bare.text, end, end + (end - start))
             }
         }
-        if lastWasEnergy || (voice && silent > 0) {
+        if lastWasEnergy || (voiceSignal && silent > 0) {
             pendingBare = nil
             quietVoiceResumed = false
         }
@@ -351,17 +398,16 @@ public struct Segmenter {
             }
             if speech {
                 utt = ring
-                partialWake = false
                 lastProbe = ring.count - 1
                 silent = 0
-                energySilent = lastWasEnergy ? 0 : 1
+                energySilent = (lastWasEnergy || sileroSustained) ? 0 : 1
                 levelSum = Double(lastRms)
                 levelCount = 1
             }
             return nil
         }
         silent = speech ? 0 : silent + 1
-        energySilent = lastWasEnergy ? 0 : energySilent + 1
+        energySilent = (lastWasEnergy || sileroSustained) ? 0 : energySilent + 1
         levelSum += Double(lastRms)
         levelCount += 1
         // Too long to be a wake word (dictation or steady noise): stop buffering and
@@ -382,10 +428,12 @@ public struct Segmenter {
             if tailFrames.count > maxFrames + hangover { tailFrames.removeFirst() }
         }
         guard closing else { return head }
-        let done = !skipping && utt.count - hangover >= minFrames ? Event.utterance(Array(utt.joined()))
+        // Why: During active dictation (adaptFloor == false), a short isolated stop word after a pause can fall below the 300 ms idle wake minimum.
+        let closeMinFrames = adaptFloor ? minFrames : min(minFrames, frames(ms: 150))
+        let done = !skipping && utt.count - hangover >= closeMinFrames ? Event.utterance(Array(utt.joined()))
             : skipping && !tailFrames.isEmpty ? Event.tail(Array(tailFrames.joined())) : nil
         addressLead = nil
-        utt = []; ring = []; tailFrames = []; skipping = false; lastProbe = 0
+        utt = []; ring = []; tailFrames = []; skipping = false; sileroHold = 0; lastProbe = 0
         levelSum = 0; levelCount = 0; voiceSilentMs = nil; voiceEdge = false; pendingBare = nil; quietVoiceResumed = false; prediction = nil
         return done
     }

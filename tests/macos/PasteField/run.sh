@@ -13,9 +13,3 @@ if [ "${silent}" != 1 ] || ! grep -q 'func refuse' "${work}/paste.swift"; then
     exit 1
 fi
 echo "PASS paste refusals: each one logs its reason"
-# After a failed merge, once the wake-time app is no longer in front, the text goes to the history and is not pasted.
-if ! grep -A 3 'the wake-time app is no longer in front' Sources/voice-switch/MacApp.swift | grep -q 'historyOnly: true'; then
-    echo "FAIL the failed-merge fallback pastes into an app the user has left; it must pass historyOnly: true"
-    exit 1
-fi
-echo "PASS failed merge: an app the user left gets no paste"

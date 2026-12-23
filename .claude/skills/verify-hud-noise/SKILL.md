@@ -33,12 +33,12 @@ Read every result, pass or fail, with the `/statechart` skill: a violation as it
 
 ## Coverage record
 
-Sync commit: `988b56a`。録音が終わるたびに `closeForDelivery` が `seg.reset()` を呼ぶ（e4f84ef、3247481）ことと、`liveRoomRMS` 未満のフレームでは雑音の基準を動かさない（2a20d83）ことまで反映済み。
+Sync commit: `988b56a`。録音が終わるたびに `closeForDelivery` が `seg.reset()` を呼ぶ（e4f84ef、3247481）ことと、`liveRoomRMS` 未満のフレームでは雑音の基準を動かさない（2a20d83）ことまで反映済み。`08c3499` は Silero による発話の維持と、`maxSeconds` 終了の前後だけを読んで表に反映した。`988b56a` 以降のほかの差分は読んでいないので、同期コミットは進めていない。
 
 | Model part | Code |
 |---|---|
 | `Frame` (one step) | one iteration of `for await frame in stream` in `Listener.consume` (MacApp.swift) |
-| `speech` | `Segmenter.isSpeech`: `rms > threshold` or the HAL voice flag (`voiceBeingHeard()`), modeled as voice only |
+| `speech` | `Segmenter.isSpeech`: `rms > threshold`, the HAL voice flag (`voiceBeingHeard()`), or Silero outside playback (`sileroSustained` in `Segmenter.push`, held one extra frame during a dictation); both detectors are modeled as voice only |
 | `floorHigh`, `fh1` | `Segmenter.floor` / `threshold`; the floor follows non-speech frames only while `seg.adaptFloor = dictation == nil`, and not on a `"zero"` frame (`rms < Segmenter.liveRoomRMS`, a muted or starting device) |
 | `uttLen`, `skipping`, `silent`, `close`, `head` | `Segmenter.push`: utterance buffering, `.head` past `maxFrames + hangover`, `.utterance` / `.tail` after `hangover` silent frames |
 | dictation branch | `if var d = dictation { ... }`: `silentFrames`, end on `noWakeWord.endSilenceMs` or `maxSeconds`, `dictation = nil; session.clearRecentSpeech()` |
@@ -51,7 +51,7 @@ Sync commit: `988b56a`。録音が終わるたびに `closeForDelivery` が `seg
 
 Bounds (`HudNoise.cfg`): `MinSpeech = 1`, `Cap = 2`, `Hang = 1`, `EndSilence = 2`, `MaxAge = 4` frames. They keep the code's order (`minSpeechMs` 300 ms < `maxSeconds + hangover` 2.8 s < `maxSeconds` 60 s; `hangoverMs` < `endSilenceMs`), not its sizes.
 
-Assumptions: `dictation.echoCancellation` is false (the user's config) and `noWakeWord` is on; `automaticWakeAllowed()` and `NoWakePolicy.onSpeech` always allow (voice activity gate off, as in the user's log); the HAL detector fires on voice only; the gap reset of `speechFrames` after `hangoverMs` is one frame; no hotkeys, wake words or stop words (nobody talks).
+Assumptions: `dictation.echoCancellation` is false (the user's config) and `noWakeWord` is on; `automaticWakeAllowed()` and `NoWakePolicy.onSpeech` always allow (voice activity gate off, as in the user's log); the HAL detector and Silero fire on voice only (Silero scoring steady noise as voice would keep a session open and is not modeled); the gap reset of `speechFrames` after `hangoverMs` is one frame; no hotkeys, wake words or stop words (nobody talks).
 
 ## Does my change touch this?
 

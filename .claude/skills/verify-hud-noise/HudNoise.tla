@@ -41,7 +41,7 @@ Init ==
 
 Frame(s) ==
     LET idle   == dict = "none"
-        \* Segmenter.isSpeech: energy above the threshold, or the HAL voice detector (voice only).
+        \* Segmenter.isSpeech: energy above the threshold, or a voice detector: HAL, or Silero outside playback (voice only).
         speech == s = "voice" \/ (s = "noise" /\ ~floorHigh)
         \* The floor follows non-speech frames of a live room only while seg.adaptFloor (= dictation == nil).
         fh1    == IF ~speech /\ idle /\ s # "zero" THEN s = "noise" ELSE floorHigh

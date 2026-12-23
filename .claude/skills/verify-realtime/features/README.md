@@ -8,6 +8,6 @@
 | [apps.md](apps.md) | 貼り付け先の欄の種類ごとの結果。種類は `axprobe.swift` で測る |
 | [liveness.md](liveness.md) | どの結果のあとでも、次のオートウェイクと HUD が動くこと |
 
-R1〜R5（TextEdit と WezTerm での自動録音）は [verify/realtime/README.md](../../../../verify/realtime/README.md) にある。ここの項目はそれに足すもので、置き換えない。
+R2〜R5（TextEdit と WezTerm での自動録音）は [verify/realtime/README.md](../../../../verify/realtime/README.md) にある。ここの項目はそれに足すもので、置き換えない。
 
 状態の書き方: 合格 = この一覧の手順で確かめた。不合格 = 実機のログで失敗を確かめた。未検証 = まだ走らせていない。

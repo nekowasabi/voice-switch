@@ -56,6 +56,8 @@ step "swift core boundary" python3 tests/core_sources.py check
 step "journal boundary entries" python3 tests/boundary_entries.py
 step "os boundary entries" python3 tests/boundary_os_entries.py
 step "boundary list matches the code" python3 tests/boundary_list.py
+# Why: these ran after the TLA+ models, so a push spent minutes before naming an unregistered model (2026-12-23).
+step "model registration, anchors and source-text checks" python3 -m unittest tests/test_models_run.py tests/test_model_anchors.py tests/test_source_text_checks.py
 collect_gates=false
 if [ -n "${gate_failed}" ]; then
   echo "FAIL gates: ${gate_failed}" >&2
@@ -86,6 +88,7 @@ model "tla+ hud blip (mac)" sh .claude/skills/verify-hud-blip/check.sh mac
 model "tla+ hud blip (windows)" sh .claude/skills/verify-hud-blip/check.sh windows
 model "tla+ transcript preservation" sh .claude/skills/verify-voice-input/preserve.sh
 model "tla+ hud noise" sh .claude/skills/verify-hud-noise/check.sh
+model "tla+ autowake mic parity" sh .claude/skills/verify-autowake-mic-parity/check.sh
 model "tla+ meet pause (mac)" sh .claude/skills/verify-meet-pause/check.sh
 model "tla+ meet pause (windows)" sh .claude/skills/verify-meet-pause-windows/check.sh
 model "tla+ mic fallback" sh .claude/skills/verify-mic-fallback/check.sh
@@ -136,8 +139,7 @@ step "swift wake action triage (unsent action reopened)" sh tests/macos/WakeActi
 step "swift voice target (simulated field and send key)" sh tests/macos/VoiceTarget/run.sh
 step "swift recognition slot" sh tests/macos/RecognitionSlot/run.sh
 step "swift superwhisper result" sh tests/macos/SuperwhisperResult/run.sh
-step "swift direct recording ownership" sh tests/macos/SuperwhisperResult/run-direct.sh
-step "swift wake and transcript merge" sh tests/macos/WakeMerge/run.sh
+step "swift superwhisper paste mode" sh tests/macos/SuperwhisperResult/run-paste-mode.sh
 step "swift config unknown keys" sh tests/macos/ConfigUnknownKeys/run.sh
 step "swift sticky step" sh tests/macos/StickyMode/run.sh
 step "url actions" make url-test

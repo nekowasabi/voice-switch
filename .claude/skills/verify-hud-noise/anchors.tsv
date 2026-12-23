@@ -1,5 +1,6 @@
-RebaseThenReset	if reason == "maxSeconds", d.origin.isAutomatic, !d.confirmed { rebaseFloorAfterNoWake(&seg) } guard closeForDelivery(d) else { continue }
+RebaseThenReset	if reason == "maxSeconds", d.origin.isAutomatic, !d.confirmed { rebaseFloorAfterNoWake(&seg) } let endThreshold = seg.threshold let endFloor = seg.noiseFloor let endEnergySilentMs = seg.energySilent * frameLen * 1000 / Int(rate) guard closeForDelivery(d) else { continue }
 EndedResets	func closeForDelivery(_ d: Dictation) -> Bool { dictation = nil; session.clearRecentSpeech(); seg.reset()
 RebaseWhileSkipping	if skipping && levelCount > 0 { floor = max(floor, Float(levelSum / Double(levelCount)))
 AdaptFloor	seg.adaptFloor = dictation == nil
 LiveRoomFloor	if !speech && adaptFloor && rms >= Self.liveRoomRMS {
+SileroIsVoice	let voiceSignal = voice || sileroSustained let speech = isSpeech(detection, voice: voiceSignal)

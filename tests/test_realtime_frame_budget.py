@@ -13,7 +13,7 @@ from run_parity import SourceTree, extract_braced_body
 FORBIDDEN_IN_CONSUME: tuple[tuple[str, str], ...] = (
     (
         "SpeechGate.voicedWindows(",
-        "use incremental SileroStream / Listener.DirectVoiceState.voicedWindowCount",
+        "use incremental SileroStream",
     ),
     (
         "SpeechGate.probabilities(",
@@ -21,7 +21,7 @@ FORBIDDEN_IN_CONSUME: tuple[tuple[str, str], ...] = (
     ),
     (
         "NoWakePolicy.activeSampleCount(",
-        "use incremental Listener.DirectVoiceState.activeSampleCount",
+        "scan only the samples added since the last frame",
     ),
 )
 

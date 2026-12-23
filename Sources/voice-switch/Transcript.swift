@@ -66,7 +66,18 @@ public func stopWordStart(_ t: Transcript, stopWords: [String]) -> Double? {
     return max(start, t.runs[i - 1].end ?? 0)
 }
 
-func stopWordIndex(_ t: Transcript, stopWords: [String]) -> Int? {
+public func hasUnclosedQuote(_ text: String) -> Bool {
+    var depth = 0
+    var quoted = false
+    for c in text {
+        if "「『“".contains(c) { depth += 1 }
+        if "」』”".contains(c) { depth = max(0, depth - 1) }
+        if c == "\"" { quoted.toggle() }
+    }
+    return depth != 0 || quoted
+}
+
+func stopWordMatchIndex(_ t: Transcript, stopWords: [String]) -> Int? {
     let words = Set(stopWords.map(normalizeStop).filter { !$0.isEmpty })
     var suffix = ""
     var match: Int?
@@ -83,19 +94,23 @@ func stopWordIndex(_ t: Transcript, stopWords: [String]) -> Int? {
         if words.contains(suffix) { match = i }
         if !words.contains(where: { $0.count > suffix.count && $0.hasSuffix(suffix) }) { break }
     }
-    guard let i = match else { return nil }
+    return match
+}
+
+public func stopWordRejectedByQuote(_ t: Transcript, stopWords: [String]) -> Bool {
+    guard let i = stopWordMatchIndex(t, stopWords: stopWords) else { return false }
+    let command = t.runs[i...].map(\.text).joined()
+    let body = t.runs[..<i].map(\.text).joined()
+    return command.contains(where: "「」『』“”\"".contains) || hasUnclosedQuote(body)
+}
+
+func stopWordIndex(_ t: Transcript, stopWords: [String]) -> Int? {
+    guard let i = stopWordMatchIndex(t, stopWords: stopWords) else { return nil }
     let command = t.runs[i...].map(\.text).joined()
     let body = t.runs[..<i].map(\.text).joined()
     // Normalization erases quote marks and the boundary between "work" and "ed".
     guard !command.contains(where: "「」『』“”\"".contains) else { return nil }
-    var depth = 0
-    var quoted = false
-    for c in body {
-        if "「『“".contains(c) { depth += 1 }
-        if "」』”".contains(c) { depth = max(0, depth - 1) }
-        if c == "\"" { quoted.toggle() }
-    }
-    guard depth == 0, !quoted else { return nil }
+    guard !hasUnclosedQuote(body) else { return nil }
     if let previous = body.last, let first = command.first {
         if first.isASCII && first.isLetter && previous.isASCII && (previous.isLetter || previous.isNumber) { return nil }
         if (first == "ス" || first == "す"), normalizeStop(command) == "すとっぷ",

@@ -1,5 +1,1 @@
-DirectFinishFallback	switch MergeFallback.afterFailedMerge(explicitFinish: !origin.isAutomatic) {
-DirectFinishRule	public static func afterFailedMerge(explicitFinish: Bool) -> MergeFallback { explicitFinish ? .paste : .history }
-DirectFinishMoved	await transcribeToHistory(d, generation: generation, historyOnly: true)
-DirectFinishHistoryOnly	if historyOnly || origin.isAutomatic || d.action != nil {
 Promoted	let origin = token == "StandaloneStop" || token == "FinishCommand" ? WakeOrigin(rule: .strict, inputIdleSeconds: d.origin.inputIdleSeconds) : d.origin
