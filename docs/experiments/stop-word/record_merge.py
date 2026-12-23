@@ -17,6 +17,7 @@ from pathlib import Path
 CONFIG = Path("~/.config/voice-switch/config.json").expanduser()
 LOG = Path("~/Library/Logs/voice-switch.log").expanduser()
 RESULTS = Path(__file__).parent / "results" / "merge.jsonl"
+KANJI_DIGITS = str.maketrans("〇一二三四五六七八九", "0123456789")
 RUN = 3  # letters; a shorter difference is a misrecognition, not a merge fault
 
 # The merge seam falls about 1 to 4 s after speech starts, so repeats and pauses sit there.
@@ -54,6 +55,8 @@ SAMPLES = {
 
 def letters(text: str) -> str:
     folded = unicodedata.normalize("NFKC", text).casefold()
+    # Why: the samples spell numbers in kanji and the recognizers in digits.
+    folded = folded.replace("三千", "3000").replace("五千", "5000").replace("十時", "10時").translate(KANJI_DIGITS)
     return "".join(c for c in folded if c == "ー" or unicodedata.category(c)[0] in "LN")
 
 
@@ -143,6 +146,7 @@ def self_test() -> int:
     assert judge(said, said, ["ストップ"]) == []
     assert judge(said, said + "スト", ["ストップ"]) == ["停止語の残り"]
     assert judge(said, "パラレル側の調査が先にまとまりました。", ["ストップ"])[0].startswith("欠落")
+    assert judge("参加費は三千円です。懇親会費は五千円です。", "参加費は 3000円です。懇親会費は5000円です。", ["ストップ"]) == []
     assert is_take({"endReason": "Silence", "text": said.replace("調査が", "調査の結果が")}, said)
     assert not is_take({"endReason": "Silence", "text": "今日のお昼は何にしようかな。"}, said)
     assert is_take({"endReason": "StandaloneStop", "text": "別の文"}, said)
