@@ -20,6 +20,7 @@ Preconditions:
 
 - **Wake alone.** Run `$V say wake-alone "音声入力"` and `VS_RUN_ID=<id> $V run wake-alone`. The output has `heard: 音声入力  -> wake` and lists `wake.marker`.
 - **Embedded phrase.** Run `$V say wake-embedded "音声入力してください"` and `VS_RUN_ID=<id> $V run wake-embedded`. The output has a `heard:` line without `-> wake`, and no `wake.marker`.
+- **Ordinary speech.** `温泉に行く予定を立てて` (sounds alike) and `今日は音声入力の設定を調べた` (mentions the word) must each give a `heard:` line without `-> wake`.
 
 ## Gotchas
 

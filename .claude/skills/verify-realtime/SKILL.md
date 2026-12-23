@@ -1,13 +1,13 @@
 ---
 name: verify-realtime
-description: macOS版VoiceSwitchの自動録音、Superwhisperのリアルタイム表示、トグル確定とCmd+J確定、連続貼り付け、履歴とHUD、貼り付け先アプリの種類を実機で検証する。
+description: macOS版VoiceSwitchの自動録音、トグル確定とCmd+J確定、連続貼り付け、履歴とHUD、貼り付け先アプリの種類を実機で検証する。
 ---
 
 # VoiceSwitch の実機検証
 
 ## Launch
 
-このリポジトリのルートで `make app` を実行する。検証用のマイクと画面を占有するので常駐版は待機中に終了し、Superwhisper だけ起動しておく。録音と外部整文を許可された静かな環境で実行する。テスト音声や周囲の音が Superwhisper に残る。スピーカーを使い、入力ソースは ABC にする。専用モードのキーは input、表示名は input-voice-switch、リアルタイム有効、自動貼り付け無効。録音トグルは Option+Shift+J。
+このリポジトリのルートで `make app` を実行する。検証用のマイクと画面を占有するので常駐版は待機中に終了し、Superwhisper だけ起動しておく。録音と外部整文を許可された静かな環境で実行する。テスト音声や周囲の音が Superwhisper に残る。スピーカーを使い、入力ソースは ABC にする。専用モードのキーは input、表示名は input-voice-switch、自動貼り付け無効。録音トグルは Option+Shift+J。
 
 ## Doctor
 
@@ -24,7 +24,7 @@ description: macOS版VoiceSwitchの自動録音、Superwhisperのリアルタイ
 VS_TEST_IME=com.justsystems.inputmethod.atok36.Japanese .claude/skills/verify-realtime/verify.py opaque
 ```
 
-`opaque` は文字の役割を見せない試験用の欄（`opaque.swift`）に貼る。4 回走る: Cmd+J で終える、停止語で終える、ボタンが前面で断られる、Superwhisper を止めて結果が無いときに手元の本文を貼る（終わったら Superwhisper を開き直す）。`VS_OPAQUE_TRIALS="stop blocked"` で回を選べる。`VS_TEST_IME` を渡すと、その日本語入力を選んだまま走る。
+`opaque` は文字の役割を見せない試験用の欄（`opaque.swift`）に貼る。3 回走る: Cmd+J で終える、停止語で終える、ボタンが前面で断られる。`VS_OPAQUE_TRIALS="stop blocked"` で回を選べる。`VS_TEST_IME` を渡すと、その日本語入力を選んだまま走る。
 
 音声は出力音量 40（ふだんの声の大きさ）で再生する。80 は近所に響くので使わない。試験の設定は小声モード（`whisperMode`、`vadMinRMS` 0.005）で聞く。試験中はキーボードとマウスに触れない。端末を使っていると前面が端末に戻り、「試験の窓が前面に来ない」で止まる。
 
@@ -34,7 +34,7 @@ WezTerm はウィンドウを一つにして、ローカル tmux に接続して
 
 ## Evidence
 
-表示された /tmp/vs-realtime-* に設定、台本音声、操作前後と発話中の画像、書類の変化、ログ、journal.jsonl を保存する。R1 は発話中の Superwhisper 画像を確認するまで未判定。通常の設定や実データをコミットしない。
+表示された /tmp/vs-realtime-* に設定、台本音声、操作前後の画像、書類の変化、ログ、journal.jsonl を保存する。通常の設定や実データをコミットしない。
 
 ## Cleanup
 

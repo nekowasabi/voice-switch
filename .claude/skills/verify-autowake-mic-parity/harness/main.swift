@@ -1,7 +1,7 @@
 import Foundation
 
 // Exercises real Segmenter, StopWordCheck, NoWakePolicy, TranscriptStopWordDetector,
-// LatestRecognition, and WakeMerge code under a clean high-SNR mic (--baseline)
+// and LatestRecognition code under a clean high-SNR mic (--baseline)
 // and the measured low-SNR noisy mic (--noisy-mic).
 
 private func makeTone(rms: Float, durationMs: Int, freq: Float = 220) -> [Float] {
@@ -62,7 +62,6 @@ private struct Profile {
     let floorSampleRMS: Float
     let transientRMS: Float
     let lowLevelSpeechRMS: Float
-    let mergeTranscript: String
 }
 
 private let baselineProfile = Profile(
@@ -72,8 +71,7 @@ private let baselineProfile = Profile(
     stopRMS: 0.012,
     floorSampleRMS: 0.001,
     transientRMS: 0.0008,
-    lowLevelSpeechRMS: 0.020,
-    mergeTranscript: "今日はどちらへお伺いですか。"
+    lowLevelSpeechRMS: 0.020
 )
 
 private let noisyProfile = Profile(
@@ -83,8 +81,7 @@ private let noisyProfile = Profile(
     stopRMS: 0.007,
     floorSampleRMS: 0.0067,
     transientRMS: 0.0065,
-    lowLevelSpeechRMS: 0.006,
-    mergeTranscript: "今日は。ちらへお伺いですか。"
+    lowLevelSpeechRMS: 0.006
 )
 
 private func runProfile(_ p: Profile) -> Bool {
@@ -166,24 +163,6 @@ private func runProfile(_ p: Profile) -> Bool {
         let whisperRms = seg.whisperRMS ?? 0.0002
         let kept = NoWakePolicy.whisperSamples(speech, rms: whisperRms, padded: true)
         report("V4", !belowMin && !kept.isEmpty, "activeSamples=\(active) belowMinHandoff=\(belowMin) whisperKept=\(kept.count) whisperRms=\(String(format: "%.4f", whisperRms))")
-    }
-
-    // V5: WakeMerge exact full-string equality (1-char drop overlap, numeric guard, intentional repetition).
-    do {
-        let prefix = "こんにちは。今日はどちらへお伺い。"
-        let full = "こんにちは。今日はどちらへお伺いですか。"
-        let merged = WakeMerge.merge(prefix: prefix, transcript: p.mergeTranscript)
-        let retried = WakeMerge.retry(prefix: prefix, transcript: p.mergeTranscript, full: full)
-        let numPrefix = "会議は10時から"
-        let numTranscript = "は20時からです"
-        let numMerged = WakeMerge.merge(prefix: numPrefix, transcript: numTranscript)
-        let numOk = numMerged.contains("10") && numMerged.contains("20")
-        let repPrefix = "はい、はい。"
-        let repTranscript = "はい、はい、承知しました。"
-        let repMerged = WakeMerge.merge(prefix: repPrefix, transcript: repTranscript)
-        let repOk = repMerged == repTranscript
-        let ok = merged == full && retried == full && numOk && repOk
-        report("V5", ok, "mergeOk=\(merged == full) retryOk=\(retried == full) numOk=\(numOk) repOk=\(repOk) merged=\(merged)")
     }
 
     // V6: Safety guards (210 ms correction pause, quote & 90 ms zero-duration tail, steady fan, stale result discard).
@@ -360,15 +339,6 @@ private func runProfile(_ p: Profile) -> Bool {
                    "onset=\(onset) sileroTail=\(check.sileroTail) rejected=\(String(describing: check.lastRejectedEnd)) cut=\(cut.map(String.init) ?? "nil")")
         }
 
-        // V10: WakeMerge must protect decimal points between digits (1.2 vs 12).
-        do {
-            let d1 = WakeMerge.merge(prefix: "金額は1.2円", transcript: "金額は12円です")
-            let d2 = WakeMerge.merge(prefix: "金額は12円", transcript: "金額は1.2円です")
-            let ok = d1 != "金額は1.2円です" && d1 != "金額は12円です"
-                && d2 != "金額は12円です" && d2 != "金額は1.2円です"
-            report("V10", ok, "d1=\(d1) d2=\(d2)")
-        }
-
         // V11: Real 480-sample input vs 512-sample Silero window gap must not trigger mid-speech shouldProbe.
         do {
             var seg = Segmenter(cfg: cfg)
@@ -432,53 +402,6 @@ private func runProfile(_ p: Profile) -> Bool {
             let active = NoWakePolicy.activeSampleCount(noise, noiseFloor: seg.noiseFloor)
             let belowMin = NoWakePolicy.belowMinHandoff(sampleCount: active, rate: rate, options: NoWakeWordConfig(autoIdle: true))
             report("V14", belowMin, "roomNoiseRMS=\(String(format: "%.4f", p.roomNoiseRMS)) floor=\(String(format: "%.4f", seg.noiseFloor)) activeSamples=\(active) belowMinHandoff=\(belowMin)")
-        }
-
-        // V15: WakeMerge.withoutStop must strip consecutive trailing stop words (e.g. "ED ED", "ストップ。ストップ。") while keeping quoted stop words.
-        do {
-            let words = ["ed", "入力ストップ", "ストップ"]
-            let ed2 = WakeMerge.withoutStop("全然わからないので、戸惑っています。ED ED", words: words)
-            let stop2 = WakeMerge.withoutStop("おばあさんが住んでいました。ストップ。ストップ。", words: words)
-            let quoted = WakeMerge.withoutStop("例は「ストップ」", words: words)
-            let ok = ed2 == "全然わからないので、戸惑っています。"
-                && stop2 == "おばあさんが住んでいました。"
-                && quoted == "例は「ストップ」"
-            report("V15", ok, "ed2=\(ed2) stop2=\(stop2) quoted=\(quoted)")
-        }
-
-        // V16: When local prefix covers the full trimmed body (complete: true), a hallucinated echo tail after the stop cut must not remain.
-        do {
-            let a = WakeMerge.merge(
-                prefix: "長く回っていると自己満足しがちなんだ。人間は。",
-                transcript: "自己満足しがちなんだ。人間は。んだ。人間は。",
-                complete: true
-            )
-            let b = WakeMerge.merge(
-                prefix: "どちらの話も全然分かりません。",
-                transcript: "全然分かりません。かりません。",
-                complete: true
-            )
-            let keepRep = WakeMerge.merge(
-                prefix: "はい、はい。",
-                transcript: "はい、はい、承知しました。",
-                complete: false
-            )
-            func trimmed(_ body: String, _ tail: String, duration: Double, start: Double) -> String {
-                let segments = superwhisperSegments(in: ["segments": [
-                    ["start": 0.0, "end": duration, "text": body],
-                    ["start": start, "end": start + 0.6, "text": tail]
-                ]])
-                return WakeMerge.trimStopTail(body + tail, segments: segments, bodyDuration: duration)
-            }
-            let first = trimmed("自己満足しがちなんだ。人間は。", "んだ。人間は。", duration: 3.30, start: 3.60)
-            let second = trimmed("本文です。", "トップップ。", duration: 2.2, start: 5.0)
-            let ok = first == "自己満足しがちなんだ。人間は。" && second == "本文です。"
-                && trimmed("本文。", "余分。", duration: 2, start: 2) == "本文。"
-                && WakeMerge.merge(prefix: "分かりません。", transcript: "分かりません。かりません。", complete: true) == "分かりません。"
-                && a == "長く回っていると自己満足しがちなんだ。人間は。"
-                && b == "どちらの話も全然分かりません。"
-                && keepRep == "はい、はい、承知しました。"
-            report("V16", ok, "1797995992=\(first) 1797995926=\(second) a=\(a) b=\(b) keepRep=\(keepRep)")
         }
     }
 

@@ -5,7 +5,7 @@ const outs = { pasted: "貼り付け済み", history: "履歴に保存", lost: "
 const mode = v => (v.mode === "paste" ? "自動貼り付けモード" : "貼り付けなしモード")
 export function state(v) {
   if (v.phase === "idle") return "待機（" + mode(v) + "）"
-  const how = starts[v.start] + (v.direct ? "・Superwhisperが直接録音" : "")
+  const how = starts[v.start]
   if (v.phase === "recording") return "録音中: " + how + "（" + mode(v) + "）"
   if (v.phase === "done") return "完了: " + starts[v.start] + "→" + ends[v.end] + "→" + outs[v.out]
   const step = { running: "Superwhisperが処理中", finishing: "終了キーを受け付けた" }[v.phase] ?? "受け渡し前"
@@ -21,7 +21,7 @@ export function step(label, from, to) {
   if (["End", "KeyEnd", "StopWordEnd", "QuietEnd"].includes(action)) return { key: "トグルキーを押す", stop: "停止語を言う", quiet: "黙る、または上限時間になる" }[to.end]
   if (action === "Dispatch") return to.phase === "done" ? "モードが違うので受け渡しをやめる"
     : from.mode !== to.mode ? "貼り付けなしモードに切り替えて受け渡す" : "Superwhisperに受け渡す"
-  if (action === "DirectFinish" || action === "Finish") return to.out === "pasted" ? "結果を貼り付ける"
+  if (action === "Finish") return to.out === "pasted" ? "結果を貼り付ける"
     : to.out === "history" ? "結果を履歴に保存する" : "結果を受け取れない"
   if (action === "Drift") return "モードが途中で変わる"
   if (action === "Mash") return "受け渡し中にトグルキーを押す"

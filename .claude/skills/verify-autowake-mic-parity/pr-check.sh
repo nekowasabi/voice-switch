@@ -32,7 +32,6 @@ p.write_text(s.replace(old, new, 1))
 PY
   python3 tests/core_sources.py mac-dictation-session "${mdir}" swiftc \
     -module-name voice_switch -package-name voice-switch \
-    "${mdir}/WakeMerge.swift" \
     "${mdir}/LatestRecognition.swift" \
     "${SKILL}/harness/main.swift" \
     -o "${work}/${name}-bin"
@@ -51,12 +50,6 @@ PY
 }
 
 echo "== mutant checks"
-run_mutant "break-wakemerge" "WakeMerge.swift" \
-  'if !complete && transcript.hasPrefix(prefix) { return transcript }' \
-  'return prefix + transcript' \
-  "--baseline" \
-  '^FAIL \[baseline\] V5:'
-
 run_mutant "break-zero-duration-guard" "StopWordDetector.swift" \
   'let zeroDurationMinSilenceSamples = Int(rate) * 90 / 1000' \
   'let zeroDurationMinSilenceSamples = 0' \

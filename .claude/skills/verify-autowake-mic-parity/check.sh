@@ -54,7 +54,6 @@ check_finding_repro "legacy" "early_silence" "NoEarlySilence"
 check_finding_repro "legacy" "stop_vad_missed" "NoStopVadMiss"
 check_finding_repro "legacy" "stop_resumed_drop" "NoStopResumedDrop"
 check_finding_repro "legacy" "gate_false_drop" "NoGateFalseDrop"
-check_finding_repro "legacy" "merge_garbled" "NoGarbledMerge"
 check_finding_repro "legacy" "silero_tail_resumed_drop" "NoSileroTailResumedDrop"
 check_finding_repro "legacy" "mid_speech_probe_storm" "NoMidSpeechProbeStorm"
 check_finding_repro "legacy" "short_tail_stop_missed" "NoShortTailStopMiss"
@@ -63,7 +62,6 @@ check_finding_repro "legacy" "quote_stop_bypass" "NoQuoteStopBypass"
 check_finding_repro "legacy" "wait_body_hang" "NoWaitBodyHang"
 check_finding_repro "legacy" "silero_permanent_degrade" "NoSileroPermanentDegrade"
 check_finding_repro "legacy" "pending_blocks_limit" "NoPendingBlocksLimit"
-check_finding_repro "legacy" "stop_tail_hallucination" "NoStopTailHallucination"
 
 if [ "${baseline_only}" = false ]; then
   echo "== model: Current.cfg (must pass)"
@@ -76,7 +74,6 @@ fi
 echo "== build swift harness"
 python3 tests/core_sources.py mac-dictation-session Sources/voice-switch swiftc \
   -module-name voice_switch -package-name voice-switch \
-  Sources/voice-switch/WakeMerge.swift \
   Sources/voice-switch/LatestRecognition.swift \
   "${SKILL}/harness/main.swift" \
   -o "${work}/autowake-mic-parity"
@@ -94,7 +91,7 @@ if [ "${baseline_only}" = false ]; then
     fail=1
   fi
 
-  echo "== source contracts: C1-C6 (must pass)"
+  echo "== source contracts: C1-C5 (must pass)"
   if ! python3 - <<'PY'
 import re
 import sys
@@ -102,9 +99,6 @@ from pathlib import Path
 
 mac = Path("Sources/voice-switch/MacApp.swift").read_text(encoding="utf-8")
 gate = Path("Sources/voice-switch/SpeechGate.swift").read_text(encoding="utf-8")
-direct = Path("Sources/voice-switch/DirectRecording.swift").read_text(encoding="utf-8")
-wake_cap = Path("Sources/voice-switch/WakeCapture.swift").read_text(encoding="utf-8")
-sw_modes = Path("Sources/voice-switch/SuperwhisperModes.swift").read_text(encoding="utf-8")
 bad = False
 
 def report(cid: str, ok: bool, detail: str) -> None:
@@ -138,15 +132,10 @@ report("C4", c4_ok, f"clearsFailedFlag={c4_ok}")
 c5_bad = bool(re.search(r"if\s+playbackSuppressed\s*\{\s*detectionHPF\.reset\(\)\s*\}", mac))
 report("C5", not c5_bad, f"resetsHPFEverySuppressedFrame={c5_bad}")
 
-# C6: Direct recording stop trimming must read Superwhisper segment timestamps and trim by a stop-cut boundary instead of string match alone.
-reads_segments = ('"segments"' in sw_modes) or ('"segments"' in direct)
-uses_cut_boundary = any(tok in wake_cap for tok in ("segments", "stopCut", "bodyDuration", "trimStop"))
-report("C6", reads_segments and uses_cut_boundary, f"readsSegments={reads_segments} usesCutBoundary={uses_cut_boundary}")
-
 sys.exit(1 if bad else 0)
 PY
   then
-    echo "FAIL source contracts C1-C6" >&2
+    echo "FAIL source contracts C1-C5" >&2
     fail=1
   fi
 fi

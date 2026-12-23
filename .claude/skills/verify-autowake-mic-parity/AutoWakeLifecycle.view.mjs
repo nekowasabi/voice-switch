@@ -11,7 +11,7 @@ export const colors = {
 export const group = (v) => {
   if (v.fault !== "none") return "マイク差と観測の異常";
   if (v.phase === "stopping") return "停止候補";
-  if (v.phase === "post_gate" || v.phase === "deliver_merge" || v.phase === "deliver_handoff") return "ゲートと配信";
+  if (v.phase === "post_gate" || v.phase === "deliver_handoff") return "ゲートと配信";
   if (v.phase === "done_paste" || v.phase === "done_history" || v.phase === "done_dropped") return "正常終了";
   return "開始と録音";
 };
@@ -25,12 +25,10 @@ export const state = (v) => {
   if (v.fault === "silero_stale_queue") return "Silero失敗後に滞留";
   if (v.fault === "early_silence") return "早期無音終了 / 発話中に切断";
   if (v.fault === "gate_false_drop") return "誤破棄 / 固定振幅と高ノイズ床";
-  if (v.fault === "merge_garbled") return "重複文章で出力 / マージ欠落";
   if (v.fault === "quote_stop_bypass") return "引用中の停止語で誤切断";
   if (v.fault === "wait_body_hang") return "本文待ちで無期限延長";
   if (v.fault === "silero_permanent_degrade") return "Silero縮退が次回録音へ持ち越し";
   if (v.fault === "pending_blocks_limit") return "照会保留で上限終了を阻害";
-  if (v.fault === "stop_tail_hallucination") return "停止語音声の幻覚重複が末尾に残存";
 
   switch (v.phase) {
     case "idle":
@@ -38,14 +36,12 @@ export const state = (v) => {
     case "listening":
       return "自動録音開始 / 確認待ち";
     case "recording":
-      return v.capture === "direct" ? "直接録音並走中" : "確認済み録音中";
+      return "確認済み録音中";
     case "stopping":
       if (v.resumed === "suspect") return "停止候補 / 再開疑いで保留";
       return "停止候補を表示中";
     case "post_gate":
       return "終了後ゲート";
-    case "deliver_merge":
-      return "直接録音を結合中";
     case "deliver_handoff":
       return "ファイル引き渡し中";
     case "done_paste":
@@ -65,8 +61,6 @@ export const step = (action) => {
       return "発声で自動開始";
     case "ConfirmAuto":
       return "単語一致で確認";
-    case "StartDirect":
-      return "直接録音を開始";
     case "ObsWindowGap":
       return "30msと32msの窓待ち";
     case "ObsWindowResume":
@@ -123,18 +117,10 @@ export const step = (action) => {
       return "最大時間";
     case "CancelOrReplace":
       return "別人や取消や置換";
-    case "GatePassToMerge":
-      return "ゲート通過 / 結合へ";
     case "GatePassToHandoff":
       return "ゲート通過 / 引き渡しへ";
     case "GateFalseDropByLevel":
       return "振幅判定で誤破棄";
-    case "MergeDeliver":
-      return "結合結果を出力";
-    case "MergeGarbled":
-      return "欠落で単純連結";
-    case "MergeStopHallucination":
-      return "停止語音声の誤認識を除去できず結合";
     case "HandoffDeliver":
       return "引き渡し結果を出力";
     case "Done":

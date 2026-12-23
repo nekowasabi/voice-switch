@@ -17,14 +17,13 @@ PARSERS = {"tests/boundary_entries.py", "tests/boundary_list.py", "tests/equival
            "tests/voice-control/check.py", ".claude/skills/verify-realtime/verify.py", ".claude/skills/verify-stop-word/verify.py"}
 BASELINE = {
     ".claude/skills/verify-action-wake-latency/verify.sh": 6,
-    ".claude/skills/verify-autowake-mic-parity/check.sh": 9,
+    ".claude/skills/verify-autowake-mic-parity/check.sh": 8,
     ".claude/skills/verify-hud-blip/order.py": 3,
     ".claude/skills/verify-voice-switch-grokbot/swift_mirror.py": 8,
     ".claude/skills/verify-voice-switch-grokbot/verify.sh": 2,
     ".claude/skills/verify-voice-switch-mac/hud-names.sh": 1,
     "scripts/pane_route_proof.py": 42,
     "scripts/superwhisper_mode_proof.py": 8,
-    "tests/macos/PasteField/run.sh": 1,
     "tests/parity/run_parity.py": 14,
     "tests/test_realtime_frame_budget.py": 3,
     "tests/url-actions/run.py": 27,
