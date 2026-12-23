@@ -1,6 +1,6 @@
 ---
 name: verify-paste-dictionary
-description: Prove in the real macOS voice-switch binary that dictation.transcriptReplacements is applied to the pasted text only - the document gets the replaced text while the journal, the delivery decision and the sticky Return use the spoken text. Use when a change touches replaceForPaste, approvedReplacements, deliverWithoutAutoPaste, deliverSticky, transcribeToHistory or pasteDictation, or when a registered word is reported as not replaced (or replaced where it should not be).
+description: Prove in the real macOS voice-switch binary that dictation.transcriptReplacements is applied to the pasted text only - the document gets the replaced text while the journal, the delivery decision and the sticky Return use the spoken text. Use when a change touches replaceForPaste, approvedReplacements, deliverWithoutAutoPaste, deliverSticky, transcribeToHistory, pasteDictation, PasteRules or withoutSpokenStop, or when a registered word is reported as not replaced (or replaced where it should not be).
 ---
 
 # verify-paste-dictionary
@@ -17,7 +17,7 @@ V=.claude/skills/verify-paste-dictionary/verify.py   # from the repo root
 
 ## Doctor
 
-`$V doctor` is read-only. It checks the binary, the Kyoko voice, Superwhisper, the two kinds of Superwhisper mode the cases need, and that TextEdit answers AppleScript. It does not check that the binary is newer than the sources, so build first. The terminal needs the Accessibility permission; without it the log says `paste: refused trusted=false`.
+`$V doctor` is read-only. It checks that the screen is unlocked, the binary, the Kyoko voice, Superwhisper, the two kinds of Superwhisper mode the cases need, and that TextEdit answers AppleScript. It does not check that the binary is newer than the sources, so build first. The terminal needs the Accessibility permission; without it the log says `paste: refused trusted=false`.
 
 ## Drive
 
@@ -25,7 +25,7 @@ V=.claude/skills/verify-paste-dictionary/verify.py   # from the repo root
 
 TextEdit comes to the front and the user must not type, so tell the user first. Each case waits for 15 s without input and gives up after 5 minutes. `paste` and `sticky` send one synthetic recording to the user's Superwhisper. The `-local` cases never open it. Run one drive at a time, and not while the user is dictating: the Superwhisper mode is shared.
 
-Rules without the app: `sh tests/macos/PasteReplacement/run.sh` (also in `tests/check.sh`). What to run for which change is in [features/README.md](features/README.md).
+Rules without the app: `sh tests/macos/PasteReplacement/run.sh` and `sh tests/macos/SpokenStop/run.sh` (both also in `tests/check.sh`). What to run for which change is in [features/README.md](features/README.md).
 
 ## Evidence
 

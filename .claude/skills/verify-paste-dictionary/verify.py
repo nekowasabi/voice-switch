@@ -50,6 +50,10 @@ def running(name: str) -> bool:
     return subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL, check=False).returncode == 0
 
 
+def locked() -> bool:
+    return '"IOConsoleLocked" = Yes' in run("ioreg", "-n", "Root", "-d1")
+
+
 def mode_key(*, language_model: bool) -> str | None:
     """Return a Superwhisper mode with auto-paste off, with or without a language model."""
     for path in sorted(MODES.glob("*.json")):
@@ -61,6 +65,7 @@ def mode_key(*, language_model: bool) -> str | None:
 
 def doctor() -> int:
     checks = {
+        "the screen is unlocked": not locked(),
         "binary (run: verify.py build)": BINARY.is_file(),
         "say voice Kyoko": "Kyoko " in run("say", "-v", "?"),
         "superwhisper is running (paste, sticky)": running("superwhisper"),
@@ -96,6 +101,9 @@ def config(case: str, journal: Path) -> dict[str, object]:
 
 def wait_until_untouched() -> None:
     for _ in range(300):
+        # Why: TextEdit never answers behind a locked screen, and nobody touching the keyboard looks like idle (2026-12-24).
+        if locked():
+            raise Inconclusive("the screen is locked")
         if idle_seconds() >= SETTLE_SECONDS:
             return
         time.sleep(1)
@@ -133,11 +141,14 @@ def simulate(case: str, out: Path) -> str:
         return subprocess.run(["osascript", "-e", tell + f'return text of document "{document.name}"'],
                               capture_output=True, text=True, timeout=30, check=True).stdout.removesuffix("\n")
     finally:
-        apple(tell + f'close document "{document.name}" saving no')
-        if not was_running:
-            apple(tell + "quit saving no")
-        if front != TEXTEDIT:
-            run("open", "-b", front)
+        try:
+            apple(tell + f'close document "{document.name}" saving no')
+        finally:
+            # Why: a TextEdit that stopped answering ignores "quit" too, and used to stay open after the drive.
+            if not was_running:
+                subprocess.run(["killall", "TextEdit"], check=False)
+            if front != TEXTEDIT:
+                run("open", "-b", front)
 
 
 def judge(case: str, out: Path, body: str) -> None:
