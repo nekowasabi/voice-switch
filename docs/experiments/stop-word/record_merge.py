@@ -5,11 +5,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import select
 import sys
 import termios
 import time
 import unicodedata
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 from pathlib import Path
 
 CONFIG = Path("~/.config/voice-switch/config.json").expanduser()
@@ -74,8 +76,6 @@ def repeats(expected: str, actual: str) -> list[str]:
 
 def gaps(expected: str, actual: str) -> list[str]:
     """Runs of the sample that are missing and not replaced by other letters."""
-    from difflib import SequenceMatcher
-
     return [
         expected[a:b]
         for tag, a, b, c, d in SequenceMatcher(None, expected, actual, autojunk=False).get_opcodes()
@@ -102,15 +102,26 @@ def journal_rows(directory: Path) -> list[dict[str, object]]:
     return rows
 
 
-def wait_for_row(directory: Path, seen: set[object], timeout: float) -> dict[str, object] | None:
+def is_take(row: dict[str, object], expected: str) -> bool:
+    """A take that ended on silence is merged and journaled but not pasted. Background speech ends that way too."""
+    if row.get("endReason") != "Silence":
+        return True
+    return SequenceMatcher(None, letters(expected), letters(str(row.get("text", ""))), autojunk=False).ratio() >= 0.5
+
+
+def wait_for_row(directory: Path, seen: set[object], timeout: float, expected: str) -> dict[str, object] | str:
+    """The journal row of this take, or what the user typed instead ("" = say it again, "q" = quit)."""
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        # Why: background speech that ends on silence is journaled too, but never pasted.
-        fresh = [r for r in journal_rows(directory) if r.get("id") not in seen and r.get("endReason") != "Silence"]
+        fresh = [r for r in journal_rows(directory) if r.get("id") not in seen and is_take(r, expected)]
         if fresh:
             return fresh[-1]
-        time.sleep(0.3)
-    return None
+        if select.select([sys.stdin], [], [], 0.3)[0]:
+            typed = sys.stdin.readline()
+            if not typed or typed.strip().lower() in ("", "q"):  # anything else is text VoiceSwitch pasted
+                return typed.strip().lower() if typed else "q"
+    print("  時間切れです。")
+    return ""
 
 
 def merge_log(session: object, offset: int) -> list[str]:
@@ -132,6 +143,9 @@ def self_test() -> int:
     assert judge(said, said, ["ストップ"]) == []
     assert judge(said, said + "スト", ["ストップ"]) == ["停止語の残り"]
     assert judge(said, "パラレル側の調査が先にまとまりました。", ["ストップ"])[0].startswith("欠落")
+    assert is_take({"endReason": "Silence", "text": said.replace("調査が", "調査の結果が")}, said)
+    assert not is_take({"endReason": "Silence", "text": "今日のお昼は何にしようかな。"}, said)
+    assert is_take({"endReason": "StandaloneStop", "text": "別の文"}, said)
     for texts in SAMPLES.values():
         for text in texts:
             assert judge(text, text, ["ed", "ストップ"]) == [], text
@@ -142,7 +156,7 @@ def self_test() -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=1, help="Times to say every sentence (4 rounds = 80 takes)")
-    parser.add_argument("--timeout", type=float, default=60, help="Seconds to wait for each pasted text")
+    parser.add_argument("--timeout", type=float, default=60, help="Seconds to wait for each result")
     parser.add_argument("--self-test", action="store_true", help="Check the judge without a microphone")
     args = parser.parse_args()
     if args.self_test:
@@ -157,9 +171,12 @@ def main() -> int:
     stops = config.get("stopWords") or ["ストップ"]
     takes = [(kind, text) for _ in range(args.rounds) for kind, texts in SAMPLES.items() for text in texts]
     RESULTS.parent.mkdir(parents=True, exist_ok=True)
-    print(f"{len(takes)} 件。この画面を前面にしたまま、文を読んだあと「ストップ」と言ってください。")
-    tally: dict[str, int] = {"OK": 0, "NG": 0, "未取得": 0}
-    for number, (kind, text) in enumerate(takes, start=1):
+    print(f"{len(takes)} 件。この画面を前面にしたまま、文を読んだら間を空けずに「ストップ」と言ってください。")
+    tally: dict[str, int] = {"OK": 0, "NG": 0}
+    number = 0
+    while number < len(takes):
+        kind, text = takes[number]
+        number += 1
         print(f"\n[{number}/{len(takes)}] {kind}\n  {text}")
         answer = ask("  Enter=開始 / s=スキップ / q=終了 > ")
         if answer == "q":
@@ -168,11 +185,13 @@ def main() -> int:
             continue
         seen = {r.get("id") for r in journal_rows(directory)}
         offset = LOG.stat().st_size
-        print("  話してください…", flush=True)
-        row = wait_for_row(directory, seen, args.timeout)
-        if row is None:
-            tally["未取得"] += 1
-            print("  結果が届きませんでした")
+        print("  話してください… (Enter=やり直し / q=終了)", flush=True)
+        row = wait_for_row(directory, seen, args.timeout, text)
+        if row == "q":
+            break
+        if isinstance(row, str):
+            print("  同じ文をもう一度出します。")
+            number -= 1
             continue
         time.sleep(1)  # the paste and its log line follow the journal row
         actual = str(row.get("text", ""))
@@ -180,8 +199,10 @@ def main() -> int:
         log = merge_log(row.get("id"), offset)
         tally["NG" if faults else "OK"] += 1
         print(f"\n  {'NG ' + '、'.join(faults) if faults else 'OK'}\n  結果: {actual}")
+        if row.get("endReason") == "Silence":
+            print("  （「ストップ」の前に無音で終わったため、貼り付けはありません。つなぎ目の判定には使えます）")
         record = {"at": datetime.now(timezone.utc).isoformat(), "id": row.get("id"), "kind": kind, "expected": text,
-                  "actual": actual, "faults": faults, "log": log}
+                  "actual": actual, "faults": faults, "endReason": row.get("endReason"), "log": log}
         with RESULTS.open("a", encoding="utf-8") as file:
             file.write(json.dumps(record, ensure_ascii=False) + "\n")
     print("\n" + " / ".join(f"{name} {count}" for name, count in tally.items()) + f"\n記録: {RESULTS}")
