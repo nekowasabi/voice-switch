@@ -151,7 +151,7 @@ package enum WakeMerge {
         let head = normalize(prefix)
         let body = normalize(transcript)
         let result = normalize(candidate)
-        guard result.hasPrefix(head) else { return prefix + transcript }
+        guard result.hasPrefix(head) else { return bridge(prefix, transcript, full) ?? prefix + transcript }
         if result.hasSuffix(body) { return candidate }
         // Why: Superwhisper can drop one interior character near its startup seam (e.g. 今日はどちらへお伺い + 今日は。ちらへお伺いですか).
         // Require the deletion to sit inside the shared overlap AND before a matching suffix so missing names/words outside the seam are kept.
@@ -173,7 +173,174 @@ package enum WakeMerge {
             if count == 1, result == head, body.count == 1, transcript.hasSuffix("?") || transcript.hasSuffix("？") { return candidate }
             if overlap - count >= 4, result.hasSuffix(body.dropFirst(count)) { return candidate }
         }
-        return prefix + transcript
+        return bridge(prefix, transcript, full) ?? prefix + transcript
+    }
+
+    /// Switches from the prefix to the transcript once, at speech both share and the full recognition heard once.
+    /// Every letter it drops is either repeated by the kept side or short garble where one recording was cut.
+    private static func bridge(_ prefix: String, _ transcript: String, _ full: String) -> String? {
+        let left = letters(prefix)
+        let a = Array(left.suffix(24)), b = letters(transcript, limit: 24)
+        // Why: both recordings start together, so the prefix ends near the same letter count in the full text.
+        let f = Array(letters(full, limit: left.count + 48).dropFirst(max(0, left.count - 48)))
+        guard let run = sharedRun(a, b), let first = f.first, let last = f.last else { return nil }
+        let shared = Array(a[run.a..<run.a + run.count])
+        guard occurrences(of: shared, in: a).count == 1, occurrences(of: shared, in: b).count == 1 else { return nil }
+        let heard = occurrences(of: shared, in: f)
+        if heard.isEmpty {
+            let anchor = sound(prefix[shared[0].index...shared[run.count - 1].index])
+            guard !anchor.isEmpty, sound(full[first.index...last.index]).components(separatedBy: anchor).count == 2 else { return nil }
+        } else if heard.count > 1 { return nil }
+
+        guard let start = coveredHead(prefix, a, transcript, b, f, run) else { return nil }
+        let end = run.a + run.count, next = run.b + run.count
+        let tail = Array(a[end...]), rest = Array(b[next...])
+        func join(_ tailKept: Int, _ added: String = "", _ dropped: Int = 0) -> String? {
+            let kept = a[end + tailKept - 1]
+            let at = next + dropped
+            if at < b.count, kept.exact, b[at].exact { return nil }
+            // Punctuation between the seam and the next letter is the transcript's own.
+            let start = added.isEmpty ? transcript.index(after: b[at - 1].index) : b[at].index
+            return prefix[...kept.index] + added + String(transcript[start...])
+        }
+        if tail.isEmpty { return join(0) }
+        guard !rest.isEmpty else { return nil }
+
+        // The prefix repeats the start of the rest, up to two kana that only one side has.
+        let clipped = !startsSentence(prefix, start) && !holds(f, shared.suffix(3) + rest.prefix(3))
+        for extra in 0...(clipped ? 2 : 0) where tail.count - extra >= 2 {
+            if tail.prefix(extra).allSatisfy(\.kana), values(rest).starts(with: values(tail.dropFirst(extra))) {
+                return join(tail.count, "", tail.count - extra)
+            }
+            if rest.prefix(extra).allSatisfy(\.kana), values(rest.dropFirst(extra)).starts(with: values(tail)) { return join(0) }
+        }
+        let tailText = prefix[tail[0].index...], restText = String(transcript[rest[0].index...].prefix(48))
+        let tailReading = readings(String(tailText)).map(\.value).joined()
+        var reading = ""
+        for word in readings(restText, limit: tailReading.count) {
+            reading += word.value
+            if reading == tailReading { return join(0) }
+        }
+
+        guard tail.count <= 4, !tail.contains(where: \.exact) else { return nil }
+        let spoken = values(shared.suffix(3) + tail)
+        if let at = f.indices.first(where: { values(f[$0...].prefix(spoken.count)) == spoken }) {
+            // The full text confirms the tail, so it stays. Only letters between it and the transcript can be missing.
+            guard tail.count == 1, tail[0].kana, rest.count >= 4 else { return nil }
+            let from = at + spoken.count
+            for gap in 0...3 where values(f.dropFirst(from + gap).prefix(4)) == values(rest.prefix(4)) {
+                let missing = f[from..<from + gap]
+                if missing.contains(where: \.exact) { return nil }
+                return join(1, missing.map { String(full[$0.index]) }.joined())
+            }
+            return nil
+        }
+        // Why: a cut word is misheard together with the particle after it (マーチで for マージの).
+        let garble = hiragana.contains(prefix[tail[tail.count - 1].index]) ? tail.dropLast() : tail[...]
+        if let cut = garble.last,
+           !similar(sound(prefix[garble[0].index...cut.index]), sound(restText), exact: !garble.allSatisfy(\.kana)) { return nil }
+        return join(0)
+    }
+
+    /// Whether the full recognition heard these letters as they are.
+    private static func holds(_ full: [Part], _ spoken: some Collection<Part>) -> Bool {
+        full.indices.contains { full[$0...].prefix(spoken.count).map(\.value) == spoken.map(\.value) }
+    }
+
+    /// Why: a transcript that starts where a sentence starts was not clipped, so kana only one side has can be a negation
+    /// (行きたくないです / 行きたいです) and the transcript a new statement.
+    private static func startsSentence(_ prefix: String, _ index: String.Index) -> Bool {
+        prefix[..<index].last { !$0.isWhitespace }.map(punctuation.contains) ?? true
+    }
+
+    /// Where the transcript starts in the prefix, if the prefix holds everything it says before the shared run,
+    /// up to two misheard letters.
+    private static func coveredHead(_ prefix: String, _ a: [Part], _ transcript: String, _ b: [Part], _ f: [Part],
+                                    _ run: (a: Int, b: Int, count: Int)) -> String.Index? {
+        var i = run.a, j = run.b, skips = 2
+        while j > 0, let skip = (0...skips).first(where: { i > $0 && a[i - 1 - $0].value == b[j - 1].value }),
+              a[i - skip..<i].allSatisfy(\.kana) {
+            i -= skip + 1
+            j -= 1
+            skips -= skip
+        }
+        if j == 0 {
+            let start = a[i].index
+            if skips < 2, startsSentence(prefix, start) || holds(f, b.prefix(run.b + 3)) { return nil }
+            return i == 0 || !a[i - 1].exact || !a[i].exact ? start : nil
+        }
+        let head = readings(String(transcript[..<b[run.b].index])).map(\.value).joined()
+        var reading = ""
+        for word in readings(String(prefix[..<a[run.a].index])).reversed() where reading.count < head.count {
+            reading = word.value + reading
+            if reading == head { return word.index }
+        }
+
+        let garble = b[..<j]
+        // Why: a clipped microphone starts mid-sentence. A different first word of a sentence is a new sentence.
+        guard j <= 2, i > j, !garble.contains(where: \.exact),
+              !prefix[a[i - j - 1].index..<a[i].index].contains(where: { "、。，．,.！？!?\n".contains($0) }) else { return nil }
+        let start = a[i - j].index
+        if holds(f, b.prefix(j + 1)) { return nil }
+        // One kana is the end of a cut reading (よ要 for 必要), not a letter that makes another name (ゆみ / まゆみ).
+        if j == 1, garble[0].kana {
+            let reading = sound(transcript[...garble[0].index])
+            return !reading.isEmpty && sound(prefix[...a[i].index]).suffix(8).contains(reading) ? start : nil
+        }
+        guard run.b + run.count - j >= 6 else { return nil }
+        // Why: a noun in place of another noun (兄が / 姉が) is a new statement unless it is a homophone (認識の / 式の).
+        guard hiragana.contains(prefix[a[i - 1].index]) else {
+            let clipped = readings(String(transcript[..<b[j].index])).map(\.value).joined()
+            return hiragana.contains(prefix[a[i].index]) && !clipped.isEmpty
+                && readings(String(prefix[..<a[i].index])).map(\.value).joined().hasSuffix(clipped) ? start : nil
+        }
+        return similar(String(sound(transcript[..<b[j].index]).reversed()), String(sound(prefix[..<a[i].index]).reversed())) ? start : nil
+    }
+
+    private static let hiragana: ClosedRange<Character> = "ぁ"..."ゖ"
+
+    private static func values(_ parts: some Sequence<Part>) -> [String] { parts.map(\.value) }
+
+    /// The longest run of four or more letters in both.
+    private static func sharedRun(_ a: [Part], _ b: [Part]) -> (a: Int, b: Int, count: Int)? {
+        var best = (a: 0, b: 0, count: 0), unique = true
+        for i in a.indices {
+            for j in b.indices {
+                let count = zip(a[i...], b[j...]).prefix { $0.value == $1.value }.count
+                if count > best.count { (best, unique) = ((i, j, count), true) } else if count == best.count { unique = false }
+            }
+        }
+        return best.count >= 4 && unique ? best : nil
+    }
+
+    /// Places where at least three quarters of the letters agree, so a repetition with one misheard letter still counts.
+    private static func occurrences(of run: [Part], in text: [Part]) -> [Int] {
+        guard text.count >= run.count else { return [] }
+        return (0...text.count - run.count).filter { at in
+            zip(run, text[at...]).filter { $0.value == $1.value }.count * 4 >= run.count * 3
+        }
+    }
+
+    /// Rough pronunciation: consonants that recognizers confuse and long vowels are folded.
+    private static func sound(_ text: Substring) -> String { sound(String(text)) }
+    private static func sound(_ text: String) -> String {
+        [("sh", "s"), ("ch", "s"), ("ts", "s"), ("j", "s"), ("z", "s"), ("g", "k"), ("d", "t"), ("b", "h"), ("p", "h"),
+         ("w", "h"), ("f", "h"), ("ou", "o"), ("oo", "o"), ("uu", "u")]
+            .reduce(readings(text).map(\.value).joined()) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+    }
+
+    /// Whether at least 60% (or all) of the garble's sounds match the start of the other text.
+    private static func similar(_ garble: String, _ text: String, exact: Bool = false) -> Bool {
+        let other = Array(text.prefix(2 * garble.count))
+        var row = Array(0...other.count)
+        for (i, x) in garble.enumerated() {
+            var diagonal = row[0]
+            row[0] = i + 1
+            for (j, y) in other.enumerated() {
+                (diagonal, row[j + 1]) = (row[j + 1], min(diagonal + (x == y ? 0 : 1), row[j] + 1, row[j + 1] + 1))
+            }
+        }
+        return !garble.isEmpty && row.min()! * 5 <= (exact ? 0 : garble.count * 2)
     }
 
     private struct Part {
@@ -181,6 +348,8 @@ package enum WakeMerge {
         let value: String
         var kana: Bool { value.unicodeScalars.first.map { (0x3041...0x3096).contains($0.value) } == true }
         var ideograph: Bool { value.unicodeScalars.first?.properties.isIdeographic == true }
+        /// Digits and Latin letters carry meaning one by one, so they are never garble and never split.
+        var exact: Bool { value.first.map { $0.isNumber || $0.isASCII } == true }
     }
 
     private static func letters(_ text: String, limit: Int = .max) -> [Part] {
