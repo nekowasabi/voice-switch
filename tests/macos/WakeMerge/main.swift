@@ -80,6 +80,29 @@ let stops = ["入力ストップ", "ストップ"]
 precondition(WakeMerge.withoutStop("そのまま。入力ストップ！", words: stops) == "そのまま。")
 precondition(WakeMerge.withoutStop("「入力ストップ」", words: stops) == "「入力ストップ」")
 precondition(WakeMerge.withoutStop("入力ストップです", words: stops) == "入力ストップです")
+// Segments and results of real recordings (2026-12-23). Superwhisper's times drift, so sweep every possible stop-word cut.
+let spoken: [(id: String, segments: [(Double, String)], expected: String)] = [
+    ("1798002672", [(3.52, "。これ"), (3.6, "を"), (3.68, "や"), (4, "り"), (4.08, "ま"), (4.16, "しょう"), (4.4, "。スト"), (5.68, "ップ。")], "。これをやりましょう。"),
+    ("1798002574", [(3.2, "約"), (3.6, "が"), (3.68, "適"), (4, "用"), (6.08, "され"), (6.16, "ます。")], "約が適用されます。"),
+    ("1798002501", [(2.08, "が"), (2.16, "、ど"), (7.76, "の"), (8, "ように"), (8.64, "調"), (8.72, "べ"), (8.8, "て"), (8.88, "ください。")], "が、どのように調べてください。"),
+    ("quoted", [(0, "例は「スト"), (1, "ップ」")], "例は「ストップ」"),
+    ("particle", [(0, "行く"), (1, "と")], "行くと"),
+]
+for (id, parts, expected) in spoken {
+    let segments = parts.map { SuperwhisperSegment(start: $0.0, end: $0.0, text: $0.1) }
+    let text = parts.map(\.1).joined()
+    for tenth in 0...100 {
+        let actual = WakeMerge.body(text, segments: segments, bodyDuration: Double(tenth) / 10, stopWords: stops)
+        precondition(actual == expected, "\(id) cut=\(tenth) got \(actual)")
+    }
+}
+func tail(_ body: String, _ extra: String) -> String {
+    WakeMerge.body(body + extra, segments: [.init(start: 0, end: 2, text: body), .init(start: 3, end: 4, text: extra)],
+                   bodyDuration: 2.5, stopWords: stops)
+}
+precondition(tail("本文です。", "トップップ。") == "本文です。")
+precondition(tail("本文です。ストップ。", "トップップ。") == "本文です。")
+precondition(tail("自己満足しがちなんだ。人間は。", "んだ。人間は。") == "自己満足しがちなんだ。人間は。")
 let retries = [
     ("retry-keep-digit", "部屋番号は", "7", "部屋番号は", "部屋番号は7"),
     ("retry-keep-name", "担当は", "林", "担当は", "担当は林"),

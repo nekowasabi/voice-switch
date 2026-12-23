@@ -34,5 +34,6 @@ Sources/voice-switch/MacApp.swift Listener.consume
 Sources/voice-switch/MacApp.swift Listener.deliverMerged
 Sources/voice-switch/MacApp.swift Listener.handoff
 Sources/voice-switch/WakeMerge.swift WakeMerge.trimStopTail
+Sources/voice-switch/WakeMerge.swift WakeMerge.body
 Sources/voice-switch/DirectRecording.swift DirectRecording.finishDetailed
 Sources/voice-switch/SuperwhisperModes.swift superwhisperSegments
