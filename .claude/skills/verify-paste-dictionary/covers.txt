@@ -1,0 +1,6 @@
+Sources/voice-switch/SuperwhisperModes.swift approvedReplacements
+Sources/voice-switch/SuperwhisperModes.swift replaceForPaste
+Sources/voice-switch/MacApp.swift deliverWithoutAutoPaste
+Sources/voice-switch/MacApp.swift deliverSticky
+Sources/voice-switch/MacApp.swift transcribeToHistory
+Sources/voice-switch/MacApp.swift pasteDictation

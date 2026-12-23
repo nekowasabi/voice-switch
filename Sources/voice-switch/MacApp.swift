@@ -918,6 +918,8 @@ final class StickySession {
     var journalDelivery: JournalDelivery { .reached(paneID == nil ? .sticky : .pane, delivered: state.deliveries > 0) }
     /// bundleID is in macOS.stickyEnterApps.
     var enter = false
+    /// Set right before deliverSticky.
+    var pasteRules = PasteRules()
     /// The target app's bundle, drawn in the HUD instead of the mic so a sticky dictation shows where its text goes.
     var appPath: String?
     init(state: StickyState, pid: pid_t, bundleID: String?, element: AXUIElement?, field: StickyField?, window: AXUIElement?, paneID: String?, capturedAt: Date) {
@@ -1159,11 +1161,21 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     log("sticky: fallback chars=\(text.count) reason=\(reason)")
 }
 
+extension DictationConfig {
+    var pasteRules: PasteRules {
+        PasteRules(replacements: transcriptReplacements, trimBracketPunctuation: trimBracketPunctuation,
+                   trimSymbolPunctuation: trimSymbolPunctuation, spokenSymbols: spokenSymbols)
+    }
+}
+
+/// `text` is what was said and decides the Return; the target, or the clipboard on a fallback, gets it with the
+/// session's paste rules applied.
 @MainActor func deliverSticky(_ session: StickySession, text: String, stillCurrent: () -> Bool) async {
+    let pasted = replaceForPaste(text, session.pasteRules)
     func current() -> Bool { !Task.isCancelled && stillCurrent() }
     guard current() else { return }
     let enter = session.enter && deliveryInstruction(text) != nil
-    let chars = text.count
+    let chars = pasted.count
     if text.isEmpty {
         session.state = stickyStep(session.state, .stop(false))
         log("sticky: empty chars=0")
@@ -1212,17 +1224,17 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
         if session.state.phase == .delivering {
             session.state = stickyStep(session.state, .pasteFail)
         }
-        stickyFallback(session, text: text, reason: "secure")
+        stickyFallback(session, text: pasted, reason: "secure")
         return
     }
     guard stickyMayPaste(session.state) else {
-        stickyFallback(session, text: text, reason: "not-pasteable")
+        stickyFallback(session, text: pasted, reason: "not-pasteable")
         return
     }
     if session.state.kind == .tmux, let pane = session.paneID {
-        guard stickyPasteToPane(pane, text) else {
+        guard stickyPasteToPane(pane, pasted) else {
             session.state = stickyStep(session.state, .pasteFail)
-            stickyFallback(session, text: text, reason: "tmux-send-failed")
+            stickyFallback(session, text: pasted, reason: "tmux-send-failed")
             return
         }
         session.state = stickyStep(session.state, .pasteOk)
@@ -1244,7 +1256,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
         let element = session.element, let captured = session.field
     else {
         session.state = stickyStep(session.state, .pasteFail)
-        stickyFallback(session, text: text, reason: "target-gone")
+        stickyFallback(session, text: pasted, reason: "target-gone")
         return
     }
     _ = target.activate()
@@ -1264,7 +1276,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
     func refuse(_ reason: String) {
         session.state = stickyStep(session.state, .pasteFail)
         guard current() else { return }
-        stickyFallback(session, text: text, reason: reason)
+        stickyFallback(session, text: pasted, reason: reason)
         backToUser()
     }
     // CGEvent goes to whatever is frontmost, so the target must be front, not only focused inside its own app.
@@ -1306,7 +1318,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
         return
     }
     pb.clearContents()
-    guard pb.setString(text, forType: .string) else {
+    guard pb.setString(pasted, forType: .string) else {
         refuse("clipboard-set")
         return
     }
@@ -1368,7 +1380,7 @@ func stickyFallback(_ session: StickySession, text: String, reason: String) {
 
 private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin, generation: Int,
                                      policy: AutomaticTranscriptPolicy, target: NSRunningApplication?, pane: String?,
-                                     current: () -> Bool) async -> JournalDelivery? {
+                                     pasteRules: PasteRules, current: () -> Bool) async -> JournalDelivery? {
     await deliverThenJournal(id: id, text: text, origin: origin, expectedGeneration: generation, policy: policy) {
         guard current() else { return nil }
         switch await routeDictation(text).disposition {
@@ -1378,8 +1390,9 @@ private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin,
             // Why: `current` is not Sendable; check it here, right before the hop to the main actor.
             await waitForPasteIdle()
             let still = current()
-            let pasted = await MainActor.run { still && pasteDictation(text, target: target, pane: pane) }
-            return .reached(.paste, delivered: pasted)
+            let pasted = replaceForPaste(text, pasteRules)
+            let delivered = await MainActor.run { still && pasteDictation(pasted, target: target, pane: pane) }
+            return .reached(.paste, delivered: delivered)
         }
     }
 }
@@ -1516,6 +1529,7 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
     log("dictation: \(result.count) chars in \(Int(Date().timeIntervalSince(submitted) * 1000)) ms audio=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(samples.count) / rate))s \(sidField(sessionID))")
     guard stillCurrent() else { return .delivered }
     if let stickySession {
+        stickySession.pasteRules = cfg.pasteRules
         await deliverThenJournal(id: sessionID, text: result, origin: origin, expectedGeneration: historyGeneration, policy: transcriptPolicy) {
             await deliverSticky(stickySession, text: result, stillCurrent: stillCurrent)
             if stickySession.state.deliveries == 0 && (Task.isCancelled || !stillCurrent()) { return nil }
@@ -1544,7 +1558,8 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
             log("file handoff: result withheld, active mode \(readSuperwhisperActiveMode() ?? "unknown") is not \(localPaste.key) \(sidField(sessionID))"); return .noResult
         }
         let delivery = await deliverWithoutAutoPaste(id: sessionID, text: result, origin: origin, generation: historyGeneration,
-                                                     policy: transcriptPolicy, target: target, pane: pane, current: stillCurrent)
+                                                     policy: transcriptPolicy, target: target, pane: pane,
+                                                     pasteRules: cfg.pasteRules, current: stillCurrent)
         log("file handoff: delivery=\(delivery?.rawValue ?? "none") \(sidField(sessionID))")
         return delivery == .paste || delivery == .pane ? .delivered : .noResult
     }
@@ -3280,8 +3295,10 @@ final class Listener {
                 DictationHistory.shared.add(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy)
                 return
             }
+            let pasteRules = config.cfg.dictation?.pasteRules ?? PasteRules()
             await deliverThenJournal(id: d.sessionID, text: text, origin: d.origin, expectedGeneration: historyGeneration, policy: d.transcriptPolicy) {
                 if let sticky = d.sticky {
+                    sticky.pasteRules = pasteRules
                     func current() -> Bool {
                         localHistoryState.withLock { $0.generation == generation } && DictationHistory.shared.generation == historyGeneration
                     }
@@ -3291,7 +3308,8 @@ final class Listener {
                 }
                 await waitForPasteIdle()
                 let target = d.target
-                return .reached(.paste, delivered: await MainActor.run { pasteDictation(text, target: target) })
+                let pasted = replaceForPaste(text, pasteRules)
+                return .reached(.paste, delivered: await MainActor.run { pasteDictation(pasted, target: target) })
             }
         } catch { log("local history transcription failed") }
     }

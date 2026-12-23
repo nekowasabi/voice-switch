@@ -27,7 +27,53 @@ public sealed record DictationConfig(
     string? JournalDir = null,
     string? JournalTaskFile = null,
     string[]? PreserveTranscriptModeNames = null,
-    IReadOnlyDictionary<string, string>? TranscriptReplacements = null);
+    // {"before": "after"}, or [{"before": ["one", "two"], "after": "x"}] when several spoken forms share a spelling.
+    [property: JsonConverter(typeof(TranscriptReplacementsConverter))]
+    IReadOnlyDictionary<string, string>? TranscriptReplacements = null,
+    // macOS only. Drops the punctuation around brackets in pasted text; Windows decodes it and does not use it.
+    bool? TrimBracketPunctuation = null,
+    // macOS only. The same around other symbols; Windows decodes it and does not use it.
+    bool? TrimSymbolPunctuation = null,
+    // macOS only. Finds spoken names of symbols by reading in pasted text; Windows decodes it and does not use it.
+    bool? SpokenSymbols = null);
+
+/// <summary>Reads both ways to write transcriptReplacements, as macOS does. A spoken form listed twice keeps its last entry.</summary>
+public sealed class TranscriptReplacementsConverter : JsonConverter<IReadOnlyDictionary<string, string>>
+{
+    public override IReadOnlyDictionary<string, string>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(ref reader, options);
+        }
+
+        using var list = JsonDocument.ParseValue(ref reader);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var entry in list.RootElement.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || !entry.TryGetProperty("before", out var before)
+                || !entry.TryGetProperty("after", out var after) || after.ValueKind != JsonValueKind.String)
+            {
+                throw Invalid();
+            }
+
+            JsonElement[] forms = before.ValueKind == JsonValueKind.Array ? [.. before.EnumerateArray()] : [before];
+            foreach (var form in forms)
+            {
+                map[form.ValueKind == JsonValueKind.String ? form.GetString()! : throw Invalid()] = after.GetString()!;
+            }
+        }
+
+        return map;
+
+        static JsonException Invalid() =>
+            new("dictation.transcriptReplacements entries need \"before\" (a string or strings) and \"after\" (a string).");
+    }
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyDictionary<string, string> value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, new Dictionary<string, string>(value), options);
+}
 
 /// <summary>Load-time guardrails for timing fields that are easy to mistype 10x. No clamp — warn only.</summary>
 public static class DictationTimingGuard
