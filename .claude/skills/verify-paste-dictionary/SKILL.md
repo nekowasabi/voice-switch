@@ -17,7 +17,7 @@ V=.claude/skills/verify-paste-dictionary/verify.py   # from the repo root
 
 ## Doctor
 
-`$V doctor` is read-only. It checks that the screen is unlocked, the binary, the Kyoko voice, Superwhisper, the two kinds of Superwhisper mode the cases need, and that TextEdit answers AppleScript. It does not check that the binary is newer than the sources, so build first. The terminal needs the Accessibility permission; without it the log says `paste: refused trusted=false`.
+`$V doctor` is read-only and names each missing prerequisite. It does not check that the binary is newer than the sources, so build first. The terminal needs the Accessibility permission; without it the log says `paste: refused trusted=false`.
 
 ## Drive
 
