@@ -3,3 +3,4 @@ EndedResets	func closeForDelivery(_ d: Dictation) -> Bool { dictation = nil; ses
 RebaseWhileSkipping	if skipping && levelCount > 0 { floor = max(floor, Float(levelSum / Double(levelCount)))
 AdaptFloor	seg.adaptFloor = dictation == nil
 LiveRoomFloor	if !speech && adaptFloor && rms >= Self.liveRoomRMS {
+SileroIsVoice	let voiceSignal = voice || sileroSustained let speech = isSpeech(detection, voice: voiceSignal)
