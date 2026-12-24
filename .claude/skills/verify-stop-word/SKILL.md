@@ -48,7 +48,22 @@ exit "$rc"
 
 - 出力先は表示された `.build/stop-check.XXXXXX/`。音声、入力のハッシュ、語末、認識、状態遷移、描画、終了理由、本文、モデル検査結果を保存する。モデルの EXPECTED は指定した違反を検出したという意味。
 - 再生では全7条件を要求する。終了値0でも実機判定は保留。起動失敗・停止失敗・本文不一致・遅延を分けて読む。時刻は語末からのミリ秒。候補は preview_draw_ms、確定は confirmed_ms、AppKit描画は draw_ms。空欄は成功に含めない。
-- `MacApp.swift` の `submitAndArm` は再生時に cut と録音本文を保管して戻る。cuts と body を照合する。外部送信や実画面反映の証拠には使わない。実機の試験用宛先で入力先、本文、送信回数も確認する。
+- `submitAndArm` は再生時に引き渡さない。録音本文を保管して cut を記録し、`stopHold` の停止だけは hold・result・verdict を記録する。cuts と body を照合する。外部送信や実画面反映の証拠には使わない。実機の試験用宛先で入力先、本文、送信回数も確認する。
+
+## モデルと対応コード
+
+同期コミットは `bf5a0a3`（`StopHold` と `HoldSilence`）。モデルが前提にする行は [anchors.tsv](anchors.tsv) にあり、変わると `tests/test_model_anchors.py` が落ちる。`StopDeadline` と `StopRecovery` は、停止を取り消せない録音（`undoable` が偽）だけを表す。
+
+| モデル | 対応コード |
+|---|---|
+| `StopHold` の `Listen`・`HearStop`・`HearWords` | `StopHold.startListening` と 2 つの `finishListening` |
+| `StopHold` の `Result`・`OldResult` | `PasteTicket.decide`、`Listener.submit` の `earlier` の待ち |
+| `HoldSilence` の `Frame` | `Listener.consume` の 1 フレーム。`observe`、`finishListening`、`startListening` の順 |
+| `HoldSilence` の `Settled` | `StopHold.settled` と `Listener.consume` の `listened` |
+
+`SlowListen` と `NoStopWords` は今のコードを表し、`SilenceEnds` の違反が期待値。聞き取りの途中で新しい声が入り、その声から 1.5 秒以上たって聞き取りが終わるか、停止語が 1 つも無いと、無音では録音が終わらず `maxSeconds` まで続く。`HoldSilence.cfg` は直し方の案で、聞いていない声が残る間は聞き直し、停止語が無ければ待たない。製品を直したら `Repaired` を外し、この 2 つの設定も消す。
+
+モデル外: 録音に戻った後にウェイクワードで置き換わり、前の停止の本文を出し直す経路。前の引き渡しを待つ間に別の録音が `handoffBusy` を取る場合。
 
 ## Cleanup
 
