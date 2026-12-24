@@ -328,6 +328,11 @@ public enum NoWakePolicy {
         return row[y.count]
     }
 
+    static func sharesLetter(_ a: String, _ b: String) -> Bool {
+        func reading(_ text: String) -> String { normalizedReading(text.precomposedStringWithCompatibilityMapping) }
+        return agreedCharacters(reading(a), reading(b)) > 0
+    }
+
     /// Whisper text with known filler phrases removed, so the rest still counts toward agreement.
     /// Observed on box whisper.cpp v1.7.5 (app uses b5454): ご視聴ありがとうございました, 音楽. The rest are known whisper fillers, not observed here.
     static func whisperTextForAgreement(_ text: String) -> String {
@@ -497,19 +502,6 @@ public enum NoWakePolicy {
 
     public static func normalizedReading(_ text: String) -> String {
         normalize(text.applyingTransform(.hiraganaToKatakana, reverse: true) ?? text)
-    }
-
-    private static func editDistance(_ lhs: String, _ rhs: String) -> Int {
-        let a = Array(lhs), b = Array(rhs)
-        var previous = Array(0...b.count)
-        for (i, character) in a.enumerated() {
-            var current = [i + 1] + Array(repeating: 0, count: b.count)
-            for (j, other) in b.enumerated() {
-                current[j + 1] = min(current[j] + 1, previous[j + 1] + 1, previous[j] + (character == other ? 0 : 1))
-            }
-            previous = current
-        }
-        return previous[b.count]
     }
 }
 

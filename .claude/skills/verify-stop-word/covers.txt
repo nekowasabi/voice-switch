@@ -1,7 +1,13 @@
 Sources/voice-switch/LatestRecognition.swift
 Sources/voice-switch/MacApp.swift Listener
 Sources/voice-switch/MacApp.swift SpeechStopWordDetector
+Sources/voice-switch/MacApp.swift endsWithStopWord
 Sources/voice-switch/MacApp.swift stopWordCut
+Sources/voice-switch/MacApp.swift wentOn
+Sources/voice-switch/MacDictationSession.swift HeardStop
+Sources/voice-switch/MacDictationSession.swift PasteTicket
+Sources/voice-switch/MacDictationSession.swift StopHold
+Sources/voice-switch/MacDictationSession.swift StopWindow
 Sources/voice-switch/MacDictationSession.swift StopWordCheck
 Sources/voice-switch/MacDictationSession.swift StopWordMatch
 Sources/voice-switch/PlaybackEchoCanceller.swift

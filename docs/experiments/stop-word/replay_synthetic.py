@@ -37,10 +37,11 @@ CASES = {
 def build(pieces, folder, rng):
     samples, starts = room(500 * MS, rng), []
     for pause, text in pieces:
-        clip, start, end = utterance(text, folder)
+        # Why: cutting at the energy threshold took the unvoiced ス off ストップ, and every row then measured "トップ".
+        clip, _, _ = utterance(text, folder)
         samples += room(pause * MS, rng)
         starts.append(len(samples) / MS)
-        samples += clip[start:end]
+        samples += clip
     return samples + room(3500 * MS, rng), starts[-1], len(samples) / MS
 
 

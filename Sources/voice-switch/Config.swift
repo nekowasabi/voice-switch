@@ -125,6 +125,9 @@ public struct DictationConfig: Decodable {
     /// selects it at launch and before each wake-word handoff, since superwhisper was seen running the first recording
     /// after a relaunch in another mode (2026-10-28). Unset keeps superwhisper's active mode.
     public var pasteMode: String?
+    /// macOS: a stop word ends the recording at once, and words said after it take the stop back until the text is pasted.
+    /// Works only where voice-switch pastes the text itself (`pasteMode` with auto-paste off). Absent stays off.
+    public var stopHold: Bool?
     public var noWakeWord: NoWakeWordConfig?
     /// Windows only. A second SAPI engine hears a stop word after body text.
     /// macOS decodes the key and does not use it. Apple Speech is not covered. Absent stays off.

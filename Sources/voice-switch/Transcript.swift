@@ -38,6 +38,19 @@ private func normalizeStop(_ s: String) -> String {
     return String(scalars)
 }
 
+func editDistance(_ lhs: String, _ rhs: String) -> Int {
+    let a = Array(lhs), b = Array(rhs)
+    var previous = Array(0...b.count)
+    for (i, character) in a.enumerated() {
+        var current = [i + 1] + Array(repeating: 0, count: b.count)
+        for (j, other) in b.enumerated() {
+            current[j + 1] = min(current[j] + 1, previous[j + 1] + 1, previous[j] + (character == other ? 0 : 1))
+        }
+        previous = current
+    }
+    return previous[b.count]
+}
+
 public struct Transcript: Sendable {
     /// Runs of recognized text (about one character each for ja_JP) with seconds from the start of the audio.
     public var runs: [(text: String, start: Double?, end: Double?)]
@@ -119,9 +132,33 @@ func stopWordIndex(_ t: Transcript, stopWords: [String]) -> Int? {
     return i
 }
 
+/// Stop words still said at the end of a recording, and what the recognizer that heard them wrote before them.
+public struct SpokenStop: Sendable {
+    public let words: [String]
+    public let before: String
+
+    public init(words: [String] = [], before: String = "") {
+        self.words = words
+        self.before = before
+    }
+
+    public func removed(from text: String) -> String { withoutSpokenStop(text, words: words, after: before) }
+}
+
+/// The text in front of the stop word that `text` ends with, joined to it or not. nil when it does not end with one.
+/// Kana stays apart: folded, "行きますトップ" would end in "すとっぷ".
+public func textBeforeStop(_ text: String, words: [String]) -> String? {
+    let text = normalize(text)
+    return words.map(normalize).filter { !$0.isEmpty && text.hasSuffix($0) }.map(\.count).max().map { String(text.dropLast($0)) }
+}
+
 /// `text` without the stop words said at its very end: "…かぎかっこ閉じストップ。" keeps "…かぎかっこ閉じ".
-/// Only an exact spelling goes. A misheard one ("ストック") stays visible: guessing there could eat the body.
-public func withoutSpokenStop(_ text: String, words: [String]) -> String {
+/// `before` is what the recognizer that heard the stop word wrote ahead of it. Where `text` reads the same up to there, the rest
+/// is that stop word, even one letter off ("ストック") or right behind "を". Elsewhere only an exact spelling goes: guessing
+/// there could eat the body.
+public func withoutSpokenStop(_ text: String, words: [String], after before: String = "") -> String {
+    let separators = CharacterSet(charactersIn: "、,").union(.whitespacesAndNewlines)
+    let text = stopWordRemainder(text, words: words, after: before).map { text[..<$0].trimmingCharacters(in: separators) } ?? text
     let forms = words.filter { !$0.isEmpty }.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
     guard !forms.isEmpty,
           let said = text.range(of: "(?:(?:\(forms.joined(separator: "|")))[\\s、。,.!?！？]*)+$", options: [.regularExpression, .caseInsensitive]) else { return text }
@@ -131,7 +168,72 @@ public func withoutSpokenStop(_ text: String, words: [String]) -> String {
         if first.isASCII && previous.isASCII && (previous.isLetter || previous.isNumber) { return text }
         if !first.isASCII && (previous == "を" || ("ァ"..."ヶ").contains(previous)) { return text }
     }
-    return body.trimmingCharacters(in: CharacterSet(charactersIn: "、,").union(.whitespacesAndNewlines))
+    return body.trimmingCharacters(in: separators)
+}
+
+/// Wrong letters in `heard` as a stop word, or nil when it is another word. Both are folded by `normalizeStop`.
+private func stopWordErrors(_ heard: String, words: [String]) -> Int? {
+    if words.contains(heard) { return 0 }
+    // Why: one letter is half of "ed", and "Add" is a word of its own.
+    return words.contains { $0.count > 2 && editDistance($0, heard) == 1 } ? 1 : nil
+}
+
+/// The last two letters in front of a stop word. "行きますトップ" and "行きまストップ" are the same sounds, so the す of ます may
+/// have gone to the stop word.
+private func stopWordPlaces(_ before: String, words: [String]) -> [String] {
+    let before = normalizeStop(before)
+    guard !before.isEmpty else { return [] }
+    return Array(Set([before] + words.compactMap { $0.first.map { before + String($0) } }).map { String($0.suffix(2)) })
+}
+
+/// Where the stop word starts in `text`, judged by the two letters before it and at most one wrong letter in it.
+private func stopWordRemainder(_ text: String, words: [String], after before: String) -> String.Index? {
+    let spelled = words.map(normalize), words = words.map(normalizeStop).filter { !$0.isEmpty }
+    let places = stopWordPlaces(before, words: words)
+    guard let longest = words.map(\.count).max() else { return nil }
+    // Why: folded, the end of "行きますトップ" reads "すとっぷ", and cutting there would eat the す.
+    func joinsKana(_ text: String) -> Bool { text.range(of: "^\\p{Hiragana}\\p{Katakana}", options: .regularExpression) != nil }
+    var best: (index: String.Index, errors: Int)?
+    for index in text.indices.reversed() where !normalizeStop(String(text[index])).isEmpty {
+        let rest = normalizeStop(String(text[index...]))
+        if rest.count > longest + 1 { break }
+        let body = normalizeStop(String(text[..<index]))
+        guard places.contains(where: body.hasSuffix), !joinsKana(normalize(String(text[index...]))) || spelled.contains(where: joinsKana),
+              let errors = stopWordErrors(rest, words: words) else { continue }
+        if errors <= best?.errors ?? 1 { best = (index, errors) }
+    }
+    return best?.index
+}
+
+/// What `text` says behind the stop word that followed `before`, or nil where it holds no stop word.
+func textBehindStop(_ text: String, words: [String], after before: String) -> String? {
+    let words = words.map(normalizeStop).filter { !$0.isEmpty }
+    let places = stopWordPlaces(before, words: words), text = normalizeStop(text)
+    guard let longest = words.map(\.count).max() else { return nil }
+    var best: (rest: Substring, errors: Int)?
+    for index in text.indices where places.contains(where: text[..<index].hasSuffix) {
+        for end in 1...(longest + 1) {
+            guard let stop = text.index(index, offsetBy: end, limitedBy: text.endIndex) else { break }
+            guard let errors = stopWordErrors(String(text[index..<stop]), words: words) else { continue }
+            if errors < best?.errors ?? 2 || (errors == best?.errors && errors > 0) { best = (text[stop...], errors) }
+        }
+    }
+    let exact = words.compactMap { text.range(of: $0, options: .backwards)?.upperBound }.max()
+    return (best?.rest ?? exact.map { text[$0...] }).map(String.init)
+}
+
+/// Whether `heard` is a wake word, only the beginning of one, or one with words behind it.
+func startsWake(_ heard: String, wakeWords: [String]) -> Bool {
+    let heard = normalizeStop(heard)
+    return !heard.isEmpty && wakeWords.map(normalizeStop).contains { !$0.isEmpty && (heard.hasPrefix($0) || $0.hasPrefix(heard)) }
+}
+
+/// Whether `heard` is the stop word again, or only the end of it.
+func onlyStopWord(_ heard: String, words: [String]) -> Bool {
+    let words = words.map(normalizeStop).filter { !$0.isEmpty }
+    var heard = normalizeStop(heard)
+    while let word = words.first(where: heard.hasSuffix) { heard.removeLast(word.count) }
+    return heard.isEmpty || words.contains { $0.hasSuffix(heard) } || stopWordErrors(heard, words: words) != nil
 }
 
 func leadingWake(_ t: Transcript, wakeWords: [String]) -> (next: Int, end: Double?, word: String)? {
