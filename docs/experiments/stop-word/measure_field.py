@@ -29,7 +29,7 @@ LOCATED_GAP = 750  # Hits this close belong to one run: a word said in between b
 
 
 def sessions(log, since):
-    """{sid: {end, reason, clip, mic}} for every recording that ended after `since`."""
+    """{sid: {end, reason, clip, mic}} for every recording that ended after `since`. A stop that later words took back is no end."""
     found = collections.defaultdict(dict)
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
         sid = re.search(r"sid=([0-9a-f-]{36})", line)
@@ -44,6 +44,8 @@ def sessions(log, since):
             entry.update(end=at, reason=reason[1])
         elif run := re.search(r"(?:superwhisper run|direct recording): started id=(\d+)", line):
             entry["clip"] = run[1]
+        elif "dictation taken back" in line:
+            entry.clear()
         elif "direct recording: microphone active" in line:
             entry["mic"] = at
     return {sid: e for sid, e in found.items() if e.get("end", 0) >= since}
@@ -70,10 +72,24 @@ def interval(k, n, z=1.96):
     return f"{k}/{n} = {k / n:.1%} (95% {max(0, mid - half):.1%} to {mid + half:.1%})"
 
 
-def main():
+def self_check():
+    sid, stamp = "0" * 36, "2026-12-24T10:00:0"
+    log = [f"{stamp}{second}Z {text} sid={sid}" for second, text in (
+        (0, "dictation session: end reason=StandaloneStop"), (1, "superwhisper run: started id=1 after 9 ms"), (2, "dictation taken back:"),
+        (5, "dictation session: end reason=Silence"), (6, "superwhisper run: started id=2 after 9 ms"))]
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "log"
+        path.write_text("\n".join(log), encoding="utf-8")
+        assert [(e["reason"], e["clip"]) for e in sessions(path, 1).values()] == [("Silence", "2")]
+        path.write_text("\n".join(log[:3]), encoding="utf-8")
+        assert not sessions(path, 1)
     assert judge("StandaloneStop", {4000: [3900], 4250: [3900], 4500: [3900]}, 4500, 4300) == ("first-try", 400)
     assert judge("StandaloneStop", {4000: [3900], 4500: [3900], 6500: [6400], 6000: [3900], 5250: [3900]}, 6500, 6700) == ("late", 2800)
     assert judge("Silence", {}, 4500, 4300)[0] == "no stop word" and judge("Silence", {4500: [4000]}, 4500, 6500)[0] == "missed"
+
+
+def main():
+    self_check()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--since", required=True, type=lambda s: datetime.fromisoformat(s).timestamp(), help="local time")
     parser.add_argument("--log", type=Path, default=Path.home() / "Library/Logs/voice-switch.log")

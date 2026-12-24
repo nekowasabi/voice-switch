@@ -2,13 +2,16 @@
 
 python3 docs/experiments/stop-word/replay_recordings.py --rep 3 > docs/experiments/stop-word/results/replay.jsonl
 python3 docs/experiments/stop-word/replay_recordings.py --summary docs/experiments/stop-word/results/replay.jsonl
-Reads data/recordings.jsonl: {"id", "path", "label": "stop"|"none", "live": "stopped"|"missed"|"silence", "stop_end_ms"}.
+Reads data/recordings.jsonl (build_recordings.py): {"id", "path", "label": "stop"|"none"|"noise", "live": "stopped"|"missed"|
+"silence"|"unknown", "stop_end_ms"}. --manifest data/recorded.jsonl plays the prompts of record_dataset.py instead.
 stop_end_ms is where the first stop word ends (null: no stop word). A clip can also hold the retries, about 2 s later, so
 "stop" means the recording ended within 1.5 s of the first one and "late" means it took a retry.
 Each clip gets quiet room noise before and after it. The bump condition adds one 180 ms noise after the first stop word.
 The hold variant turns on the undoable stop (StopHold) and feeds it a stand-in transcription result --result-ms after each
 stop. There a stop counts once its paste is decided, "undone" counts the stops that later words took back, and
 paste_wait_ms is what the decision added after the result.
+--setting replays the hold variant with one number changed; --changed then counts the clips whose result differs from "base".
+"again" changes nothing, so it shows how much two runs of the same setting differ.
 The listener runs in an isolated HOME: no microphone, no Superwhisper, no paste. The recording HUD does appear.
 Rows never hold the recognized text.
 """
@@ -38,6 +41,14 @@ CONFIG = {
     "maxSeconds": 2.5, "hangoverMs": 300, "prerollMs": 300, "minSpeechMs": 300, "vadRatio": 3.0, "vadMinRMS": 0.005,
     "dictation": {"echoCancellation": False, "maxSeconds": 60, "startTimeoutMs": 3000, "superwhisperMode": "replay",
                   "noWakeWord": {"autoIdle": True, "endSilenceMs": 2500, "minHandoffMs": 1000}},
+}
+
+
+# What --setting changes: the time to the stand-in result, the windows a stop word is listened for in, the voice threshold.
+SETTINGS = {
+    "base": {}, "again": {}, "result 1500 ms": {"result_ms": 1500}, "result 3000 ms": {"result_ms": 3000},
+    "windows 3,6 s": {"windows": "3,6"}, "windows 2,4 s": {"windows": "2,4"},
+    "threshold half": {"threshold": 0.5}, "threshold double": {"threshold": 2},
 }
 
 
@@ -122,12 +133,13 @@ def classify(output, end):
                 listenings=listenings, recognitions=recognitions, stop_in_text=stop_in_text)
 
 
-def listen(binary, samples, result_ms=None):
+def listen(binary, samples, result_ms=None, windows=None, threshold=1):
     with tempfile.TemporaryDirectory() as home:
         home = os.path.realpath(home)
         wav, config, model = Path(home) / "clip.wav", Path(home) / "config.json", Path(home) / WHISPER
         write_wav(str(wav), samples)
-        config.write_text(json.dumps(CONFIG), encoding="utf-8")
+        scaled = {key: CONFIG[key] * threshold for key in ("vadRatio", "vadMinRMS")}
+        config.write_text(json.dumps({**CONFIG, **scaled}), encoding="utf-8")
         # The word check runs speech.cpp like the real app, which takes 0.1 s; its fallback, Whisper, took 1 s here.
         for link in (model, Path(home) / ".local/bin/speech", Path(home) / "Library/Caches/speech.cpp"):
             link.parent.mkdir(parents=True, exist_ok=True)
@@ -136,6 +148,8 @@ def listen(binary, samples, result_ms=None):
                    VOICE_SWITCH_DISABLE_SPEECH_CPP="0", SIMULATE_CHUNK_MS="100")
         if result_ms is not None:
             env["VOICE_SWITCH_STOP_HOLD_MS"] = str(result_ms)
+        if windows:
+            env["VOICE_SWITCH_STOP_HOLD_WINDOWS"] = windows
         return subprocess.run([str(binary), "--simulate", str(wav), "replay"], text=True, capture_output=True, timeout=60, env=env)
 
 
@@ -157,6 +171,16 @@ def summary(path):
               "| stop ms median", delays[len(delays) // 2] if delays else None)
 
 
+def changed(rows):
+    """{setting: (clips whose result differs from base, clips compared)}. The result is whether a stop word ended the clip."""
+    ended = collections.defaultdict(dict)
+    for row in rows:
+        if row["outcome"] in ("stop", "late", "silence", "open"):
+            ended[row["setting"]][row["id"]] = row["outcome"] in ("stop", "late")
+    base = ended.pop("base")
+    return {name: (sum(clips[i] != base[i] for i in clips if i in base), sum(i in base for i in clips)) for name, clips in ended.items()}
+
+
 def self_check():
     def log(*events):
         return "\n".join(f"replay\t{int(ms * 1e6)}\t{event}" for ms, event in events)
@@ -167,20 +191,22 @@ def self_check():
     retry = classify(log((0, "begin\t3"), (600, "auto-open"), (4300, "cut\tStandaloneStop")), 2000)
     assert retry["outcome"] == "late", retry
     assert classify(log((0, "begin\t3")), 2000)["outcome"] == "unopened"
+    row = dict(id=1, outcome="stop", setting="base")
+    assert changed([row, {**row, "id": 2}, {**row, "setting": "again"}, {**row, "id": 2, "setting": "again", "outcome": "silence"}]) == {"again": (1, 2)}
     undone = classify(log((0, "begin\t3"), (600, "auto-open"), (900, "hold"), (1800, "result"), (1800, "verdict\tdiscard"),
                           (2200, "hold"), (3100, "result"), (3150, "verdict\tpaste")), 2000)
     assert (undone["outcome"], undone["after_word_ms"], undone["early_stops"], undone["undone"], undone["paste_wait_ms"]) == ("stop", 200, 0, 1, [50]), undone
 
 
-def trial(args, rep, item, condition, variant):
+def trial(args, rep, item, condition, variant, setting):
     clip = read_wav(str(args.manifest.parent / item["path"]))
-    row = dict(id=item["id"], label=item["label"], live=item["live"], condition=condition, variant=variant, rep=rep,
+    row = dict(id=item["id"], label=item["label"], live=item["live"], condition=condition, variant=variant, setting=setting, rep=rep,
                load=round(os.getloadavg()[0], 1))
     if len(clip) > MAX_SECONDS * RATE:
         return {**row, "outcome": "too-long"}
     samples, end = build(clip, item["stop_end_ms"], condition, random.Random(f"{item['id']}{condition}"))
     try:
-        run = listen(args.binary.resolve(), samples, args.result_ms if variant == "hold" else None)
+        run = listen(args.binary.resolve(), samples, **({"result_ms": args.result_ms, **SETTINGS[setting]} if variant == "hold" else {}))
     except subprocess.TimeoutExpired:
         return {**row, "outcome": "error", "error": "timeout"}
     row.update(classify(run.stdout, end), end_ms=round(end))
@@ -193,22 +219,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--binary", type=Path, default=ROOT / ".build/release/voice-switch")
     parser.add_argument("--manifest", type=Path, default=HERE / "data/recordings.jsonl")
-    parser.add_argument("--label", choices=("stop", "none"), default="stop")
+    parser.add_argument("--label", choices=("stop", "none", "noise"), default="stop")
     parser.add_argument("--condition", action="append", choices=("plain", "bump"))
     parser.add_argument("--variant", action="append", choices=("today", "hold"))
+    parser.add_argument("--setting", action="append", choices=SETTINGS, help="hold variant only")
     parser.add_argument("--result-ms", type=int, default=900)
     parser.add_argument("--rep", type=int, default=1)
-    parser.add_argument("--limit", type=int)
+    parser.add_argument("--limit", type=int, help="a fixed random choice of this many clips")
     parser.add_argument("--jobs", type=int, default=1, help="runs at once; more than 1 slows recognition down")
     parser.add_argument("--summary", metavar="ROWS")
+    parser.add_argument("--changed", metavar="ROWS")
     args = parser.parse_args()
     self_check()
     if args.summary:
         return summary(args.summary)
+    if args.changed:
+        for name, (differ, clips) in changed([json.loads(line) for line in Path(args.changed).read_text(encoding="utf-8").splitlines()]).items():
+            print(f"{name}: {differ}/{clips} = {differ / clips:.1%}")
+        return None
     items = [json.loads(line) for line in args.manifest.read_text(encoding="utf-8").splitlines()]
-    items = [i for i in items if i["label"] == args.label][:args.limit]
-    trials = [(rep, item, condition, variant) for rep in range(args.rep) for item in items
-              for condition in args.condition or ("plain", "bump") for variant in args.variant or ("today",)]
+    items = [{"label": "none" if i["category"].startswith("hard_neg") else "stop", "live": i["category"], "stop_end_ms": None, **i}
+             if "category" in i else i for i in items]
+    items = [i for i in items if i["label"] == args.label]
+    if args.limit:
+        items = random.Random(0).sample(items, min(args.limit, len(items)))
+    trials = [(rep, item, condition, variant, setting) for rep in range(args.rep) for item in items
+              for condition in args.condition or ("plain", "bump") for variant in args.variant or ("today",)
+              for setting in (args.setting if variant == "hold" and args.setting else ("base",))]
     with ThreadPoolExecutor(args.jobs) as pool:
         for row in pool.map(lambda t: trial(args, *t), trials):
             print(json.dumps(row, ensure_ascii=False), flush=True)
