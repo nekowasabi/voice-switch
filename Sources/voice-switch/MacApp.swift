@@ -297,7 +297,8 @@ func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: 
         let tailInput = StopDetectionInput(samples: tail, stopWords: stopWords, clipped: false, kind: .utterance)
         let tailResult = await detector.detectDetailed(tailInput, prepared: nil)
         if let det = tailResult.detection {
-            match = StopWordMatch(detection: det, sampleCount: tail.count, window: false, clipped: false)
+            match = StopWordMatch(detection: det, sampleCount: tail.count, window: false, clipped: false,
+                                  before: textBeforeStop(primaryText, words: stopWords) ?? "")
             usedIsolatedTail = match != nil
         }
     }
@@ -1416,7 +1417,7 @@ private func deliverWithoutAutoPaste(id: UUID, text: String, origin: WakeOrigin,
     }
 }
 
-func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, pane: String? = nil, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool, sticky: StickySession? = nil, whisperRMS: Float?, spokenStop: [String] = []) async -> HandoffOutcome {
+func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplication?, pane: String? = nil, action: WakeAction?, origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: nil), sessionID: UUID = UUID(), transcriptPolicy: AutomaticTranscriptPolicy = .disabled, stillCurrent: () -> Bool, sticky: StickySession? = nil, whisperRMS: Float?, spokenStop: SpokenStop = SpokenStop()) async -> HandoffOutcome {
     if DictationHistory.shared.select(sessionID) != nil { return .delivered }
     let trimmedForHandoff = whisperRMS.map { Array(NoWakePolicy.whisperSamples(samples, rms: $0, padded: true)) }
         ?? Array(trimQuietTail(trimQuietHead(samples, rate: rate), rate: rate))
@@ -1539,11 +1540,11 @@ func handoff(_ samples: [Float], cfg: DictationConfig, target: NSRunningApplicat
         else { log("superwhisper mode: kept \(enteredMode ?? "") until the run finishes \(sidField(sessionID))") }
     }
     guard launched else { return .notDispatched }
-    guard let result = result.map({ withoutSpokenStop($0, words: spokenStop) }) else {
+    guard let result = result.map(spokenStop.removed(from:)) else {
         log("dictation: no superwhisper result within 30 s \(sidField(sessionID))"); return .noResult
     }
     guard !result.isEmpty else {
-        log("dictation: superwhisper heard no words \(sidField(sessionID))"); return spokenStop.isEmpty ? .noResult : .delivered
+        log("dictation: superwhisper heard no words \(sidField(sessionID))"); return spokenStop.words.isEmpty ? .noResult : .delivered
     }
     log("dictation: \(result.count) chars in \(Int(Date().timeIntervalSince(submitted) * 1000)) ms audio=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(samples.count) / rate))s \(sidField(sessionID))")
     guard stillCurrent() else { return .delivered }
@@ -2500,7 +2501,7 @@ final class Listener {
         var hold = StopHold()
         var sticky: StickySession? = nil
         /// Stop words still said at the end of `samples`; they leave the text instead (`withoutSpokenStop`).
-        var spokenStop: [String] = []
+        var spokenStop = SpokenStop()
         init(samples: [Float], generation: Int, transcriptPolicy: AutomaticTranscriptPolicy, silentFrames: Int, heardSpeech: Bool, action: WakeAction? = nil, wakeAudio: [Float]? = nil,
              origin: WakeOrigin = WakeOrigin(rule: .strict, inputIdleSeconds: Replay.enabled ? nil : MacInputActivity.idleSeconds()), sticky: StickySession? = nil) {
             self.samples = samples
@@ -2716,7 +2717,7 @@ final class Listener {
                 // (2026-12-23). Where voice-switch pastes the text itself, keep the audio whole like the finish key does.
                 if !Replay.enabled, d.action == nil, d.sticky == nil,
                    superwhisperAutoPasteDisabled(config.cfg.dictation?.pasteMode, modeJsons: readSuperwhisperModeJsons()) {
-                    d.spokenStop = config.cfg.stopWords ?? []
+                    d.spokenStop = SpokenStop(words: config.cfg.stopWords ?? [], before: d.stop.textBefore)
                 } else {
                     d.samples.removeLast(session.stopCutCount(cut, from: d.samples, target: d.action?.target != nil))
                 }
@@ -3378,7 +3379,7 @@ final class Listener {
             let transcript = try await transcribe(d.samples, locale: Locale(identifier: config.cfg.locale ?? "ja_JP"))
             guard localHistoryState.withLock({ $0.generation == generation }) else { return }
             log("dictation recognition: complete id=\(takeRecognitionId()) \(d.origin.fields) \(sidField(d.sessionID))")
-            let text = withoutSpokenStop(transcript.runs.map(\.text).joined(), words: d.spokenStop)
+            let text = d.spokenStop.removed(from: transcript.runs.map(\.text).joined())
             if d.origin.isAutomatic || d.action != nil {
                 // Why: an unverified action may be recovered locally, never redirected to another recipient.
                 DictationJournal.note(d.sessionID, delivery: d.action == nil ? .history : .action)

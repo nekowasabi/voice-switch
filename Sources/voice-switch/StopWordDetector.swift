@@ -35,6 +35,8 @@ public struct StopDetection: Sendable, Equatable {
     public let standalone: Bool
     public let confidence: Float
     public let source: String
+    /// The text in front of the stop word.
+    public let before: String
 
     public init(
         word: String,
@@ -42,7 +44,8 @@ public struct StopDetection: Sendable, Equatable {
         endSample: Int?,
         standalone: Bool,
         confidence: Float,
-        source: String
+        source: String,
+        before: String = ""
     ) {
         self.word = word
         self.startSample = startSample
@@ -50,6 +53,7 @@ public struct StopDetection: Sendable, Equatable {
         self.standalone = standalone
         self.confidence = confidence
         self.source = source
+        self.before = before
     }
 }
 
@@ -132,7 +136,8 @@ public struct TranscriptStopWordDetector: StopWordDetector {
             endSample: endSample,
             standalone: standalone,
             confidence: confidence,
-            source: source
+            source: source,
+            before: normalize(t.runs[..<idx].map(\.text).joined())
         )
     }
 }

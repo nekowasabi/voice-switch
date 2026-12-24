@@ -282,12 +282,13 @@ package struct MacDictationSession {
 /// The trim is relative to the buffer submitted to recognition. A closed utterance already waited for its hangover.
 package struct StopWordMatch: Sendable {
     package let cut: Int
+    package let before: String
     fileprivate let tail: Int?
     fileprivate let window: Bool
     fileprivate let standalone: Bool
     fileprivate let clipped: Bool
 
-    package init?(detection: StopDetection, sampleCount: Int, window: Bool, clipped: Bool) {
+    package init?(detection: StopDetection, sampleCount: Int, window: Bool, clipped: Bool, before: String? = nil) {
         guard detection.startSample >= 0, detection.startSample < sampleCount else { return nil }
         let cut = sampleCount - detection.startSample
         guard cut > 0 else { return nil }
@@ -299,6 +300,7 @@ package struct StopWordMatch: Sendable {
             tail = nil
         }
         self.cut = cut
+        self.before = before ?? detection.before
         self.window = window
         self.standalone = detection.standalone
         self.clipped = clipped
@@ -439,6 +441,7 @@ package struct StopWordCheck {
     package private(set) var pending = false
     package var heard: Bool { match != nil }
     package var proposedCut: Int? { match?.cut }
+    package var textBefore: String { match?.before ?? "" }
     package var sileroQuiet: Bool { sileroSilentMs >= 96 }
     package var sileroTail: Bool { sileroSawVoice && sileroSilentMs == 0 && !quietBeforeTransient }
 

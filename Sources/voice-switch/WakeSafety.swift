@@ -498,19 +498,6 @@ public enum NoWakePolicy {
     public static func normalizedReading(_ text: String) -> String {
         normalize(text.applyingTransform(.hiraganaToKatakana, reverse: true) ?? text)
     }
-
-    private static func editDistance(_ lhs: String, _ rhs: String) -> Int {
-        let a = Array(lhs), b = Array(rhs)
-        var previous = Array(0...b.count)
-        for (i, character) in a.enumerated() {
-            var current = [i + 1] + Array(repeating: 0, count: b.count)
-            for (j, other) in b.enumerated() {
-                current[j + 1] = min(current[j] + 1, previous[j + 1] + 1, previous[j] + (character == other ? 0 : 1))
-            }
-            previous = current
-        }
-        return previous[b.count]
-    }
 }
 
 public struct ModeRestore: Codable {
