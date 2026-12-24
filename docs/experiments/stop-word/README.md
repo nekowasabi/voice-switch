@@ -15,6 +15,20 @@ swift build
 python3 docs/experiments/stop-word/summarize_eval.py docs/experiments/stop-word/results/eval.jsonl
 ```
 
+## 実使用の失敗率と、保存した録音の再生
+
+```sh
+# 最初の「ストップ」で止まらなかった割合を、アプリのログと Superwhisper の録音から数える（110 件で約 15 分）
+python3 docs/experiments/stop-word/measure_field.py --since 2026-12-23T09:08 --out docs/experiments/stop-word/results/field.jsonl
+# data/recordings.jsonl の録音を、本番と同じ処理に流す（録音の表示が画面に出る）
+python3 docs/experiments/stop-word/replay_recordings.py --rep 3 > docs/experiments/stop-word/results/replay-stop.jsonl
+python3 docs/experiments/stop-word/replay_recordings.py --summary docs/experiments/stop-word/results/replay-stop.jsonl
+# 今の方式（today）と、貼り付けの直前まで取り消せる停止（hold）を同じ録音で比べる
+python3 docs/experiments/stop-word/replay_recordings.py --variant today --variant hold --rep 2 --jobs 2 > docs/experiments/stop-word/results/hold-stop.jsonl
+# 停止語の後に言葉が続く例と、紛らわしい語の合成音声で比べる
+python3 docs/experiments/stop-word/replay_synthetic.py --rep 2
+```
+
 ## 冒頭マージの録音検証
 
 起動中の VoiceSwitch に例文を話し、貼り付けられた文の重複・欠落・停止語の残りを判定する。結果は `results/merge.jsonl` に残る。
