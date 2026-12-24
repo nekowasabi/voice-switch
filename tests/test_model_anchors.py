@@ -53,7 +53,24 @@ def unread_models(root, base):
     return unread
 
 
+# Why: these had no anchors when the rule came (2026-12-25). The set may only shrink.
+UNANCHORED = {"verify-autowake-mic-parity", "verify-config-launch", "verify-meet-pause", "verify-meet-pause-windows",
+              "verify-triage-call-names", "verify-triage-execution", "verify-voice-switch-mac"}
+
+
+def unanchored_skills(root):
+    """Verify skills that hold a TLA+ model and no anchors.tsv."""
+    skills = root / ".claude/skills"
+    return {path.relative_to(skills).parts[0] for path in skills.glob("verify-*/**/*.tla")
+            if not (skills / path.relative_to(skills).parts[0] / "anchors.tsv").exists()}
+
+
 class ModelAnchors(unittest.TestCase):
+    def test_every_new_model_names_the_code_it_rests_on(self):
+        # Why: StopHold.tla came without anchors (e34b338) and never said that the silence end waits for it.
+        self.assertEqual(unanchored_skills(ROOT), UNANCHORED,
+                         "over: add anchors.tsv (name<TAB>the code line a model step rests on) to the skill; under: drop it from UNANCHORED")
+
     def test_a_changed_anchor_comes_with_its_model(self):
         # Why: 0d53efe updated an anchor to pass while the model's map still said only the HAL detector hears speech.
         base = git(ROOT, "merge-base", "HEAD", "origin/main").stdout.strip() or git(ROOT, "merge-base", "HEAD", "main").stdout.strip()

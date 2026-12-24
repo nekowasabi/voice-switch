@@ -1,0 +1,11 @@
+ListenAgain	guard listening == nil, stop == nil ? quiet && sampleCount - voiceEnd < Self.windows[0] : unheard else { return false }
+ListenNeedsStopWords	if seg.commandAllowed, !stopWords.isEmpty, d.hold.startListening(
+Settled	package var settled: Bool { listening == nil && covered >= voiceEnd }
+SilenceWaits	let listened = !undoable || d.hold.settled
+OwnVoice	own.contains(where: { $0 > heard.sound.lowerBound && $0 <= heard.sound.upperBound }) else { return nil }
+BehindIsUnheard	covered = heard.end
+TakeBack	guard wentOn, ticket.revoke() else { return false } stop = nil
+PasteOrRevoke	let verdict = $0.verdict ?? wanted $0.verdict = verdict
+BoundedWait	while state.withLock({ $0.unheard && $0.verdict == nil }), ContinuousClock.now < deadline
+OldResultFirst	if let earlier { await earlier.value guard claimHandoff(d) else { return } }
+OldResultFirstAuto	Task { await earlier?.value

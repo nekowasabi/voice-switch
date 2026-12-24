@@ -13,4 +13,10 @@ Sources/voice-switch/MacDictationSession.swift StopWordMatch
 Sources/voice-switch/PlaybackEchoCanceller.swift
 Sources/voice-switch/Segmenter.swift Segmenter
 Sources/voice-switch/StopWordDetector.swift
+Sources/voice-switch/Transcript.swift SpokenStop
+Sources/voice-switch/Transcript.swift onlyStopWord
+Sources/voice-switch/Transcript.swift startsWake
 Sources/voice-switch/Transcript.swift stopWordStart
+Sources/voice-switch/Transcript.swift textBeforeStop
+Sources/voice-switch/Transcript.swift textBehindStop
+Sources/voice-switch/Transcript.swift withoutSpokenStop
