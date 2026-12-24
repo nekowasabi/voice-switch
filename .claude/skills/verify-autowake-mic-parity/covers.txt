@@ -25,4 +25,4 @@ Sources/voice-switch/SuperwhisperModes.swift awaitResult
 Sources/voice-switch/MacApp.swift SpeechStopWordDetector.detectDetailed
 Sources/voice-switch/MacApp.swift stopWordCut
 Sources/voice-switch/MacApp.swift Listener.consume
-Sources/voice-switch/MacApp.swift Listener.handoff
+Sources/voice-switch/MacApp.swift handoff

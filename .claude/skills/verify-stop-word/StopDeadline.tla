@@ -8,7 +8,7 @@ vars == <<t, resume, recognized, paintDelay, cut, painted>>
 Never == 999
 Init ==
     /\ t = 0 /\ resume \in {120, 210, Never}
-    /\ recognized \in {30, 90, 120}
+    /\ recognized \in {30, 90, 120, 210} \* 210: detectDetailed recognizes again for alternatives
     /\ paintDelay \in {0, 10, 20}
     /\ cut = Never /\ painted = Never
 
