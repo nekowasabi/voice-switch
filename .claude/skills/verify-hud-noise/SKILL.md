@@ -51,7 +51,7 @@ Sync commit: `988b56a`。録音が終わるたびに `closeForDelivery` が `seg
 
 Bounds (`HudNoise.cfg`): `MinSpeech = 1`, `Cap = 2`, `Hang = 1`, `EndSilence = 2`, `MaxAge = 4` frames. They keep the code's order (`minSpeechMs` 300 ms < `maxSeconds + hangover` 2.8 s < `maxSeconds` 60 s; `hangoverMs` < `endSilenceMs`), not its sizes.
 
-Assumptions: `dictation.echoCancellation` is false (the user's config) and `noWakeWord` is on; `automaticWakeAllowed()` and `NoWakePolicy.onSpeech` always allow (voice activity gate off, as in the user's log); the HAL detector and Silero fire on voice only (Silero scoring steady noise as voice would keep a session open and is not modeled); the gap reset of `speechFrames` after `hangoverMs` is one frame; no hotkeys, wake words or stop words (nobody talks).
+Assumptions: `dictation.echoCancellation` is false (the user's config) and `noWakeWord` is on; `automaticWakeAllowed()` and `NoWakePolicy.onSpeech` always allow (voice activity gate off, as in the user's log); the HAL detector and Silero fire on voice only (Silero scoring steady noise as voice would keep a session open and is not modeled); the gap reset of `speechFrames` after `hangoverMs` is one frame; no hotkeys, wake words or stop words (nobody talks); `dictation.stopHold` is off (on, the silence end also waits for `StopHold.settled`: `HoldSilence.tla` in `verify-stop-word`).
 
 ## Does my change touch this?
 

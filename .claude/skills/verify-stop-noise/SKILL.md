@@ -41,10 +41,10 @@ description: macOSの停止語が一瞬オレンジ表示になって録音に�
 
 ## 探索範囲と反例
 
-`main.swift` は実装の有限入力全探索。Swiftの判定を別モデルに写さず、実際の `Segmenter` と `StopWordCheck` を呼ぶ。6秒の入力後、3秒窓の語末を固定。小声モードでしきい値は約0.0003。語末後30ミリ秒で検査開始、60ミリ秒で候補成立。以降を直積で探索する。
+`main.swift` は実装の有限入力全探索。Swiftの判定を別モデルに写さず、実際の `Segmenter` と `StopWordCheck` を呼ぶ。6秒の入力後、3秒窓の語末を固定。小声モードでしきい値は約0.0003。語末後30ミリ秒で検査開始、60ミリ秒で候補成立（Sileroの維持ありでは120ミリ秒以降）。以降を直積で探索する。
 
 - 「ストップ」「ed」、400 Hzの正弦波1フレーム、16ビット整数ピーク0〜46。
-- 語末後60〜240ミリ秒の30ミリ秒刻みで混入。各試行の再認識遅延は30、60、90ミリ秒のいずれかで固定。フレーム処理後に結果を渡す。
+- 語末後60〜240ミリ秒の30ミリ秒刻みで混入。Sileroが発話を維持する場合（`Segmenter.sileroSustained`）としない場合の両方。停止候補の表示より前の物音は性質の前提外なので除く。各試行の再認識遅延は30、60、90ミリ秒のいずれかで固定。フレーム処理後に結果を渡す。
 - 音声再開なし。Sileroは語末前0.9、以降32ミリ秒窓ごとに0.02を仮定。HAL・再生音・送信先指定なし。物音後270ミリ秒は長い録音で要求する250ミリ秒を30ミリ秒単位に切り上げた観測境界。画面の表示期限とは別。
 - 最初の反例だけを語とピークごとに表示する。修正前はピーク17、開始60ミリ秒、再認識待ち30ミリ秒のとき、音量上昇で `resumeSpeech` が候補を消し、`receive` が再開前の語末を棄却した。修正後もこの条件を探索に含める。
 
@@ -52,9 +52,9 @@ description: macOSの停止語が一瞬オレンジ表示になって録音に�
 
 ## 同期記録
 
-同期コミット `988b56a`。対象は `Sources/voice-switch/` 以下。
+同期コミット `bf5a0a3`。`dictation.stopHold` で停止を取り消せる録音は `StopWordCheck` を使わないので対象外（[verify-stop-word](../verify-stop-word/SKILL.md) の `StopHold`）。対象は `Sources/voice-switch/` 以下。
 
-- `Segmenter.swift` の `threshold`、`isSpeech`、`push`、`stopWindow`。窓は長い発話の末尾に限定。
+- `Segmenter.swift` の `threshold`、`isSpeech`、`push`（`sileroHold` を含む）、`stopWindow`。窓は長い発話の末尾に限定。
 - `Transcript.swift` の `stopWordStart` と `stopWordIndex`、`StopWordDetector.swift` の `TranscriptStopWordDetector.detect`（一致の判定）、`MacDictationSession.swift` の `StopWordMatch.init`、`StopWordCheck` の `shouldProbe/start/receive/sileroTail/possibleTransient/observeFrame/resumeSpeech/noteSilero/shouldPreview/cut/mayBeResuming`。
 - 呼び出し順の照合先は `MacApp.swift` の `finishStop`、`stopCheck.take`、`onset`、`stopCheck.submit`。音声判定の照合先は `SpeechGate.swift` の `SileroStream.push`。この2ファイルは直接コンパイル対象外。
 

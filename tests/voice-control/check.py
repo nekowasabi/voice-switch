@@ -21,6 +21,7 @@ CONFIGS = {
                      "Flash": "Stable", "Unverified": "Verified"},
     "StopDeadline": {"StopDeadline": None, "Strict": "Deadline", "Rush": "NoFalseStop", "Stuck": "Bounded"},
     "StopHold": {"StopHold": None},
+    "HoldSilence": {"HoldSilence": None, "SlowListen": "SilenceEnds", "NoStopWords": "SilenceEnds"},
     "ConfigLaunch": {"Design": None, "Mutant": "NoLockout"},
     "HudBlip": {"HudBlip-mac": None, "HudBlip-windows": None},
     "MicFallback": {"Current": None, "Design": None},
