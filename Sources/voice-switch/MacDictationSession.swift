@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 package struct RecordingKeys {
     package enum Command: Sendable { case finish, cancel }
@@ -312,6 +313,109 @@ package struct StopWordMatch: Sendable {
             clipped: clipped
         ) else { return nil }
         self.init(detection: detection, sampleCount: sampleCount, window: window, clipped: clipped)
+    }
+}
+
+/// One stop's permission to paste, and the only owner of "is this stop final". The first of paste and revoke wins.
+package final class PasteTicket: Sendable {
+    package enum Verdict: Equatable, Sendable { case paste, discard }
+    private let state = OSAllocatedUnfairLock(initialState: (unheard: false, verdict: Verdict?.none))
+
+    package init() {}
+
+    package var verdict: Verdict? { state.withLock { $0.verdict } }
+
+    /// Whether voice after the stop still waits for a finished listening.
+    package func note(unheard: Bool) { state.withLock { $0.unheard = unheard } }
+
+    /// False when the paste was decided first.
+    package func revoke() -> Bool { settle(.discard) == .discard }
+
+    /// Call once, when the transcription arrives. It waits only while voice after the stop is unheard, and at most `limit`.
+    package func decide(limit: Duration = .milliseconds(300)) async -> Verdict {
+        let deadline = ContinuousClock.now + limit
+        while state.withLock({ $0.unheard && $0.verdict == nil }), ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return settle(.paste)
+    }
+
+    private func settle(_ wanted: Verdict) -> Verdict {
+        state.withLock {
+            let verdict = $0.verdict ?? wanted
+            $0.verdict = verdict
+            return verdict
+        }
+    }
+}
+
+/// The undoable stop of one recording (plan/2026-12-24-stop-hold). A stop closes the recording at once, and words
+/// confirmed after it bring the recording back until its text is pasted. Volume only says when to listen: it never
+/// cancels a listening or a stop.
+package struct StopHold: Sendable {
+    /// The stop word is listened for in the last 1.5, 3 and 6 s. Which one fails differs from recording to recording.
+    package static let windows = [1.5, 3, 6].map { Int($0 * rate) }
+
+    /// The permission of the current stop, and how many samples the listening that heard it covered. Nil while recording.
+    package private(set) var stop: (ticket: PasteTicket, end: Int)?
+    private var voiceEnd = 0
+    private var covered = 0
+    private var listening: Int?
+
+    package init() {}
+
+    /// Whether the windows of one listening add up to a stop: any may hear it, unless the longest one that spells the
+    /// word joins it to the word before. Why: a short window cuts that word off, so "ノンストップ" and "音楽をストップ" ended a
+    /// recording. An open quote in a longer window decides nothing: Apple Speech drops かぎかっこ閉じ, and words after a quoted
+    /// stop word take the stop back.
+    package static func heardStop(_ windows: [(count: Int, text: String, stop: Bool)], stopWords: [String]) -> Bool {
+        guard windows.contains(where: \.stop) else { return false }
+        let words = stopWords.map(normalize).filter { !$0.isEmpty }
+        // normalize keeps kana apart: folded, "行きますトップ" would end in "すとっぷ".
+        let spelled = windows.filter { window in words.contains { normalize(window.text).hasSuffix($0) } }
+        guard let longest = spelled.max(by: { $0.count < $1.count })?.text else { return true }
+        return withoutSpokenStop(longest, words: stopWords) != longest
+    }
+
+    /// False while the newest voice waits for a finished listening. Silence must not end the recording before that.
+    package var settled: Bool { listening == nil && covered >= voiceEnd }
+
+    package mutating func observe(voice: Bool, sampleCount: Int) {
+        if voice { voiceEnd = sampleCount }
+        stop?.ticket.note(unheard: covered < voiceEnd)
+    }
+
+    /// True when a listening to everything up to `sampleCount` must start now. While recording it repeats through a
+    /// pause until the shortest window holds no voice; after a stop it runs only for voice nobody listened to yet.
+    package mutating func startListening(sampleCount: Int, quiet: Bool) -> Bool {
+        guard listening == nil, stop == nil ? quiet && sampleCount - voiceEnd < Self.windows[0] : covered < voiceEnd else { return false }
+        listening = sampleCount
+        return true
+    }
+
+    /// The stop word listening ended. Returns the ticket of a new stop.
+    package mutating func finishListening(heardStop: Bool) -> PasteTicket? {
+        guard stop == nil, let end = endListening(), heardStop else { return nil }
+        let ticket = PasteTicket()
+        ticket.note(unheard: covered < voiceEnd)
+        stop = (ticket, end)
+        return ticket
+    }
+
+    /// The listening after a stop ended. True when the user went on talking and the recording is open again.
+    package mutating func finishListening(agreedCharacters: Int) -> Bool {
+        guard let ticket = stop?.ticket, endListening() != nil else { return false }
+        ticket.note(unheard: covered < voiceEnd)
+        guard agreedCharacters >= NoWakePolicy.minAgreedCharacters, ticket.revoke() else { return false }
+        stop = nil
+        return true
+    }
+
+    private mutating func endListening() -> Int? {
+        guard let end = listening else { return nil }
+        listening = nil
+        covered = end
+        return end
     }
 }
 
