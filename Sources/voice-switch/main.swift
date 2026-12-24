@@ -260,7 +260,8 @@ case .simulate?:
             log("replay: expected plain wake-word dictation"); exit(1)
         }
         if dc.noWakeWord != nil {
-            guard ProcessInfo.processInfo.environment["VOICE_SWITCH_DISABLE_SPEECH_CPP"] == "1",
+            // Why: the caller must choose the word check, so a missing link cannot swap a 0.1 s recognizer for a 1 s one unseen.
+            guard ["0", "1"].contains(ProcessInfo.processInfo.environment["VOICE_SWITCH_DISABLE_SPEECH_CPP"]),
                   FileManager.default.fileExists(atPath: WhisperGate.modelPath) else {
                 log("replay: automatic capture needs the isolated local Whisper model"); exit(1)
             }

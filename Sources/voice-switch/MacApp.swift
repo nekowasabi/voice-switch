@@ -17,6 +17,10 @@ enum Replay {
         || (CommandLine.arguments.count == 6 && CommandLine.arguments[4] == "--reference"))
         && CommandLine.arguments[1] == "--simulate" && CommandLine.arguments[3] == "replay"
 
+    /// Turns the undoable stop on (StopHold): milliseconds from a stop to its stand-in transcription result.
+    /// Replay only until the real handoff asks a PasteTicket before it pastes.
+    static let stopHoldResultMs = enabled ? ProcessInfo.processInfo.environment["VOICE_SWITCH_STOP_HOLD_MS"].flatMap(Int.init) : nil
+
     static func mark(_ event: @autoclosure () -> String, at time: UInt64 = DispatchTime.now().uptimeNanoseconds) {
         if enabled { print("replay\t\(time)\t\(event())") }
     }
@@ -302,6 +306,21 @@ func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: 
         log("\(head) recognizer=ok matched=\(match == nil ? "no" : "heard") cut=\((match?.cut ?? 0) * 1000 / Int(rate)) ms\(tailSuffix) \(sidField(sessionID))")
     }
     return match
+}
+
+/// Listens to the end of `samples` with every one of `StopHold.windows` at once.
+func endsWithStopWord(_ samples: [Float], stopWords: [String], locale: Locale) async -> Bool {
+    let detector = SpeechStopWordDetector.production(locale: locale)
+    return await withTaskGroup(of: (count: Int, text: String, stop: Bool).self) { group in
+        for count in Set(StopHold.windows.map { min($0, samples.count) }) {
+            group.addTask {
+                let result = await detector.detectDetailed(StopDetectionInput(
+                    samples: Array(samples.suffix(count)), stopWords: stopWords, clipped: count < samples.count, kind: .window))
+                return (count, result.primaryText ?? "", result.detection != nil)
+            }
+        }
+        return StopHold.heardStop(await group.reduce(into: []) { $0.append($1) }, stopWords: stopWords)
+    }
 }
 
 /// Hard-stops SpeechAnalyzer on cancel (Windows KillProcess intent).
@@ -2477,6 +2496,8 @@ final class Listener {
         /// Length of `samples` when the last agreement check started.
         var checkedSamples = 0
         var stop = StopWordCheck()
+        /// Decides the stop instead of `stop` when `Replay.stopHoldResultMs` is set.
+        var hold = StopHold()
         var sticky: StickySession? = nil
         /// Stop words still said at the end of `samples`; they leave the text instead (`withoutSpokenStop`).
         var spokenStop: [String] = []
@@ -2535,6 +2556,10 @@ final class Listener {
         let stopCheck = LatestRecognition<StopWordCheck.Result>(onSequence: { wakeCont.yield(.stopResult($0)) })
         let wordCheck = LatestRecognition<(session: UUID, agreed: Bool?)>()
         let speakerCheck = LatestRecognition<(session: UUID, verdict: SpeakerGate.Verdict)>()
+        // A recording closed by an undoable stop. It keeps growing here until its ticket is decided.
+        var held: Dictation?
+        let stopListening = LatestRecognition<(session: UUID, heard: Bool)>()
+        let heldListening = LatestRecognition<(session: UUID, agreed: Int)>()
         var replaySamples = 0
         var replayBody: [Float]?
         var replayPlayback = 0, replaySuppressed = 0
@@ -2572,6 +2597,7 @@ final class Listener {
                 // Why: a retired word or speaker check can otherwise hold the next recording behind a slow recognizer.
                 if let previousSession, previousSession != dictation?.sessionID {
                     stopCheck.cancel()
+                    stopListening.cancel()
                     wordCheck.cancel()
                     speakerCheck.cancel()
                 }
@@ -2580,7 +2606,7 @@ final class Listener {
             if activeGeneration != currentGeneration {
                 speechPrefix = nil
                 seg = Segmenter(cfg: config.cfg); silero = SileroStream(); lastSileroVoice = false; detectionHPF.reset(); echoCanceller.reset()
-                dictation = nil; session = MacDictationSession(); Hotkeys.end()
+                dictation = nil; held = nil; session = MacDictationSession(); Hotkeys.end()
                 activeGeneration = currentGeneration
                 shown = .idle
                 shownIcon = nil
@@ -2755,7 +2781,7 @@ final class Listener {
             }
             if f.isEmpty {
                 speechPrefix = nil
-                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); lastSileroVoice = false; detectionHPF.reset(); dictation = nil
+                seg = Segmenter(cfg: config.cfg); silero = SileroStream(); lastSileroVoice = false; detectionHPF.reset(); dictation = nil; held = nil
                 session = MacDictationSession(); Hotkeys.end()
                 continue
             }
@@ -2782,6 +2808,29 @@ final class Listener {
             }
             let energy = seg.lastWasEnergy
             let speaking = seg.lastWasSpeech
+            if var h = held, let stop = h.hold.stop {
+                h.hold.observe(voice: detectedVoice && !playbackSuppressed, sampleCount: h.samples.count + audioFrame.count)
+                let result = heldListening.take()
+                if let result { Replay.mark("listened after\t\(result.agreed)") }
+                // Why: a wake word said after the stop opened its own recording, so the stop was meant.
+                let replaceable = dictation?.origin.isAutomatic != false
+                if let result, result.session == h.sessionID, h.hold.finishListening(agreedCharacters: replaceable ? result.agreed : 0) {
+                    dictation = h
+                    held = nil
+                    session.clearSpeech(); session.clearFollowup()
+                    armRecordingKeys()
+                    log("dictation resumed: words after the stop word \(sidField(h.sessionID))")
+                } else {
+                    h.samples += audioFrame
+                    if h.hold.startListening(sampleCount: h.samples.count, quiet: false) {
+                        let after = Array(h.samples[stop.end...]), sessionID = h.sessionID
+                        let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
+                        heldListening.submit { (sessionID, (try? await agreedWordCount(after, locale: locale)) ?? 0) }
+                    }
+                    held = stop.ticket.verdict == nil ? h : nil
+                    if held == nil { heldListening.cancel() }
+                }
+            }
             // Automatic capture starts before the wake word is complete. Keep probing the same utterance.
             var earlyMatch: (samples: [Float], transcript: Transcript, verdict: WakeVerdict, stt: Int)?
             let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
@@ -2790,7 +2839,7 @@ final class Listener {
                 let next: [Float]?
                 if let d = dictation, !d.origin.isAutomatic {
                     let window = seg.stopWindow(for: d.samples.count)
-                    next = !window.rolling && window.count >= Int(rate * 0.3) && energy && d.heardSpeech
+                    next = Replay.stopHoldResultMs == nil && !window.rolling && window.count >= Int(rate * 0.3) && energy && d.heardSpeech
                         && !d.stop.pending && !d.stop.heard && config.cfg.stopWords?.isEmpty == false
                         ? (speechPrefix == nil ? Array(d.samples.suffix(window.count)) : audioFrame) : nil
                 } else {
@@ -2804,7 +2853,8 @@ final class Listener {
                 } else { speechPrefix = nil }
             }
             let probeBegan = Date()
-            if listensForWake, seg.wakeAllowed, event == nil,
+            // Why: an awaited wake probe would delay the words that take a stop back past its paste.
+            if listensForWake, held == nil, seg.wakeAllowed, event == nil,
                let probe = try? await seg.recognizeProbe(automatic: dictation?.origin.isAutomatic == true, {
                    let prepared = speechPrefix?.take($0, locale: locale)
                    speechPrefix = nil
@@ -2909,6 +2959,35 @@ final class Listener {
                     let samples = d.samples, session = d.sessionID, locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
                     wordCheck.submit { (session, (try? await agreedWordCount(samples, locale: locale)).map { $0 >= NoWakePolicy.minAgreedCharacters }) }
                 }
+                let stopWords = config.cfg.stopWords ?? []
+                let holdResultMs = d.action == nil && d.sticky == nil ? Replay.stopHoldResultMs : nil
+                // Why: the wait before the first word is cut away then, and the hold counts samples from the start.
+                if let holdResultMs, d.heardSpeech {
+                    d.hold.observe(voice: energy && !d.stop.sileroQuiet, sampleCount: d.samples.count)
+                    if let result = stopListening.take(), result.session == d.sessionID {
+                        let ticket = d.hold.finishListening(heardStop: result.heard)
+                        Replay.mark("listened\t\(result.heard)")
+                        if let ticket {
+                            guard closeForDelivery(d) else { continue }
+                            endedByUser = true
+                            held = d
+                            replayBody = d.samples
+                            Replay.mark("hold")
+                            Task {
+                                try? await Task.sleep(for: .milliseconds(holdResultMs))
+                                Replay.mark("result")
+                                let verdict = await ticket.decide()
+                                Replay.mark("verdict\t\(verdict)")
+                            }
+                            continue
+                        }
+                    }
+                    if seg.commandAllowed, !stopWords.isEmpty,
+                       d.hold.startListening(sampleCount: d.samples.count, quiet: seg.energySilent > 0 || d.stop.sileroQuiet || seg.isSkipping) {
+                        let samples = d.samples, sessionID = d.sessionID
+                        stopListening.submit { (sessionID, await endsWithStopWord(samples, stopWords: stopWords, locale: locale)) }
+                    }
+                }
                 session.advanceStopCheck(sampleCount: rawFrame.count)
                 if finishStop(&d) { continue }
                 if case let .utterance(audio)? = event {
@@ -2933,7 +3012,7 @@ final class Listener {
                                           fading: energy && !window.rolling && StopWordCheck.mayBeEnding(f, threshold: seg.threshold))
                     ? (Array(d.samples.suffix(window.count)), nil, "window") : nil
                 }
-                if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords, !words.isEmpty {
+                if let stopAudio, holdResultMs == nil, seg.commandAllowed, let words = config.cfg.stopWords, !words.isEmpty {
                     let quiet = d.action?.target != nil || config.cfg.dictation?.noWakeWord?.enabled == true
                     let sessionID = d.sessionID
                     let clipped = d.samples.count > stopAudio.u.count && (extended || stopAudio.kind != "utterance")
@@ -2978,7 +3057,8 @@ final class Listener {
                 }
                 // A short silence timeout must not submit a provisional stop word as text.
                 let atLimit = d.samples.count > Int((dc.maxSeconds ?? 60) * rate)
-                guard d.stop.shouldEnd(silent: silenceMs >= endSilence, atLimit: atLimit, sampleCount: d.samples.count) else { continue }
+                let listened = holdResultMs == nil || d.hold.settled
+                guard d.stop.shouldEnd(silent: silenceMs >= endSilence && listened, atLimit: atLimit, sampleCount: d.samples.count) else { continue }
                 let reason = atLimit ? "maxSeconds" : "\(silenceMs) ms silence"
                 MacDictationSession.trimSilence(&d.samples, frames: d.silentFrames, minSpeechMs: config.cfg.minSpeechMs)
                 if !atLimit, !d.origin.isAutomatic, d.action == nil, d.sticky == nil, d.stop.alignPreroll, d.samples.count > frameLen {
@@ -3216,6 +3296,7 @@ final class Listener {
             armRecordingKeys()
         }
         if Replay.enabled {
+            while let ticket = held?.hold.stop?.ticket, ticket.verdict == nil { try? await Task.sleep(for: .milliseconds(10)) }
             guard !stopCheck.pending, dictation == nil else { log("replay: unfinished dictation or stop check"); exit(1) }
             Replay.mark("drained")
             Replay.mark("playback\t\(replayPlayback)\t\(replaySuppressed)")
