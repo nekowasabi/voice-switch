@@ -22,7 +22,7 @@ swift build -c release --product voice-switch
 python3 -B "$V/verify.py" doctor
 ```
 
-ログイン中のMacで実行。Kyoko、変換コマンド、Everystate、Swift、ビルド時刻と `--vad-selftest` を確認し、READY が出てから進む。自己診断は通常のモデル配置を前提とする。Apple Speech が利用可能かは再生の認識結果で判定する。同時測定はHUDと計算資源を取り合うため避ける。
+READY が出てから進む。Apple Speech が利用可能かは再生の認識結果で判定する。同時測定はHUDと計算資源を取り合うため避ける。
 
 ## Drive
 
@@ -47,7 +47,7 @@ exit "$rc"
 ## Evidence
 
 - 出力先は表示された `.build/stop-check.XXXXXX/`。音声、入力のハッシュ、語末、認識、状態遷移、描画、終了理由、本文、モデル検査結果を保存する。モデルの EXPECTED は指定した違反を検出したという意味。
-- 再生では全7条件を要求する。終了値0でも実機判定は保留。起動失敗・停止失敗・本文不一致・遅延を分けて読む。時刻は語末からのミリ秒。候補は preview_draw_ms、確定は confirmed_ms、AppKit描画は draw_ms。空欄は成功に含めない。
+- 終了値0でも実機判定は保留。起動失敗・停止失敗・本文不一致・遅延を分けて読む。時刻は語末からのミリ秒。候補は preview_draw_ms、確定は confirmed_ms、AppKit描画は draw_ms。空欄は成功に含めない。
 - `submitAndArm` は再生時に引き渡さない。録音本文を保管して cut を記録し、`stopHold` の停止だけは hold・result・verdict を記録する。cuts と body を照合する。外部送信や実画面反映の証拠には使わない。実機の試験用宛先で入力先、本文、送信回数も確認する。
 
 ## モデルと対応コード
