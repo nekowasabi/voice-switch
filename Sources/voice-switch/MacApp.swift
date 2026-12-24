@@ -3461,17 +3461,21 @@ final class Listener {
         return true
     }
 
+    private func claimHandoff(_ d: Dictation) -> Bool {
+        let claimed = handoffBusy.withLock { busy in
+            defer { busy = true }
+            return !busy
+        }
+        if claimed { return true }
+        log("dictation dropped: previous one still in flight \(sidField(d.sessionID))")
+        if d.action == nil, d.sticky == nil, let onHandoffBusy { DispatchQueue.main.async(execute: onHandoffBusy) }
+        return false
+    }
+
     /// The delivery it started, or nil when the recording was dropped.
     private func submit(_ d: Dictation, cfg: DictationConfig, reason: String, whisperRMS: Float?) -> Task<Void, Never>? {
-        if let earlier = d.delivery {
-            return Task {
-                await earlier.value
-                var d = d
-                d.delivery = nil
-                await submit(d, cfg: cfg, reason: reason, whisperRMS: whisperRMS)?.value
-            }
-        }
-        guard localHistoryState.withLock({ $0.generation == d.captureGeneration }) else { return nil }
+        let captured = d.captureGeneration
+        guard localHistoryState.withLock({ $0.generation == captured }) else { return nil }
         let token = finishReasonToken(reason)
         DictationJournal.note(d.sessionID, endReason: token, recordingSeconds: Double(d.samples.count) / rate, focus: d.target.map(DictationJournal.focus(of:)))
         log("dictation session: end reason=\(token) \(d.origin.fields) seconds=\(String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(d.samples.count) / rate)) \(sidField(d.sessionID))")
@@ -3481,6 +3485,8 @@ final class Listener {
             log("dictation dropped: audio shorter than minSpeechMs (\(d.samples.count * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
             return nil
         }
+        // Why: the delivery of a stop that was taken back may still hold the handoff. Its recording goes on here.
+        let earlier = d.delivery
         if d.origin.isAutomatic {
             let activeSamples = whisperRMS.map { NoWakePolicy.whisperSamples(d.samples, rms: $0).count }
                 ?? NoWakePolicy.activeSampleCount(d.samples)
@@ -3488,7 +3494,9 @@ final class Listener {
                 log("dictation dropped: automatic audio shorter than minHandoffMs (\(activeSamples * 1000 / Int(rate)) ms) reason=\(token) \(sidField(d.sessionID))")
                 return nil
             }
-            return Task {
+            let delivery =
+            Task {
+                await earlier?.value
                 // A cough or a keystroke still opens superwhisper and leaves its own empty or "よっ!" entry; Silero finds no voice in them.
                 do {
                     if try SpeechGate.voicedWindows(d.samples) < 2 {
@@ -3545,17 +3553,15 @@ final class Listener {
                 if outcome == .notDispatched { await transcribeToHistory(d, generation: generation) }
                 reportDelivery(outcome == .delivered ? .done : .failed)
             }
+            return delivery
         }
-        let claimed = handoffBusy.withLock { busy in
-            defer { busy = true }
-            return !busy
-        }
-        guard claimed else {
-            log("dictation dropped: previous one still in flight \(sidField(d.sessionID))")
-            if d.action == nil, d.sticky == nil, let onHandoffBusy { DispatchQueue.main.async(execute: onHandoffBusy) }
-            return nil
-        }
-        return Task {
+        guard earlier != nil || claimHandoff(d) else { return nil }
+        let delivery =
+        Task {
+            if let earlier {
+                await earlier.value
+                guard claimHandoff(d) else { return }
+            }
             defer { handoffBusy.withLock { $0 = false } }
             if let target = d.action?.target {
                 // Why: Superwhisper can rewrite the send instruction or auto-paste it into the frontmost app.
@@ -3611,6 +3617,7 @@ final class Listener {
             let withheldAction = d.action != nil && outcome == .notDispatched
             reportDelivery(outcome == .noResult || fellBack || withheldAction ? .failed : .done)
         }
+        return delivery
     }
 
 }
