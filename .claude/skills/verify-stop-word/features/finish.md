@@ -16,4 +16,6 @@
 
 代替候補での終了は実行ログに出ない（`stop check:` は `matched=heard` だけ）。`--stop-eval` の `source` で見分ける。合成音声の separate・inline・stop-alone はどれも第一候補で一致するので、代替候補での終了は未確認。
 
+再生は停止語の音を切り落とす。実機で本文を自分で貼る設定（`pasteMode` の自動貼り付けが切）では、音を残して文字から停止語を消す（`SpokenStop.removed`）。この経路は `tests/macos/SpokenStop/run.sh` だけが検査する。
+
 stopping は撤回できる。無音終了、上限終了、先走った確定、表示欠落も不合格。長文・送信可能な操作はモデルと実機で別途確認する。
