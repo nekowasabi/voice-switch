@@ -351,73 +351,150 @@ package final class PasteTicket: Sendable {
     }
 }
 
+/// What the last `count` samples of a recording say, and the stop word they end with.
+package struct StopWindow: Sendable {
+    package let count: Int
+    package let text: String
+    package let stop: StopDetection?
+    /// A pause parts this window from the words before it.
+    package let phrase: Bool
+
+    package init(count: Int, text: String, stop: StopDetection?, phrase: Bool = false) {
+        self.count = count
+        self.text = text
+        self.stop = stop
+        self.phrase = phrase
+    }
+}
+
+/// A stop word in a recording: where its sound certainly is, where it ends (samples), and the text in front of it.
+package struct HeardStop: Sendable, Equatable {
+    package let sound: Range<Int>
+    package let end: Int
+    package let before: String
+
+    package init(sound: Range<Int>, end: Int, before: String) {
+        self.sound = sound
+        self.end = end
+        self.before = before
+    }
+}
+
 /// The undoable stop of one recording (plan/2026-12-24-stop-hold). A stop closes the recording at once, and words
 /// confirmed after it bring the recording back until its text is pasted. Volume only says when to listen: it never
 /// cancels a listening or a stop.
 package struct StopHold: Sendable {
     /// The stop word is listened for in the last 1.5, 3 and 6 s. Which one fails differs from recording to recording.
-    package static let windows = [1.5, 3, 6].map { Int($0 * rate) }
+    /// A replay may try another set, to show that the numbers do not matter (replay_recordings.py --setting).
+    package static let windows = (tried ?? [1.5, 3, 6]).map { Int($0 * rate) }
+    private static let tried = CommandLine.arguments.dropFirst().first == "--simulate"
+        ? ProcessInfo.processInfo.environment["VOICE_SWITCH_STOP_HOLD_WINDOWS"]?.split(separator: ",").compactMap { Double($0) } : nil
 
-    /// The permission of the current stop, and how many samples the listening that heard it covered. Nil while recording.
-    package private(set) var stop: (ticket: PasteTicket, end: Int)?
+    /// The permission of the current stop, and the stop word it came from. Nil while recording.
+    package private(set) var stop: (ticket: PasteTicket, heard: HeardStop)?
     private var voiceEnd = 0
+    /// The frames in which the user spoke.
+    private var own: [Int] = []
+    private var phraseStart: Int?
     private var covered = 0
     private var listening: Int?
 
     package init() {}
 
-    /// Whether the windows of one listening add up to a stop: any may hear it, unless the longest one that spells the
-    /// word joins it to the word before. Why: a short window cuts that word off, so "ノンストップ" and "音楽をストップ" ended a
-    /// recording. An open quote in a longer window decides nothing: Apple Speech drops かぎかっこ閉じ, and words after a quoted
-    /// stop word take the stop back.
-    package static func heardStop(_ windows: [(count: Int, text: String, stop: Bool)], stopWords: [String]) -> Bool {
-        guard windows.contains(where: \.stop) else { return false }
-        let words = stopWords.map(normalize).filter { !$0.isEmpty }
-        // normalize keeps kana apart: folded, "行きますトップ" would end in "すとっぷ".
-        let spelled = windows.filter { window in words.contains { normalize(window.text).hasSuffix($0) } }
-        guard let longest = spelled.max(by: { $0.count < $1.count })?.text else { return true }
-        return withoutSpokenStop(longest, words: stopWords) != longest
+    /// The stop the windows of one listening add up to: any may hear it, unless the longest one that spells the word
+    /// joins it to the word before. Why: a short window cuts that word off, so "ノンストップ" and "音楽をストップ" ended a
+    /// recording. A phrase of its own is never joined: "音楽を", a pause, "ストップ". Nor is a stop word said again. An open quote
+    /// in a longer window decides nothing: Apple Speech drops かぎかっこ閉じ, and words after a quoted stop word take the
+    /// stop back.
+    package static func heardStop(_ windows: [StopWindow], sampleCount: Int, stopWords: [String]) -> HeardStop? {
+        let hits = windows.compactMap { window in
+            window.stop.map { stop in
+                let from = sampleCount - window.count, end = from + (stop.endSample ?? window.count)
+                return (window: window, stop: stop, sound: min(from + stop.secondLetter, end)..<end)
+            }
+        }
+        guard let sound = hits.map(\.sound).max(by: { $0.lowerBound < $1.lowerBound }), let end = hits.map(\.sound.upperBound).min(),
+              let clearest = hits.max(by: { $0.window.count < $1.window.count }) else { return nil }
+        let spelled = windows.compactMap { window in textBeforeStop(window.text, words: stopWords).map { (window: window, before: $0) } }
+        guard let longest = spelled.max(by: { $0.window.count < $1.window.count }) else {
+            return HeardStop(sound: sound, end: end, before: clearest.stop.before)
+        }
+        let text = longest.window.text
+        guard hits.contains(where: { $0.window.phrase && $0.stop.before.isEmpty })
+            || textBeforeStop(longest.before, words: stopWords) != nil
+            || withoutSpokenStop(text, words: stopWords) != text else { return nil }
+        return HeardStop(sound: sound, end: end, before: longest.before)
+    }
+
+    /// Whether the user went on talking after a stop. `after` is what the audio behind the stop word says by itself, and
+    /// `windows` what the end of the whole recording says, shortest first. The words must be heard twice: alone and in
+    /// place behind the stop word, or in place by two windows. Why: Apple Speech alone hears "はい" in 1.5 s of room noise
+    /// (42 of 141 recorded noises), but hardly ever in place (1 of 141). A wake word opens a recording of its own, so the
+    /// stop before it was meant.
+    package static func wentOn(after: String, windows: [String], stop: HeardStop, stopWords: [String], wakeWords: [String]) -> Bool {
+        let inPlace = windows.compactMap { textBehindStop($0, words: stopWords, after: stop.before) }
+        let words = ([after] + inPlace).filter { !onlyStopWord($0, words: stopWords) }
+        if words.contains(where: { startsWake($0, wakeWords: wakeWords) }) { return false }
+        if words.first == after, let shortest = windows.first, withoutSpokenStop(shortest, words: stopWords) == shortest,
+           NoWakePolicy.agreedCharacters(after, shortest) >= NoWakePolicy.minAgreedCharacters { return true }
+        return words.indices.contains { i in words[..<i].contains { NoWakePolicy.sharesLetter($0, words[i]) } }
     }
 
     /// False while the newest voice waits for a finished listening. Silence must not end the recording before that.
     package var settled: Bool { listening == nil && covered >= voiceEnd }
 
-    package mutating func observe(voice: Bool, sampleCount: Int) {
+    /// `own` says that the voice is not the playback's.
+    package mutating func observe(voice: Bool, own: Bool, sampleCount: Int) {
         if voice { voiceEnd = sampleCount }
-        stop?.ticket.note(unheard: covered < voiceEnd)
+        if own { self.own.append(sampleCount) }
+        stop?.ticket.note(unheard: unheard)
+    }
+
+    private var unheard: Bool { covered < own.last ?? 0 }
+
+    /// A pause closed a phrase of `count` samples.
+    package mutating func closePhrase(count: Int, sampleCount: Int) { phraseStart = max(0, sampleCount - count) }
+
+    /// The length of the last phrase, when it is short enough to be a stop word alone.
+    package func phrase(sampleCount: Int) -> Int? {
+        phraseStart.map { sampleCount - $0 }.flatMap { $0 < min(sampleCount, Self.windows[0]) ? $0 : nil }
     }
 
     /// True when a listening to everything up to `sampleCount` must start now. While recording it repeats through a
     /// pause until the shortest window holds no voice; after a stop it runs only for voice nobody listened to yet.
     package mutating func startListening(sampleCount: Int, quiet: Bool) -> Bool {
-        guard listening == nil, stop == nil ? quiet && sampleCount - voiceEnd < Self.windows[0] : covered < voiceEnd else { return false }
+        guard listening == nil, stop == nil ? quiet && sampleCount - voiceEnd < Self.windows[0] : unheard else { return false }
         listening = sampleCount
         return true
     }
 
-    /// The stop word listening ended. Returns the ticket of a new stop.
-    package mutating func finishListening(heardStop: Bool) -> PasteTicket? {
-        guard stop == nil, let end = endListening(), heardStop else { return nil }
+    /// The stop word listening ended. Returns the ticket of a new stop. Only the user's own voice can say the stop word:
+    /// a video or a knock that sounds like it is not a stop.
+    package mutating func finishListening(heard: HeardStop?) -> PasteTicket? {
+        guard stop == nil, endListening(), let heard,
+              own.contains(where: { $0 > heard.sound.lowerBound && $0 <= heard.sound.upperBound }) else { return nil }
         let ticket = PasteTicket()
-        ticket.note(unheard: covered < voiceEnd)
-        stop = (ticket, end)
+        // Why: a window can drop the "です" it already holds behind the stop word. Whatever follows the word is unheard.
+        covered = heard.end
+        ticket.note(unheard: unheard)
+        stop = (ticket, heard)
         return ticket
     }
 
     /// The listening after a stop ended. True when the user went on talking and the recording is open again.
-    package mutating func finishListening(agreedCharacters: Int) -> Bool {
-        guard let ticket = stop?.ticket, endListening() != nil else { return false }
-        ticket.note(unheard: covered < voiceEnd)
-        guard agreedCharacters >= NoWakePolicy.minAgreedCharacters, ticket.revoke() else { return false }
+    package mutating func finishListening(wentOn: Bool) -> Bool {
+        guard let ticket = stop?.ticket, endListening() else { return false }
+        ticket.note(unheard: unheard)
+        guard wentOn, ticket.revoke() else { return false }
         stop = nil
         return true
     }
 
-    private mutating func endListening() -> Int? {
-        guard let end = listening else { return nil }
+    private mutating func endListening() -> Bool {
+        guard let end = listening else { return false }
         listening = nil
         covered = end
-        return end
+        return true
     }
 }
 

@@ -205,6 +205,37 @@ private func stopWordRemainder(_ text: String, words: [String], after before: St
     return best?.index
 }
 
+/// What `text` says behind the stop word that followed `before`, or nil where it holds no stop word.
+func textBehindStop(_ text: String, words: [String], after before: String) -> String? {
+    let words = words.map(normalizeStop).filter { !$0.isEmpty }
+    let places = stopWordPlaces(before, words: words), text = normalizeStop(text)
+    guard let longest = words.map(\.count).max() else { return nil }
+    var best: (rest: Substring, errors: Int)?
+    for index in text.indices where places.contains(where: text[..<index].hasSuffix) {
+        for end in 1...(longest + 1) {
+            guard let stop = text.index(index, offsetBy: end, limitedBy: text.endIndex) else { break }
+            guard let errors = stopWordErrors(String(text[index..<stop]), words: words) else { continue }
+            if errors < best?.errors ?? 2 || (errors == best?.errors && errors > 0) { best = (text[stop...], errors) }
+        }
+    }
+    let exact = words.compactMap { text.range(of: $0, options: .backwards)?.upperBound }.max()
+    return (best?.rest ?? exact.map { text[$0...] }).map(String.init)
+}
+
+/// Whether `heard` is a wake word, only the beginning of one, or one with words behind it.
+func startsWake(_ heard: String, wakeWords: [String]) -> Bool {
+    let heard = normalizeStop(heard)
+    return !heard.isEmpty && wakeWords.map(normalizeStop).contains { !$0.isEmpty && (heard.hasPrefix($0) || $0.hasPrefix(heard)) }
+}
+
+/// Whether `heard` is the stop word again, or only the end of it.
+func onlyStopWord(_ heard: String, words: [String]) -> Bool {
+    let words = words.map(normalizeStop).filter { !$0.isEmpty }
+    var heard = normalizeStop(heard)
+    while let word = words.first(where: heard.hasSuffix) { heard.removeLast(word.count) }
+    return heard.isEmpty || words.contains { $0.hasSuffix(heard) } || stopWordErrors(heard, words: words) != nil
+}
+
 func leadingWake(_ t: Transcript, wakeWords: [String]) -> (next: Int, end: Double?, word: String)? {
     let targets = Set(wakeWords.map(normalize))
     let longest = targets.map(\.count).max() ?? 0

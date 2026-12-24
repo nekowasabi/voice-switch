@@ -309,19 +309,33 @@ func stopWordCut(_ u: [Float], heard: Transcript?, stopWords: [String], locale: 
     return match
 }
 
-/// Listens to the end of `samples` with every one of `StopHold.windows` at once.
-func endsWithStopWord(_ samples: [Float], stopWords: [String], locale: Locale) async -> Bool {
+/// Listens to the end of `samples` with every one of `StopHold.windows` at once, and to the last phrase by itself.
+func endsWithStopWord(_ samples: [Float], phrase: Int?, stopWords: [String], locale: Locale) async -> HeardStop? {
     let detector = SpeechStopWordDetector.production(locale: locale)
-    return await withTaskGroup(of: (count: Int, text: String, stop: Bool).self) { group in
-        for count in Set(StopHold.windows.map { min($0, samples.count) }) {
+    return await withTaskGroup(of: StopWindow.self) { group in
+        let windows = Set(StopHold.windows.map { min($0, samples.count) }).map { (count: $0, phrase: false) }
+        for (count, isPhrase) in windows + (phrase.map { [(count: $0, phrase: true)] } ?? []) {
             group.addTask {
                 let result = await detector.detectDetailed(StopDetectionInput(
-                    samples: Array(samples.suffix(count)), stopWords: stopWords, clipped: count < samples.count, kind: .window))
-                return (count, result.primaryText ?? "", result.detection != nil)
+                    samples: Array(samples.suffix(count)), stopWords: stopWords, clipped: !isPhrase && count < samples.count,
+                    kind: isPhrase ? .utterance : .window))
+                return StopWindow(count: count, text: result.primaryText ?? "", stop: result.detection, phrase: isPhrase)
             }
         }
-        return StopHold.heardStop(await group.reduce(into: []) { $0.append($1) }, stopWords: stopWords)
+        return StopHold.heardStop(await group.reduce(into: []) { $0.append($1) }, sampleCount: samples.count, stopWords: stopWords)
     }
+}
+
+/// Listens to what follows a stop word: the audio behind it by itself, and `StopHold.windows` for the same words in place.
+func wentOn(_ samples: [Float], after stop: HeardStop, stopWords: [String], wakeWords: [String], locale: Locale) async -> Bool {
+    let counts = [samples.count - stop.end] + Set(StopHold.windows.map { min($0, samples.count) }).sorted()
+    let texts = await withTaskGroup(of: (Int, String).self) { group in
+        for (index, count) in counts.enumerated() {
+            group.addTask { (index, (try? await transcribe(Array(samples.suffix(count)), locale: locale).text) ?? "") }
+        }
+        return await group.reduce(into: Array(repeating: "", count: counts.count)) { $0[$1.0] = $1.1 }
+    }
+    return StopHold.wentOn(after: texts[0], windows: Array(texts.dropFirst()), stop: stop, stopWords: stopWords, wakeWords: wakeWords)
 }
 
 /// Hard-stops SpeechAnalyzer on cancel (Windows KillProcess intent).
@@ -2559,8 +2573,8 @@ final class Listener {
         let speakerCheck = LatestRecognition<(session: UUID, verdict: SpeakerGate.Verdict)>()
         // A recording closed by an undoable stop. It keeps growing here until its ticket is decided.
         var held: Dictation?
-        let stopListening = LatestRecognition<(session: UUID, heard: Bool)>()
-        let heldListening = LatestRecognition<(session: UUID, agreed: Int)>()
+        let stopListening = LatestRecognition<(session: UUID, heard: HeardStop?)>()
+        let heldListening = LatestRecognition<(session: UUID, wentOn: Bool)>()
         var replaySamples = 0
         var replayBody: [Float]?
         var replayPlayback = 0, replaySuppressed = 0
@@ -2810,12 +2824,12 @@ final class Listener {
             let energy = seg.lastWasEnergy
             let speaking = seg.lastWasSpeech
             if var h = held, let stop = h.hold.stop {
-                h.hold.observe(voice: detectedVoice && !playbackSuppressed, sampleCount: h.samples.count + audioFrame.count)
+                h.hold.observe(voice: detectedVoice && !playbackSuppressed, own: seg.ownVoice, sampleCount: h.samples.count + audioFrame.count)
                 let result = heldListening.take()
-                if let result { Replay.mark("listened after\t\(result.agreed)") }
+                if let result { Replay.mark("listened after\t\(result.wentOn)") }
                 // Why: a wake word said after the stop opened its own recording, so the stop was meant.
                 let replaceable = dictation?.origin.isAutomatic != false
-                if let result, result.session == h.sessionID, h.hold.finishListening(agreedCharacters: replaceable ? result.agreed : 0) {
+                if let result, result.session == h.sessionID, h.hold.finishListening(wentOn: replaceable && result.wentOn) {
                     dictation = h
                     held = nil
                     session.clearSpeech(); session.clearFollowup()
@@ -2824,9 +2838,10 @@ final class Listener {
                 } else {
                     h.samples += audioFrame
                     if h.hold.startListening(sampleCount: h.samples.count, quiet: false) {
-                        let after = Array(h.samples[stop.end...]), sessionID = h.sessionID
+                        let samples = h.samples, sessionID = h.sessionID, stopWords = config.cfg.stopWords ?? []
+                        let wakeWords = wakeSets(config.cfg).flatMap(\.words)
                         let locale = Locale(identifier: config.cfg.locale ?? "ja_JP")
-                        heldListening.submit { (sessionID, (try? await agreedWordCount(after, locale: locale)) ?? 0) }
+                        heldListening.submit { (sessionID, await wentOn(samples, after: stop.heard, stopWords: stopWords, wakeWords: wakeWords, locale: locale)) }
                     }
                     held = stop.ticket.verdict == nil ? h : nil
                     if held == nil { heldListening.cancel() }
@@ -2964,10 +2979,11 @@ final class Listener {
                 let holdResultMs = d.action == nil && d.sticky == nil ? Replay.stopHoldResultMs : nil
                 // Why: the wait before the first word is cut away then, and the hold counts samples from the start.
                 if let holdResultMs, d.heardSpeech {
-                    d.hold.observe(voice: energy && !d.stop.sileroQuiet, sampleCount: d.samples.count)
+                    d.hold.observe(voice: energy && !d.stop.sileroQuiet, own: seg.ownVoice, sampleCount: d.samples.count)
+                    if case let .utterance(phrase)? = event { d.hold.closePhrase(count: phrase.count, sampleCount: d.samples.count) }
                     if let result = stopListening.take(), result.session == d.sessionID {
-                        let ticket = d.hold.finishListening(heardStop: result.heard)
-                        Replay.mark("listened\t\(result.heard)")
+                        let ticket = d.hold.finishListening(heard: result.heard)
+                        Replay.mark("listened\t\(ticket != nil)")
                         if let ticket {
                             guard closeForDelivery(d) else { continue }
                             endedByUser = true
@@ -2985,8 +3001,8 @@ final class Listener {
                     }
                     if seg.commandAllowed, !stopWords.isEmpty,
                        d.hold.startListening(sampleCount: d.samples.count, quiet: seg.energySilent > 0 || d.stop.sileroQuiet || seg.isSkipping) {
-                        let samples = d.samples, sessionID = d.sessionID
-                        stopListening.submit { (sessionID, await endsWithStopWord(samples, stopWords: stopWords, locale: locale)) }
+                        let samples = d.samples, sessionID = d.sessionID, phrase = d.hold.phrase(sampleCount: samples.count)
+                        stopListening.submit { (sessionID, await endsWithStopWord(samples, phrase: phrase, stopWords: stopWords, locale: locale)) }
                     }
                 }
                 session.advanceStopCheck(sampleCount: rawFrame.count)

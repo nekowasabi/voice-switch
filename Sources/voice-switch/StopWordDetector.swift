@@ -37,6 +37,8 @@ public struct StopDetection: Sendable, Equatable {
     public let source: String
     /// The text in front of the stop word.
     public let before: String
+    /// Where its second letter starts. The first one also takes in the pause and the voice before the word.
+    public let secondLetter: Int
 
     public init(
         word: String,
@@ -45,7 +47,8 @@ public struct StopDetection: Sendable, Equatable {
         standalone: Bool,
         confidence: Float,
         source: String,
-        before: String = ""
+        before: String = "",
+        secondLetter: Int? = nil
     ) {
         self.word = word
         self.startSample = startSample
@@ -54,6 +57,7 @@ public struct StopDetection: Sendable, Equatable {
         self.confidence = confidence
         self.source = source
         self.before = before
+        self.secondLetter = secondLetter ?? startSample
     }
 }
 
@@ -137,7 +141,8 @@ public struct TranscriptStopWordDetector: StopWordDetector {
             standalone: standalone,
             confidence: confidence,
             source: source,
-            before: normalize(t.runs[..<idx].map(\.text).joined())
+            before: normalize(t.runs[..<idx].map(\.text).joined()),
+            secondLetter: t.runs[(idx + 1)...].first { !normalize($0.text).isEmpty }?.start.map { max(startSample, Int(($0 * rate).rounded())) }
         )
     }
 }

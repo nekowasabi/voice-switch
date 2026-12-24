@@ -93,6 +93,8 @@ public struct Segmenter {
     public private(set) var targetPlayback = TargetPlayback.clear
     public var commandAllowed: Bool { !mixedWithPlayback || heardVoice }
     public var sourceReady: Bool { !mixedWithPlayback || heardIndependent }
+    /// A voice that is not the playback speaks now, unlike `heardIndependent`, which holds for the whole utterance.
+    public var ownVoice: Bool { recentIndependent.repeated }
     // Why: a video can satisfy both word recognizers. A new wake also needs speech independent of the playback.
     public var wakeAllowed: Bool { commandAllowed && sourceReady }
     /// Frames since the energy VAD last heard the open utterance; `silent` also waits for the HAL voice detector.
@@ -442,7 +444,7 @@ public struct Segmenter {
 /// The words one owner answers to: the default wake words (action nil) or one macOS.actions entry.
 public struct WakeSet {
     var action: WakeAction?
-    var words: [String]
+    public var words: [String]
     /// macOS.stickyWakeWords: a default dictation that remembers its target.
     var sticky = false
 }
