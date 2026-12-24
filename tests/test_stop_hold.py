@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / ".claude/skills/verify-stop-word/StopHold.tla"
 FAULTS = {"none": None, "lose": "Whole", "stale": "Whole", "loud": "OnlyWordsUndo", "late": "NoPasteAfterWords",
-          "once": "Stops", "drop": "Stops"}
+          "once": "Stops", "drop": "Stops", "behind": "Listened", "anyvoice": "OnlyUserStops"}
 
 
 class StopHold(unittest.TestCase):

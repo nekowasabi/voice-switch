@@ -405,6 +405,15 @@
       "reason": "Windows command mode, when dictation is absent, dispatches configured stop words directly instead of using the macOS session/mic-in-use guard; the Windows dictation runtime has its own session-gated stop handling."
     },
     {
+      "id": "dictation_undoable_stop",
+      "platform": "windows",
+      "macos": {
+        "file": "Sources/voice-switch/MacApp.swift",
+        "markers": ["canUndoStop", "dictation taken back: words after the stop word"]
+      },
+      "reason": "dictation.stopHold is off by default and still being measured on macOS (plan/2026-12-24-stop-hold). Windows ports it once the result is known."
+    },
+    {
       "id": "windows_speech_diagnostics",
       "platform": "macos",
       "windows": {
