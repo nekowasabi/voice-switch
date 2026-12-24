@@ -558,7 +558,7 @@ def check_mac_superwhisper_mode_handoff(result: Result, repo: SourceTree) -> Non
 def check_swift_handoff_markers(result: Result, repo: SourceTree) -> None:
     mac = repo.code("Sources/voice-switch/MacApp.swift")
     wakeui = repo.code("Sources/voice-switch/MacWakeUI.swift")
-    submit_body = extract_braced_body(mac, r"private\s+func\s+submit\s*\([^)]*\)\s*\{")
+    submit_body = extract_braced_body(mac, r"private\s+func\s+submit\s*\([^)]*\)[^{]*\{")
     auto_body = extract_braced_body(submit_body, r"if d\.origin\.isAutomatic\s*\{")
     require_substrings(
         result,
@@ -607,10 +607,10 @@ def check_swift_runtime_call_chain(result: Result, repo: SourceTree) -> None:
             "let event = seg.push(f, recording: audioFrame, voice: hal, playback: playbackActive,",
             "detectedVoice: detectedVoice, independent: !playbackSuppressed && echoCanceller.independent,",
             "referenceAudible: referenceAudible)",
-            "if listensForWake, seg.wakeAllowed, event == nil",
+            "if listensForWake, held == nil, seg.wakeAllowed, event == nil",
             "if let audio, seg.wakeAllowed",
             "guard let event, seg.wakeAllowed else { continue }",
-            "if let stopAudio, seg.commandAllowed, let words = config.cfg.stopWords",
+            "if let stopAudio, !undoable, seg.commandAllowed, let words = config.cfg.stopWords",
             "transcript = try await transcribe",
             "let verdict = wakeVerdict(transcript, sets: wakeSets(config.cfg), tailSilentFrames: 0, closed: !isHead)",
             "Platform.runMacAction(config.cfg)",

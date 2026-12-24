@@ -25,6 +25,11 @@
       "key": "dictation.triage",
       "platform": "windows",
       "reason": "The macOS Requests window reviews journal classifications and sends eligible requests to configured destinations; Windows does not run this service."
+    },
+    {
+      "key": "dictation.stopHold",
+      "platform": "windows",
+      "reason": "Off by default and still being measured on macOS (plan/2026-12-24-stop-hold). Windows ports it once the result is known."
     }
   ],
   "allowed_sample_config_gaps": [
