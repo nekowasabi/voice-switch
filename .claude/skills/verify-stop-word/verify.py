@@ -35,7 +35,7 @@ def doctor():
 
 
 def models():
-    for model in ("StopDeadline", "StopRecovery"):
+    for model in ("StopDeadline", "StopRecovery", "StopHold"):
         for name, fault in check.CONFIGS[model].items():
             check.check(HERE / (model + ".tla"), HERE / (name + ".cfg"), fault)
     for model in ("Trigger", "TargetDelivery", "TargetPreparation", "SessionHandoff"):
