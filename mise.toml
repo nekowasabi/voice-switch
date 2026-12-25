@@ -1,5 +1,5 @@
 [tools]
-# Why: tests/check.sh (pre-push) runs java and dotnet; the projects target net8.0.
+# Why: tests/check.sh runs java and dotnet; the projects target net8.0.
 dotnet = "8"
 java = "temurin-25"
 # Why: tests/lint/ratchet.sh and CI read this pin; another local version only prints UNVERIFIED, so new findings surfaced first in CI.

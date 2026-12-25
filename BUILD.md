@@ -1,6 +1,19 @@
 # Build notes
 
-Run `make hooks` to enable the pre-push hook that runs `sh tests/check.sh`.
+Run `make hooks` to enable the pre-commit hook. It runs the lint only (`sh tests/lint/ratchet.sh`).
+
+No hook runs the tests, and CI is disabled since 2026-12-25. Run them by hand while implementing:
+
+```sh
+sh tests/check.sh                # after every change
+CHECK_FULL=1 sh tests/check.sh   # adds the TLA+ models
+# Only CI ran these:
+python3 -m unittest tests/merge_gate_cases.py
+python3 tests/triage_service_cases.py
+sh .claude/skills/verify-config-launch/mutants.sh
+dotnet build dotnet/VoiceSwitch.WakeReplay/VoiceSwitch.WakeReplay.csproj -c Release
+make win-build win-test
+```
 
 ## `$PC` switch
 

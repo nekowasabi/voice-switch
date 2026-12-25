@@ -2,8 +2,8 @@
 
 | 規則 | 何が強制するか |
 |---|---|
-| 変更のあとは `sh tests/check.sh` を走らせる | `.githooks/pre-push`（push 時に `CHECK_FULL=1` で TLA+ も実行） |
-| push 前に `mise exec -- sh tests/lint/ratchet.sh` で新規指摘を 0 にする | `.githooks/pre-push` と CI |
+| 変更のあとは `sh tests/check.sh` を走らせる | なし（判断。TLA+ も走らせるときは `CHECK_FULL=1` を付ける。ほかの重い検査は `BUILD.md`） |
+| commit 前に `mise exec -- sh tests/lint/ratchet.sh` で新規指摘を 0 にする | `.githooks/pre-commit`（CI は 2026-12-25 から停止中） |
 | `anchors.tsv` の文を変えたら、モデルを読み直し、隣の `.tla` か `SKILL.md` の対応表も直す | `tests/test_model_anchors.py`（毎回の検査） |
 | TLA+ モデルを持つ検証スキルには、前提にするコードの行を `anchors.tsv` に書く | `tests/test_model_anchors.py`（毎回の検査） |
 | 新しい TLA+ モデルは `tests/check.sh` と `tests/voice-control/check.py` の `CONFIGS` に登録する | `tests/test_models_run.py`（毎回の検査の最初） |

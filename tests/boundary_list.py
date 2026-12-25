@@ -10,7 +10,7 @@ What runs is read once into Runs, by narrow rules and without following text tha
     runs a path when it is sh/bash/python3 SCRIPT (SCRIPT first: sh -n SCRIPT or python3 -m ... do not run it)
     or the unittest discover below. A command does not run after false or exit, nor before a true joined by
     || or ; (the true hides its exit code).
-    model lines run with CHECK_FULL=1 only (pre-push sets it, CI does not).
+    model lines run with CHECK_FULL=1 only (set by hand; no hook or CI sets it).
   - .github/workflows/*.yml whose on: lists pull_request (see triggers for the forms read; others fail closed):
     the non-comment lines of run: values, of steps and jobs without if: or continue-on-error:, up to a line that
     runs exit or return. sh/bash/python SCRIPT and dotnet run --project P run a path; dotnet build does not.

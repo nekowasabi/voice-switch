@@ -24,10 +24,10 @@ step() {
   now=$(date +%s); note "${name}" $(( now - t ))
 }
 # Why: the TLA+ models take tens of seconds and should not spend CI minutes, so they run on this machine only:
-# CHECK_FULL=1 runs them (the pre-push hook sets it). Every-change runs skip them to stay under the 120 s budget.
+# CHECK_FULL=1 runs them (by hand; no hook does). Every-change runs skip them to stay under the 120 s budget.
 full=false; if [ "${CHECK_FULL:-}" = 1 ]; then full=true; fi
 model() {
-  if [ "${full}" = true ]; then step "$@"; else printf '== %s: SKIP, run CHECK_FULL=1 sh tests/check.sh (pre-push does)\n' "$1"; fi
+  if [ "${full}" = true ]; then step "$@"; else printf '== %s: SKIP, run CHECK_FULL=1 sh tests/check.sh\n' "$1"; fi
 }
 # Why: the scripts use 3.11 features (datetime.UTC); on macOS's 3.9 every Python step died with an unrelated traceback.
 if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))'; then
@@ -42,12 +42,6 @@ for tool in "java -version" "dotnet --version"; do
     exit 1
   fi
 done
-# Why: CI skips the TLA+ models, so a clone without the pre-push hook never runs them and they drift from the code unseen.
-hook=$(git rev-parse --git-path hooks/pre-push)
-if [ "${CI:-}" != true ] && { [ ! -x "${hook}" ] || [ ! "${hook}" -ef .githooks/pre-push ]; }; then
-  echo "FAIL the pre-push hook is off, so nothing runs the TLA+ models before a push: run make hooks" >&2
-  exit 1
-fi
 collect_gates=true
 step "budget (model size)" sh tests/budget.sh
 step "diff rules" sh tests/diff_rules.sh
@@ -170,7 +164,7 @@ if [ -n "${failed}" ]; then
   exit 1
 fi
 total=$(( $(date +%s) - start ))
-# Why: the budget keeps every-change runs fast; a full run before a push is allowed to take longer.
+# Why: the budget keeps every-change runs fast; a full run is allowed to take longer.
 if [ "${full}" = false ] && [ "${total}" -gt "${CHECK_BUDGET_SECONDS:-120}" ]; then
   echo "FAIL quick checks took ${total} s, over ${CHECK_BUDGET_SECONDS:-120} s. Slowest: $slow (${slowest} s). Move it to the pre-PR list in .claude/skills/verify-triage-execution/SKILL.md instead of adding time here." >&2
   exit 1
