@@ -61,6 +61,27 @@ public struct Config: Decodable {
         stopWords = Self.defaultStopWords.first { $0.key.lowercased() == key }?.value
     }
 
+    /// Sample arithmetic traps on a timing far outside 0...one day. Clamp, not reject: a config that starts today still starts.
+    mutating func clampTimings() {
+        func clamped<T: Comparable>(_ name: String, _ value: T?, _ range: ClosedRange<T>) -> T? {
+            guard let value, !range.contains(value) else { return value }
+            let used = min(max(value, range.lowerBound), range.upperBound)
+            log("config warning: \(name) \(value) is out of range; using \(used)")
+            return used
+        }
+        let seconds = 0...86_400.0, ms = 0...86_400_000
+        maxSeconds = clamped("maxSeconds", maxSeconds, seconds)
+        hangoverMs = clamped("hangoverMs", hangoverMs, ms)
+        prerollMs = clamped("prerollMs", prerollMs, ms)
+        minSpeechMs = clamped("minSpeechMs", minSpeechMs, ms)
+        earlyWakeMs = clamped("earlyWakeMs", earlyWakeMs, ms)
+        var spoken = dictation // a chain that writes dictation cannot also read it
+        spoken?.maxSeconds = clamped("dictation.maxSeconds", dictation?.maxSeconds, seconds)
+        spoken?.startTimeoutMs = clamped("dictation.startTimeoutMs", dictation?.startTimeoutMs, ms)
+        spoken?.noWakeWord?.minHandoffMs = clamped("dictation.noWakeWord.minHandoffMs", dictation?.noWakeWord?.minHandoffMs, ms)
+        dictation = spoken
+    }
+
     public func action(named name: String) -> WakeAction? {
         macOS?.actions?.first { $0.name == name }
     }
@@ -272,7 +293,7 @@ public struct TriageSettings: Decodable {
 }
 
 
-/// Load-time guardrails for timing fields that are easy to mistype 10x. No clamp — warn only.
+/// Load-time guardrails for timing fields that are easy to mistype 10x. Warn only; Config.clampTimings handles values that would trap.
 /// Thresholds match Windows DictationTimingGuard (endSilenceMs > 10000, startTimeoutMs > 15000).
 enum DictationTimingGuard {
     static func warnIfNeeded(_ cfg: Config) {
@@ -332,6 +353,7 @@ public final class ConfigFile {
             throw NSError(domain: "voice-switch.config", code: 1, userInfo: [NSLocalizedDescriptionKey: "noWakeWord requires followupMs 1000...30000"])
         }
         config.applyDefaultStopWords()
+        config.clampTimings()
         let actions = config.macOS?.actions ?? []
         for action in actions {
             guard let target = action.target else { continue }
