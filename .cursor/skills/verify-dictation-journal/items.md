@@ -166,7 +166,7 @@ The daily file name is the calendar date of that timestamp in its own offset (`2
 
 - id: swift-harness
   spec: Mac 側の同じ規則を swiftc で実行する。
-  pass: When `swiftc` exists, the Swift harness prints the same PASS ids for path expansion, append, fallback, permissions, deletion, and `reload-keeps-config`. When `swiftc` is absent, the C# harness prints `SKIP swift-harness` and this is not a pass. The new context ids are proved by the C# harness. This host does not execute NSWorkspace or a Windows foreground window.
+  pass: When `swiftc` exists, the Swift harness prints the same PASS ids for path expansion, append, fallback, permissions, deletion, and `reload-keeps-config`. When `swiftc` is absent, the C# harness prints `SKIP swift-harness` and this is not a pass. It also prints three ids of its own: `delivery-note` (the Swift side of `delivery-noted`), `delete-entry-raw-bytes` (deleting next to CRLF lines and a line cut inside a UTF-8 sequence keeps their bytes), and `task-crlf` (the first name in a CRLF task file). The new context ids are proved by the C# harness. This host does not execute NSWorkspace or a Windows foreground window.
 
 - id: focus-app-shape
   spec: 受け付けた行に、入力開始時のアプリ識別子を書く。ウィンドウタイトルは書かない。

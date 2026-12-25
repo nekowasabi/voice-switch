@@ -10,7 +10,7 @@ The user can drop one calendar day or one utterance without a viewer. Surviving 
 
 ## How to get to it (user POV)
 
-- There is no journal window and no new menu item.
+- There is no journal window and no new menu item. As of 2026-12-26 nothing in either app calls these operations; only the harnesses do.
 - Day deletion removes that day's `yyyy-MM-dd.jsonl`, or the matching lines when `journalDir` is a single `.jsonl` file.
 - Entry deletion removes the line with that `id`.
 - The on-screen history Clear control does not call these operations.
