@@ -36,7 +36,7 @@ check_item_map() {
     base="$(basename "$file")"
     [[ "$base" == "README.md" ]] && continue
     actual="$(grep '^## ' "$file")"
-    [[ "$actual" == "$expected" ]] || die "feature ${base} H2 headings drifted"
+    [[ "$actual" == "$expected" ]] || die "feature ${base} needs exactly these H2 headings, in this order: ${expected//$'\n'/, }"
   done
 }
 

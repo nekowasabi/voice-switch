@@ -33,15 +33,6 @@ Teardown is `$V cleanup`. Run it after a failed drive too.
 $V doctor
 ```
 
-Doctor is read-only. It passes only when all of these are true:
-
-- `dotnet --list-sdks` prints an 8.x SDK.
-- `Sources/voice-switch/WakeSafety.swift` defines `DictationHistory`.
-- `dotnet/VoiceSwitch.Windows.Core/DictationHistory.cs` defines `DictationHistory`.
-- `config.example.json` and `config.example.windows.json` exist.
-- This script is executable.
-- Every id under a feature file's Sub-features heading is an id in [items.md](items.md), and every items.md id appears in some feature file.
-
 Doctor does not require the journal implementation. `drive` does.
 
 ## Drive
@@ -95,17 +86,6 @@ $V cleanup
 ```
 
 Cleanup deletes `/tmp/voice-switch-journal-verify/scratch` only. It does not delete `evidence/`. It does not kill by process name. The harness is foreground, so a failed run leaves no daemon. If a `dotnet` child was started in the background by a broken run, cleanup kills the pid recorded in `evidence/<stamp>/pid.txt` when that file exists and the process is still the harness.
-
-## Helpers
-
-`verify.sh` is the only helper. Invoke it by path, from the repo root:
-
-```sh
-.cursor/skills/verify-dictation-journal/verify.sh doctor
-.cursor/skills/verify-dictation-journal/verify.sh drive
-.cursor/skills/verify-dictation-journal/verify.sh drive append-on-add
-.cursor/skills/verify-dictation-journal/verify.sh cleanup
-```
 
 ## Maintenance
 

@@ -27,10 +27,6 @@ The product surface is a file on disk, not a window. Users reach it by dictating
 - `SKIP windows-acl` and `SKIP wsl-share` mean this host is not Windows (or no WSL share was given). Say those paths are Windows 未検証.
 - Do not report a skipped entry point as verified through a different path.
 
-## Feature entry contract
-
-Each feature file starts with an H1 title and one paragraph. Then exactly four H2 sections, in order: `Sub-features`, `How to get to it (user POV)`, `Driving it with verify-journal`, `Gotchas`.
-
 ## Features
 
 - [Append on accept](./append-on-add.md) covers the history hook, the JSONL fields, and memory expiry leaving the file in place.
