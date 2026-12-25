@@ -35,6 +35,7 @@ check_item_map() {
   for file in "$SKILL_DIR"/features/*.md; do
     base="$(basename "$file")"
     [[ "$base" == "README.md" ]] && continue
+    [[ "$(head -n 1 "$file")" == "# "* ]] || die "feature ${base} needs an H1 title on its first line"
     actual="$(grep '^## ' "$file")"
     [[ "$actual" == "$expected" ]] || die "feature ${base} needs exactly these H2 headings, in this order: ${expected//$'\n'/, }"
   done
