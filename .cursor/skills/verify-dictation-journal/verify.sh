@@ -71,8 +71,8 @@ cleanup() {
       [[ -f "$pidfile" ]] || continue
       pid="$(tr -cd '0-9' <"$pidfile" || true)"
       # Only the harness we started, and only if the pid is still that harness.
-      if [[ -n "$pid" ]] && ps -p "$pid" -o command= | grep -q 'JournalTests'; then
-        kill "$pid" 2>/dev/null || true
+      if [[ -n "$pid" ]] && ps -p "$pid" -o command= | grep -q 'JournalTests' && kill "$pid"; then
+        printf 'cleanup: stopped harness %s\n' "$pid"
       fi
     done
   fi
