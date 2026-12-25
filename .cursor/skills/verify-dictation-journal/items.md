@@ -2,20 +2,21 @@
 
 Source: https://github.com/nekowasabi/voice-switch/issues/49
 
-Each id is one mechanical check. The harness prints `PASS <id>` or `FAIL <id>`. `SKIP swift-harness` and `SKIP windows-acl` are the only allowed skips on this Linux host.
+Each id is one mechanical check. The harness prints `PASS <id>` or `FAIL <id>`. `SKIP swift-harness`, `SKIP windows-acl` and `SKIP wsl-share` are the only allowed skips, on a host that cannot run them.
 
-Normative record. One JSON object per line, UTF-8, no BOM, `\n` only. Keys always present, in this order. `focusApp` and `taskchute` are JSON `null` when unknown. They are never omitted on a line this version writes. Old lines stay as they were. Do not rewrite them.
+Normative record. One JSON object per line, UTF-8, no BOM, `\n` only. Keys always present, in this order. `delivery`, `focusApp` and `taskchute` are JSON `null` when unknown. They are never omitted on a line this version writes. Old lines stay as they were. Do not rewrite them.
 
 ```json
-{"id":"00000000-0000-0000-0000-000000000000","timestamp":"2026-10-24T14:24:00.0000000+09:00","text":"メモ","origin":"ウェイク","endReason":"Silence","recordingSeconds":1.25,"schemaVersion":1,"focusApp":{"name":"Ghostty","bundleId":"com.mitchellh.ghostty","exe":null,"pid":4242},"taskchute":{"name":"メール","id":"abc","startedAt":"2026-10-30T09:00:00+09:00","source":"file","readAt":"2026-10-24T14:24:00.0000000+09:00"}}
+{"id":"00000000-0000-0000-0000-000000000000","timestamp":"2026-10-24T14:24:00.0000000+09:00","text":"メモ","origin":"ウェイク","delivery":"paste","endReason":"Silence","recordingSeconds":1.25,"schemaVersion":1,"focusApp":{"name":"Ghostty","bundleId":"com.mitchellh.ghostty","exe":null,"pid":4242},"taskchute":{"name":"メール","id":"abc","startedAt":"2026-10-30T09:00:00+09:00","source":"file","readAt":"2026-10-24T14:24:00.0000000+09:00"}}
 ```
 
 - `id` is the history entry id, lowercase `8-4-4-4-12`.
 - `timestamp` is ISO 8601 with a timezone. A numeric offset or `Z` both qualify. Production stamps local time with its offset.
 - `origin` is `自動`, `ウェイク`, or `手動`.
+- `delivery` is `paste`, `sticky`, `pane`, `action`, or `history`: where the handoff meant to send the text. JSON `null` when nothing was noted. `scripts/journal_triage.py` lists only `history`, null, and rows without the key.
 - `endReason` is the key for 終了理由. The issue does not name this key. The value is the finish token the caller already has (`Silence`, `FinishCommand`, `StandaloneStop`, `MaximumDuration`, or the same strings the session log already uses), or JSON `null` when Add was not given one. Do not add a `FinishReason` case for the journal.
 - `recordingSeconds` is the key for 録音秒数. The issue does not name this key. The value is a JSON number of seconds, or JSON `null` when Add was not given one.
-- `schemaVersion` stays the integer `1`. The two new keys are additive. A reader that looks up keys by name still accepts a line. Nothing in this repo branches on the integer. Old lines have no `focusApp` key. New lines always have the key. That presence is the marker. Do not bump the integer, and do not rewrite old lines to add nulls.
+- `schemaVersion` stays the integer `1`. `delivery`, `focusApp` and `taskchute` were added later and are additive. A reader that looks up keys by name still accepts a line. Nothing in this repo branches on the integer. Old lines may lack these keys. New lines always have them. That presence is the marker. Do not bump the integer, and do not rewrite old lines to add nulls.
 - `focusApp` is JSON `null`, or an object with keys `name`, `bundleId`, `exe`, `pid` in that order. `name`, `bundleId`, and `exe` are strings or JSON `null`. `pid` is a positive JSON number or JSON `null`. `pid` of 0 or less is stored as JSON `null`. If all four values are null, store JSON `null` for `focusApp`, not an object of nulls. Mac fills `name` from `localizedName` and `bundleId` from `bundleIdentifier`, and leaves `exe` null. Windows fills `name` and `exe` from `Process.ProcessName` (no directory, and no `.exe` suffix added) and leaves `bundleId` null. There is no window title and no full executable path.
 - `taskchute` is JSON `null`, or an object with keys `name`, `id`, `startedAt`, `source`, `readAt` in that order. `source` is the string `file`. `readAt` is the same string as `timestamp` on that line. `name` and `id` are strings or JSON `null`. `startedAt` is the file's string copied unchanged, or JSON `null`. Write the object only when `name` or `id` is a non-empty string. A numeric JSON `id` is stored as its decimal string.
 
@@ -52,8 +53,16 @@ The daily file name is the calendar date of that timestamp in its own offset (`2
   pass: A path ending in `.jsonl` (any case) appends to that file and creates no dated sibling. A path that does not end in `.jsonl` is a directory.
 
 - id: fields
-  spec: 項目は id、timestamp（ISO 8601、タイムゾーンつき）、text、origin、終了理由、録音秒数、schemaVersion、focusApp、taskchute。
-  pass: The line has exactly those nine keys, in the order of the normative record. timestamp matches an ISO 8601 instant with `Z` or a numeric offset. schemaVersion is 1. focusApp and taskchute are present. Each is JSON null or the object defined above. A text containing a quote and a newline round-trips as one physical line.
+  spec: 項目は id、timestamp（ISO 8601、タイムゾーンつき）、text、origin、delivery、終了理由、録音秒数、schemaVersion、focusApp、taskchute。
+  pass: The line has exactly those ten keys, in the order of the normative record. timestamp matches an ISO 8601 instant with `Z` or a numeric offset. schemaVersion is 1. focusApp and taskchute are present. Each is JSON null or the object defined above. A text containing a quote and a newline round-trips as one physical line.
+
+- id: delivery-noted
+  spec: 追記時に決まっている配送先を行に残す。
+  pass: After `JournalNotes.Note(id, delivery: …)` and a later note without a delivery, Add writes that delivery in lower case. Without a note it writes JSON null.
+
+- id: journal-contract
+  spec: 書き手が残した行を、振り分けの読み手が読める。
+  pass: Rows written by the C# writer for tests/journal/contract.json are listed by `scripts/journal_triage.py` exactly when the table says.
 
 - id: origin-automatic
   spec: origin は自動／ウェイク／手動。
@@ -73,7 +82,7 @@ The daily file name is the calendar date of that timestamp in its own offset (`2
 
 - id: expand-localappdata
   spec: %LOCALAPPDATA% の展開は recordingsDir と同様。
-  pass: `%LOCALAPPDATA%\voice-switch\journal` expands with `WindowsPaths.ExpandPath`. Swift on Windows uses the same `%VAR%` replacement.
+  pass: `%LOCALAPPDATA%\voice-switch\journal` expands with `WindowsPaths.ExpandPath`. The Swift build is macOS only and has no `%VAR%` expansion.
 
 - id: default-mac
   spec: 既定は ~/Library/Application Support/voice-switch/journal/
@@ -109,7 +118,11 @@ The daily file name is the calendar date of that timestamp in its own offset (`2
 
 - id: windows-acl
   spec: Windows は mode 復元ストアと同じく、現在ユーザーだけの ACL。
-  pass: On Windows, the directory DACL is protected and grants the current user full control without inherited rules. This host prints `SKIP windows-acl` unless `OperatingSystem.IsWindows()` is true.
+  pass: On Windows, the directory DACL is protected and grants the current user full control without inherited rules. Any other host prints `SKIP windows-acl`.
+
+- id: wsl-share
+  spec: Windows の権限を付けられない保存先（\\wsl.localhost）でも発話を書く。
+  pass: On Windows with `VOICE_SWITCH_JOURNAL_WSL_DIR` set, two appends land in that share, the missing ACL is logged once, and nothing falls back to the default. Otherwise the harness prints `SKIP wsl-share`.
 
 - id: append-only
   spec: JSONL は末尾追記だけ。アプリが落ちても既存分が壊れない。原文は書き換えない。

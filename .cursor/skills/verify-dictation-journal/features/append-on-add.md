@@ -6,7 +6,9 @@ When dictation keeps an utterance, the same text is appended to the journal. Cle
 
 - `history-hook` appends one JSONL line when Add accepts the utterance.
 - `rejected-add-skips-journal` writes nothing when Add returns false.
-- `fields` writes the seven required keys, with origin and an offset timestamp.
+- `fields` writes the ten required keys, with origin and an offset timestamp.
+- `delivery-noted` writes where the handoff meant to send the text, or null when nothing was noted.
+- `journal-contract` leaves rows that the triage CLI lists exactly when tests/journal/contract.json says.
 - `origin-automatic` stores `自動`.
 - `origin-wake` stores `ウェイク`.
 - `origin-manual` stores `手動`.
@@ -34,6 +36,7 @@ Preconditions:
 - **Reject an utterance.** The same run covers blank text, overlong text, duplicate ids, a stale generation, and a rejected automatic transcript. Stdout contains `PASS rejected-add-skips-journal`.
 - **Classify origin.** The same run covers automatic, wake, and manual. Stdout contains `PASS origin-automatic`, `PASS origin-wake`, and `PASS origin-manual`.
 - **Keep memory rules.** The same run checks capacity, retention, Clear, and eviction. Stdout contains `PASS memory-bounds`, `PASS memory-clear-keeps-journal`, and `PASS memory-evict-keeps-journal`.
+- **Destination.** Stdout contains `PASS delivery-noted` and `PASS journal-contract`. The second one runs `scripts/journal_triage.py`, so it needs Python 3.11 or later on `PATH`.
 - **Text only.** Stdout contains `PASS text-only`.
 - **Proof.** The evidence directory named in the script output holds `stdout.txt` with those PASS lines and `exitcode.txt` containing `0`.
 

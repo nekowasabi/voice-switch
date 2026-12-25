@@ -9,7 +9,8 @@ The journal only appends. A crash may leave a partial last line and must not dam
 - `no-symlink` falls back when the target is a symlink.
 - `perms-unix` sets 0700 on the directory and 0600 on the file.
 - `perms-leaf-only` does not chmod the parent.
-- `windows-acl` is the Windows DACL. This Linux host skips it.
+- `windows-acl` is the Windows DACL. Any other host skips it.
+- `wsl-share` appends to a journal on a WSL share, which refuses Windows ACLs. It runs only on Windows with the environment variable VOICE_SWITCH_JOURNAL_WSL_DIR set.
 - `no-ui` adds no viewer.
 - `swift-harness` runs the Swift twin when the compiler exists.
 
@@ -29,10 +30,10 @@ Preconditions:
 - **Append only.** Run `.cursor/skills/verify-dictation-journal/verify.sh drive durability-permissions`. Stdout contains `PASS append-only` and `PASS immutable-text`.
 - **Symlink.** The same run contains `PASS no-symlink`.
 - **Modes.** The same run contains `PASS perms-unix` and `PASS perms-leaf-only`.
-- **Windows ACL.** On this host stdout contains `SKIP windows-acl`. That line is not a pass.
+- **Windows ACL and WSL share.** Off Windows, stdout contains `SKIP windows-acl` and `SKIP wsl-share`. Those lines are not a pass.
 - **No viewer.** The same run contains `PASS no-ui`.
-- **Swift.** If `swiftc` is missing, stdout contains `SKIP swift-harness`. That line is not a pass.
-- **Proof.** `stdout.txt` and `exitcode.txt` are in the evidence directory. `exitcode.txt` is `0` only when every required id passed. The two SKIP lines may be present.
+- **Swift.** On a Mac, stdout contains the Swift twin's `PASS` lines and `PASS swift-harness`. If `swiftc` is missing, it contains `SKIP swift-harness`. That line is not a pass.
+- **Proof.** `stdout.txt` and `exitcode.txt` are in the evidence directory. `exitcode.txt` is `0` only when every required id passed. The three SKIP lines may be present.
 
 ## Gotchas
 

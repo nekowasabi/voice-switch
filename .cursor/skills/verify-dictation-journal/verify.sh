@@ -15,25 +15,20 @@ fi
 die() { printf 'verify: fail: %s\n' "$1" >&2; exit 1; }
 
 check_item_map() {
-  local items="$SKILL_DIR/items.md"
-  local id file base
-  local -A known=() listed=()
-  while IFS= read -r id; do
-    [[ -n "$id" ]] || continue
-    known["$id"]=1
-  done < <(sed -n 's/^- id: \([a-z0-9-]*\)$/\1/p' "$items")
-  [[ ${#known[@]} -gt 0 ]] || die "items.md listed no ids"
+  local id file base known listed=""
+  known="$(item_ids)"
+  [[ -n "$known" ]] || die "items.md listed no ids"
   for file in "$SKILL_DIR"/features/*.md; do
     base="$(basename "$file" .md)"
     [[ "$base" == "README" ]] && continue
     while IFS= read -r id; do
       [[ -n "$id" ]] || continue
-      [[ -n "${known[$id]+x}" ]] || die "feature ${base} lists ${id} which is not in items.md"
-      listed["$id"]=1
+      grep -qx "$id" <<<"$known" || die "feature ${base} lists ${id} which is not in items.md"
+      listed+="$id"$'\n'
     done < <(feature_ids "$base")
   done
-  for id in "${!known[@]}"; do
-    [[ -n "${listed[$id]+x}" ]] || die "items.md id ${id} is not in any feature file"
+  for id in $known; do
+    grep -qx "$id" <<<"$listed" || die "items.md id ${id} is not in any feature file"
   done
   local expected actual
   expected=$'## Sub-features\n## How to get to it (user POV)\n## Driving it with verify-journal\n## Gotchas'
@@ -44,6 +39,9 @@ check_item_map() {
     [[ "$actual" == "$expected" ]] || die "feature ${base} H2 headings drifted"
   done
 }
+
+# Why: macOS ships bash 3.2, which has no associative arrays.
+item_ids() { sed -n 's/^- id: \([a-z0-9-]*\)$/\1/p' "$SKILL_DIR/items.md"; }
 
 doctor() {
   check_item_map
@@ -63,9 +61,7 @@ doctor() {
   else
     printf 'doctor: swiftc absent (swift-harness will SKIP, Mac 未検証)\n'
   fi
-  if [[ "$(uname -s)" == "Linux" ]]; then
-    printf 'doctor: host linux (windows-acl will SKIP, Windows ACL 未検証)\n'
-  fi
+  printf 'doctor: host %s (off Windows, windows-acl and wsl-share SKIP, 未検証)\n' "$(uname -s)"
 }
 
 cleanup() {
@@ -74,11 +70,9 @@ cleanup() {
     for pidfile in "$BASE"/evidence/*/pid.txt; do
       [[ -f "$pidfile" ]] || continue
       pid="$(tr -cd '0-9' <"$pidfile" || true)"
-      if [[ -n "$pid" ]] && [[ -d "/proc/$pid" ]]; then
-        # Only the harness we started, and only if it is still dotnet.
-        if tr '\0' ' ' <"/proc/$pid/cmdline" | grep -q 'JournalTests'; then
-          kill "$pid" 2>/dev/null || true
-        fi
+      # Only the harness we started, and only if the pid is still that harness.
+      if [[ -n "$pid" ]] && ps -p "$pid" -o command= | grep -q 'JournalTests'; then
+        kill "$pid" 2>/dev/null || true
       fi
     done
   fi
@@ -134,7 +128,7 @@ drive() {
   require_passes "$evidence" "$feature" "$code"
 }
 
-# Every requested id must print PASS. The two host skips are the only exception.
+# Every requested id must print PASS. The three host skips are the only exception.
 require_passes() {
   local evidence="$1"
   local feature="$2"
@@ -150,13 +144,13 @@ require_passes() {
     while IFS= read -r id; do
       [[ -n "$id" ]] || continue
       want+=("$id")
-    done < <(sed -n 's/^- id: \([a-z0-9-]*\)$/\1/p' "$SKILL_DIR/items.md")
+    done < <(item_ids)
   fi
   for id in "${want[@]}"; do
     if grep -qx "PASS ${id}" "$evidence/stdout.txt"; then
       continue
     fi
-    if [[ "$id" == "swift-harness" || "$id" == "windows-acl" ]] && grep -qx "SKIP ${id}" "$evidence/stdout.txt"; then
+    if [[ "$id" == "swift-harness" || "$id" == "windows-acl" || "$id" == "wsl-share" ]] && grep -qx "SKIP ${id}" "$evidence/stdout.txt"; then
       continue
     fi
     missing+=("$id")
