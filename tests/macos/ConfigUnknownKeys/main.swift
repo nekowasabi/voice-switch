@@ -187,4 +187,29 @@ expect(unknownLines(twice).count == 1, "a duplicated typo key warns once \(unkno
 let computed = check(data(setting(json("config.example.json"), "dictation.noWakeWord.enabled", true)))
 expect(computed?.contains("dictation.noWakeWord.enabled") == true, "--check names dictation.noWakeWord.enabled (\(computed ?? "passed"))")
 
+// 11. A timing out of range still loads, is pulled to the nearest end of 0...one day, and is named in the log.
+// Past that the sample arithmetic traps: -1 and 1e300 for maxSeconds, 1e15 ms elsewhere.
+func timings(_ raw: Data) -> [Double?] {
+    let path = scratch + "/timings.json"
+    FileManager.default.createFile(atPath: path, contents: raw)
+    guard let c = (try? ConfigFile(path: path, strict: true))?.cfg else { return [] }
+    let ms = [c.hangoverMs, c.prerollMs, c.minSpeechMs, c.earlyWakeMs, c.dictation?.startTimeoutMs, c.dictation?.noWakeWord?.minHandoffMs]
+    return [c.maxSeconds, c.dictation?.maxSeconds] + ms.map { $0.map(Double.init) }
+}
+let timingKeys = ["maxSeconds", "dictation.maxSeconds", "hangoverMs", "prerollMs", "minSpeechMs", "earlyWakeMs",
+                  "dictation.startTimeoutMs", "dictation.noWakeWord.minHandoffMs"]
+func timed(_ seconds: Double, _ ms: Int) -> Data {
+    data(timingKeys.reduce(json("config.example.json")) { setting($0, $1, $1.hasSuffix("Seconds") ? seconds as Any : ms as Any) })
+}
+for (seconds, ms, wantSeconds, wantMs) in [(-1.0, -1, 0.0, 0.0), (1e300, Int.max, 86_400, 86_400_000), (-1e300, Int.min, 0, 0)] {
+    let got = timings(timed(seconds, ms)), logged = launch(timed(seconds, ms)) ?? []
+    expect(got == [wantSeconds, wantSeconds] + Array(repeating: wantMs, count: 6), "timings \(seconds) and \(ms) are clamped \(got)")
+    expect(timingKeys.allSatisfy { key in logged.filter { $0.contains("config warning: \(key) ") }.count == 1 }, "each clamped timing is named once")
+}
+for (seconds, ms) in [(0.0, 0), (2.5, 300), (86_400, 86_400_000)] {
+    expect(timings(timed(seconds, ms)) == [seconds, seconds] + Array(repeating: Double(ms), count: 6), "timings \(seconds) and \(ms) are kept")
+    expect((launch(timed(seconds, ms)) ?? []).allSatisfy { !$0.contains("out of range") }, "timings \(seconds) and \(ms) log no range warning")
+}
+expect(timings(Data(#"{"wakeWords":["a"],"command":"true"}"#.utf8)) == Array(repeating: nil, count: 8), "absent timings stay absent")
+
 exit(failures == 0 ? 0 : 1)

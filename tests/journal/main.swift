@@ -119,6 +119,27 @@ if deleter.deleteEntry(drop),
     pass("delete-entry")
 } else { fail("delete-entry", "survivor changed") }
 
+// A journal edited on Windows has CRLF ends, and a crash can cut a line inside a UTF-8 sequence.
+let rawDir = scratch + "/delete-raw"
+let rawJournal = DictationJournal.open(rawDir, fallback: scratch + "/delete-raw-fb") { _ in }
+let rawFile = URL(fileURLWithPath: rawDir + "/" + day + ".jsonl")
+let rawDrop = UUID()
+record(rawJournal, "drop", id: rawDrop)
+let dropped = try Data(contentsOf: rawFile).dropLast()
+let survivors = [Data("{\"id\":\"a\"}\r".utf8), Data("{\"id\":\"b\",\"text\":\"".utf8) + Data([0xE3, 0x81]), Data("{\"id\":\"c\"}\r".utf8)]
+func lines(_ rows: [Data]) -> Data { rows.reduce(into: Data()) { $0 += $1 + Data([10]) } }
+try lines([survivors[0], dropped + Data([13]), survivors[1], survivors[2]]).write(to: rawFile)
+if rawJournal.deleteEntry(rawDrop), try Data(contentsOf: rawFile) == lines(survivors) { pass("delete-entry-raw-bytes") }
+else { fail("delete-entry-raw-bytes", "survivor changed or row kept") }
+
+let crlfTask = scratch + "/task-crlf.txt"
+try Data("\r\nTask A\r\nnote\r\n".utf8).write(to: URL(fileURLWithPath: crlfTask))
+let crlfDir = scratch + "/task-crlf"
+record(DictationJournal.open(crlfDir, fallback: scratch + "/task-crlf-fb", journalTaskFile: crlfTask) { _ in }, "x")
+let crlfRow = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: crlfDir + "/" + day + ".jsonl"))) as? [String: Any]
+let crlfName = (crlfRow?["taskchute"] as? [String: Any])?["name"] as? String
+if crlfName == "Task A" { pass("task-crlf") } else { fail("task-crlf", crlfName.debugDescription) }
+
 let dayDir = scratch + "/day"
 let dayJournal = DictationJournal.open(dayDir, fallback: scratch + "/day-fb") { _ in }
 record(dayJournal, "today")

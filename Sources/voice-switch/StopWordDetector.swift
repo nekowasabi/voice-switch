@@ -142,7 +142,8 @@ public struct TranscriptStopWordDetector: StopWordDetector {
             confidence: confidence,
             source: source,
             before: normalize(t.runs[..<idx].map(\.text).joined()),
-            secondLetter: t.runs[(idx + 1)...].first { !normalize($0.text).isEmpty }?.start.map { max(startSample, Int(($0 * rate).rounded())) }
+            secondLetter: t.runs[(idx + 1)...].first { !normalize($0.text).isEmpty }?.start
+                .flatMap { $0 >= start && $0 < Double(sampleCount) / rate ? Int(($0 * rate).rounded()) : nil }
         )
     }
 }

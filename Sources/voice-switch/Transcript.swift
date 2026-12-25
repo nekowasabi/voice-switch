@@ -76,7 +76,8 @@ public func stopWordStart(_ t: Transcript, stopWords: [String]) -> Double? {
     guard let i = stopWordIndex(t, stopWords: stopWords) else { return nil }
     guard i > 0 else { return 0 }
     guard let start = t.runs[i].start, start.isFinite, start >= 0 else { return nil }
-    return max(start, t.runs[i - 1].end ?? 0)
+    let begin = max(start, t.runs[i - 1].end ?? 0)
+    return begin.isFinite ? begin : nil
 }
 
 public func hasUnclosedQuote(_ text: String) -> Bool {
@@ -159,7 +160,8 @@ public func textBeforeStop(_ text: String, words: [String]) -> String? {
 public func withoutSpokenStop(_ text: String, words: [String], after before: String = "") -> String {
     let separators = CharacterSet(charactersIn: "、,").union(.whitespacesAndNewlines)
     let text = stopWordRemainder(text, words: words, after: before).map { text[..<$0].trimmingCharacters(in: separators) } ?? text
-    let forms = words.filter { !$0.isEmpty }.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
+    // Why: a word of marks alone overlaps the separators below, and the regex then takes exponential time.
+    let forms = words.filter { !normalize($0).isEmpty }.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
     guard !forms.isEmpty,
           let said = text.range(of: "(?:(?:\(forms.joined(separator: "|")))[\\s、。,.!?！？]*)+$", options: [.regularExpression, .caseInsensitive]) else { return text }
     let body = text[..<said.lowerBound]
