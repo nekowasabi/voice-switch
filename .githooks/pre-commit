@@ -1,0 +1,7 @@
+#!/bin/sh
+# Lint only, and at commit, so a push never waits. Tests and TLA+ models run by hand while implementing: see BUILD.md.
+# Why: git exports these to the hook, and SwiftPM's own git calls would act on this repository through them.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+# Why: non-interactive shells (git GUIs, `!` in Claude Code) never run mise activate, so shellcheck from mise.toml is not on PATH.
+if command -v mise >/dev/null 2>&1; then exec mise exec -- sh tests/lint/ratchet.sh; fi
+exec sh tests/lint/ratchet.sh

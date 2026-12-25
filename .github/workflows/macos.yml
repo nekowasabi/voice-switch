@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 45
     env:
       # Why: the same Xcode (27.1, Swift 6.4) as the dev Mac, so tests/lint/swift-baseline.txt matches on both and
-      # the pre-push ratchet checks Swift on the version CI does. Bump this pin and the baseline together.
+      # the pre-commit ratchet checks Swift on the version CI does. Bump this pin and the baseline together.
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7

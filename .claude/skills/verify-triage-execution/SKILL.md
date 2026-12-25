@@ -85,7 +85,7 @@ sh tests/check.sh
 Before a PR only (minutes; they prove the checks still bite and drive the real binary):
 
 ```sh
-CHECK_FULL=1 sh tests/check.sh                                  # every check plus the TLA+ models, this one included (local only; the pre-push hook runs it)
+CHECK_FULL=1 sh tests/check.sh                                  # every check plus the TLA+ models, this one included (local only; no hook runs it)
 sh .claude/skills/verify-triage-execution/check.sh risk          # must print only FAIL StrictNoWrongExecution
 sh .claude/skills/verify-triage-execution/mutants.sh
 sh .claude/skills/verify-triage-execution/code-mutants.sh
