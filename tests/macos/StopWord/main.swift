@@ -582,6 +582,17 @@ func checkDetectorBoundary() {
     check(TranscriptStopWordDetector.detect(transcript: zeroDur, words: ["ストップ"], sampleCount: 12800, window: true, clipped: false, allowZeroDurationTail: true)?.word == "ストップ",
           "allowZeroDurationTail true accepts zero-duration final run with 0 ms trailing silence")
 
+    for second in [Double.nan, .infinity, -.infinity, 1e300] {
+        let bad = Transcript(runs: [("本文", 0.0, 0.5), ("ス", 0.6, 0.7), ("ト", second, second), ("ップ", 0.8, 0.9)])
+        let detection = TranscriptStopWordDetector.detect(transcript: bad, words: ["ストップ"], sampleCount: 16000, window: false, clipped: false)
+        check(detection?.startSample == 9600 && detection?.secondLetter == 9600, "a second letter at \(second) falls back to the start")
+    }
+    let endless = Transcript(runs: [("。", 0.0, .infinity), ("ストップ", 0.5, 0.9)])
+    check(stopWordStart(endless, stopWords: ["ストップ"]) == nil, "stopWordStart is never infinite")
+    let marks = "あ" + String(repeating: "。", count: 24) + "x"
+    let began = Date()
+    check(withoutSpokenStop(marks, words: ["。"]) == marks && Date().timeIntervalSince(began) < 1, "a stop word of marks alone matches nothing, quickly")
+
     struct FixedDetector: StopWordDetector {
         let id: String
         let result: StopDetection?
