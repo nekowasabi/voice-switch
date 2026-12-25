@@ -223,25 +223,25 @@ public final class DictationJournal {
     private func filter(_ path: String, remove: (String) -> Bool) -> Bool {
         let fm = FileManager.default
         if !fm.fileExists(atPath: path) || Self.isSymlink(path) { return false }
-        guard let raw = fm.contents(atPath: path), let text = String(data: raw, encoding: .utf8) else { return false }
-        let pieces = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var keep: [String] = []
+        guard let raw = fm.contents(atPath: path) else { return false }
+        // Why: split bytes, not text. "\r\n" is one Character, and a line cut inside a character fails the decode of the whole file.
+        let pieces = raw.split(separator: 10, omittingEmptySubsequences: false)
+        var next = Data()
         var removed = false
         for (index, piece) in pieces.enumerated() {
             let last = index == pieces.count - 1
             if piece.isEmpty && last { continue }
-            if remove(piece) {
+            if remove(String(decoding: piece, as: UTF8.self)) {
                 removed = true
                 continue
             }
-            keep.append(piece)
+            next += piece + [10]
         }
         if !removed { return false }
-        if keep.isEmpty {
+        if next.isEmpty {
             try? fm.removeItem(atPath: path)
             return true
         }
-        let next = Data((keep.joined(separator: "\n") + "\n").utf8)
         let temp = path + ".tmp"
         do {
             try next.write(to: URL(fileURLWithPath: temp))
@@ -305,7 +305,7 @@ public final class DictationJournal {
         }
         guard let head = first else { return nil }
         if head == "{" { return parseTaskJson(payload) }
-        for piece in text.split(separator: "\n", omittingEmptySubsequences: false) {
+        for piece in text.split(whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
             let name = piece.trimmingCharacters(in: .whitespacesAndNewlines)
             if !name.isEmpty { return (name, nil, nil) }
         }
