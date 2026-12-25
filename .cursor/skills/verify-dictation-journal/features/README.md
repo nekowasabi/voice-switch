@@ -24,12 +24,8 @@ The product surface is a file on disk, not a window. Users reach it by dictating
 - Capture the Add and the file bytes, not only the exit code.
 - Record the feature id and the evidence directory with every artifact.
 - `SKIP swift-harness` means the Swift compiler was not on PATH. Say Mac 未検証.
-- `SKIP windows-acl` means this host is not Windows. Say the ACL path is Windows 未検証.
+- `SKIP windows-acl` and `SKIP wsl-share` mean this host is not Windows (or no WSL share was given). Say those paths are Windows 未検証.
 - Do not report a skipped entry point as verified through a different path.
-
-## Feature entry contract
-
-Each feature file starts with an H1 title and one paragraph. Then exactly four H2 sections, in order: `Sub-features`, `How to get to it (user POV)`, `Driving it with verify-journal`, `Gotchas`.
 
 ## Features
 

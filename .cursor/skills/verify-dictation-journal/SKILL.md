@@ -12,7 +12,7 @@ voice-switch is a menu-bar app on macOS and a tray app on Windows. Issue #49 add
 
 This harness does not launch the tray or the menu-bar app. Those need a Mac or a Windows desktop, a microphone, and Superwhisper. The production hook under test is `DictationHistory.Add` / `DictationHistory.add` plus `ConfigLoader` / `Platform.expandPath`. The same types the app calls are what the harness calls.
 
-A Linux run is a stand-in. It executes the C# core. It does not boot macOS, so the Swift binary is compiled only when `swiftc` is on `PATH`. It does not apply a Windows ACL. Those two gaps stay unverified until a run on the real machine. Do not report them as passed.
+On a Mac, `drive` runs the C# core and compiles the Swift twin (`swift-harness`). Without `swiftc` on `PATH` the Swift side is skipped. Off Windows, the ACL and the WSL share are skipped. A skipped gap stays unverified until a run on the real machine. Do not report it as passed.
 
 ## Launch
 
@@ -23,7 +23,7 @@ V=.cursor/skills/verify-dictation-journal/verify.sh
 $V doctor
 ```
 
-Ready means stdout contains `doctor: ready`. The script uses `$HOME/.dotnet` when `dotnet` is not already on `PATH`. It does not start the user's installed voice-switch, and it does not read `~/.config/voice-switch/config.json`.
+Ready means stdout contains `doctor: ready`. The script uses `$HOME/.dotnet` when `dotnet` is not already on `PATH`. Where dotnet and Python come from `mise.toml`, run every command here as `mise exec -- $V …`. It does not start the user's installed voice-switch, and it does not read `~/.config/voice-switch/config.json`.
 
 Teardown is `$V cleanup`. Run it after a failed drive too.
 
@@ -32,15 +32,6 @@ Teardown is `$V cleanup`. Run it after a failed drive too.
 ```sh
 $V doctor
 ```
-
-Doctor is read-only. It passes only when all of these are true:
-
-- `dotnet --list-sdks` prints an 8.x SDK.
-- `Sources/voice-switch/WakeSafety.swift` defines `DictationHistory`.
-- `dotnet/VoiceSwitch.Windows.Core/DictationHistory.cs` defines `DictationHistory`.
-- `config.example.json` and `config.example.windows.json` exist.
-- This script is executable.
-- Every id under a feature file's Sub-features heading is an id in [items.md](items.md), and every items.md id appears in some feature file.
 
 Doctor does not require the journal implementation. `drive` does.
 
@@ -51,15 +42,15 @@ $V drive
 $V drive append-on-add
 ```
 
-`drive` with no argument runs every id in [items.md](items.md). `drive <feature>` runs the ids listed in that feature file. After the harness exits, this script checks stdout. Every requested id needs a `PASS <id>` line. `SKIP swift-harness` and `SKIP windows-acl` are the only lines that satisfy an id without `PASS`. Any other missing id exits 1 even when the harness exit code is 0. The harness is:
+`drive` with no argument runs every id in [items.md](items.md). `drive <feature>` runs the ids listed in that feature file. After the harness exits, this script checks stdout. Every requested id needs a `PASS <id>` line. `SKIP swift-harness`, `SKIP windows-acl` and `SKIP wsl-share` are the only lines that satisfy an id without `PASS`. Any other missing id exits 1 even when the harness exit code is 0. The harness is:
 
 ```sh
-dotnet run --project tests/journal/JournalTests.csproj -c Release --no-restore -- <repo-root>
+dotnet run --project tests/journal/JournalTests.csproj -c Release -- <repo-root> <scratch> [ids]
 ```
 
-`verify.sh` restores before that run. The test process is one-shot. Its stdout is the proof. A passing id is a line `PASS <id>`. A gap this host cannot execute is `SKIP <id> <reason>`. Any other id, a missing id, or a non-zero exit is a failure. Do not treat `SKIP swift-harness` or `SKIP windows-acl` as a pass.
+The test process is one-shot. Its stdout is the proof. `swift-harness` also prints the Swift side's own `PASS` lines, some with ids that are not in items.md. A missing id or a non-zero exit is a failure. A `SKIP` is not a pass.
 
-The feature argument selects a subset. The exit code is still 0 only when every selected required id printed `PASS` and the only skips are the two host skips above.
+The feature argument selects a subset. The exit code is still 0 only when every selected required id printed `PASS` and the only skips are the three host skips above.
 
 Scratch files go under `/tmp/voice-switch-journal-verify/scratch/<run-id>/`. The tests must not write `~/Library` or `%LOCALAPPDATA%`.
 
@@ -95,17 +86,6 @@ $V cleanup
 ```
 
 Cleanup deletes `/tmp/voice-switch-journal-verify/scratch` only. It does not delete `evidence/`. It does not kill by process name. The harness is foreground, so a failed run leaves no daemon. If a `dotnet` child was started in the background by a broken run, cleanup kills the pid recorded in `evidence/<stamp>/pid.txt` when that file exists and the process is still the harness.
-
-## Helpers
-
-`verify.sh` is the only helper. Invoke it by path, from the repo root:
-
-```sh
-.cursor/skills/verify-dictation-journal/verify.sh doctor
-.cursor/skills/verify-dictation-journal/verify.sh drive
-.cursor/skills/verify-dictation-journal/verify.sh drive append-on-add
-.cursor/skills/verify-dictation-journal/verify.sh cleanup
-```
 
 ## Maintenance
 

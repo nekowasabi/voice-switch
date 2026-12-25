@@ -1,6 +1,6 @@
 ---
 name: verify-journal-append
-description: Bounded-exhaustive check (real Swift code, every order of up to 4 steps) that the macOS dictation journal keeps every utterance DictationHistory accepted exactly once on disk, never rewrites bytes already written, keeps each line a whole JSON record even after a crash cut a line, keeps each record's delivery value, and logs a line whenever it falls back to the default directory; plus an exhaustive check (real script, every input combination, HTTP replaced) that the triage CLI scripts/journal_triage.py lists the right rows, decides each row by the truth table of docs/journal-triage-design.md (never filler on an error or without Jev), sends only the table's state with the right previous utterances, reuses cached answers until the question wording changes, drops cache lines of deleted ids, and labels, evaluates and tunes thresholds offline. Use when a change touches DictationJournal.open / record / write / appendLine / deleteEntry / filter / noteFailure / line in Sources/voice-switch/DictationJournal.swift, DictationHistory.add in Sources/voice-switch/WakeSafety.swift, scripts/journal_triage.py, Resources/triage_questions.json, tests/parity/fixtures/triage_decide.json or triage_state.json, and before claiming a journal or triage bug fixed.
+description: Bounded-exhaustive check (real Swift code, every order of up to 4 steps) that the macOS dictation journal keeps every utterance DictationHistory accepted exactly once on disk, never rewrites bytes already written, keeps each line a whole JSON record even after a crash cut a line, keeps each record's delivery value, deletes exactly the line it was asked to and leaves every other line's bytes alone, and logs a line whenever it falls back to the default directory; plus an exhaustive check (real script, every input combination, HTTP replaced) that the triage CLI scripts/journal_triage.py lists the right rows, decides each row by the truth table of docs/journal-triage-design.md (never filler on an error or without Jev), sends only the table's state with the right previous utterances, reuses cached answers until the question wording changes, drops cache lines of deleted ids, and labels, evaluates and tunes thresholds offline. Use when a change touches DictationJournal.open / record / write / appendLine / deleteEntry / filter / noteFailure / line in Sources/voice-switch/DictationJournal.swift, DictationHistory.add in Sources/voice-switch/WakeSafety.swift, scripts/journal_triage.py, Resources/triage_questions.json, tests/parity/fixtures/triage_decide.json or triage_state.json, and before claiming a journal or triage bug fixed.
 ---
 
 # verify-journal-append
@@ -15,7 +15,7 @@ description: Bounded-exhaustive check (real Swift code, every order of up to 4 s
 ## Check items (run in this order)
 
 1. **observe** — the symptom on the real target. `bash .claude/skills/verify-journal-append/run.sh observe [journal-dir]` prints line counts per day file (never the text). Default dir: `~/Library/Application Support/voice-switch/journal`. After the rebuilt app ran on a day with several dictations, that day must show more than one line. Until someone has seen that, the fix is unverified on the real app, whatever item 2 says.
-2. **check** — `bash .claude/skills/verify-journal-append/run.sh check [length]` (default length 4: 2 592 sequences, about 10 s; length 5 is about 6× longer; then the triage test, about 7 s). Exit 0 and `PASS J1`..`PASS J4`, `PASS T1`, `PASS T6`, `PASS C1`..`PASS C10` is a pass.
+2. **check** — `bash .claude/skills/verify-journal-append/run.sh check [length]` (default length 4: 2 592 sequences, about 10 s; length 5 is about 6× longer; then the triage test, about 7 s). Exit 0 and `PASS J1`..`PASS J5`, `PASS T1`, `PASS T6`, `PASS C1`..`PASS C10` is a pass.
 3. **mutants** — `bash .claude/skills/verify-journal-append/run.sh mutants` (about 3 min). Each mutant breaks one guard in a copy of the Swift sources or of the script and must print `CAUGHT`. A script mutant runs in a copy of `scripts/` and `Resources/triage_questions.json` with the same layout. A `MISSED` line means the check went blind. An `anchor missing` line means the guarded code changed: update the mutant table in run.sh before trusting item 2.
 
 Needs `swiftc` (Xcode or Command Line Tools) and `python3` (standard library only). Nothing is written outside `${TMPDIR}/verify-journal-append` and the test's own temp directories: the triage test sets `HOME` to a temp folder, so the real cache, config.json and journal are never read or written. The triage check never opens a socket: `urlopen` is replaced, and `socket.connect` is blocked and counted.
@@ -27,7 +27,7 @@ Needs `swiftc` (Xcode or Command Line Tools) and `python3` (standard library onl
 | Step | Meaning | Code it drives |
 |---|---|---|
 | R / S | record an utterance on day A / day B (text has a quote and a newline; delivery takes paste, sticky, pane, action, history, null in turn) | `record` → `line` → `write` → `appendLine` |
-| F | a crash cut a write: newline repair, then half a line, no newline | the state the newline repair in `appendLine` must handle |
+| F | a crash cut a write inside a character: newline repair, then half a line that is not UTF-8, no newline | the state the newline repair in `appendLine` and the byte split in `filter` must handle |
 | B / U | the configured location breaks (its parent becomes a file) / is repaired | `write` failing → `noteFailure` → fallback in `record` |
 | D | `deleteEntry` of the oldest live record | `deleteEntry` → `filter` |
 
@@ -37,6 +37,7 @@ Needs `swiftc` (Xcode or Command Line Tools) and `python3` (standard library onl
 | J2 | bytes already on disk stay a prefix of the file, except in a file `deleteEntry` rewrote |
 | J3 | every line is a whole JSON record with its original text and its delivery (the string, or JSON null), or a cut fragment left as it was |
 | J4 | a record that landed in the fallback directory came with a `using default` log line (the silent-fallback check) |
+| J5 | `deleteEntry` returns true exactly when the record is in the location the journal writes to now, and drops only that line; every other line, cut ones included, keeps its bytes |
 
 ## The triage check (T1, T6, C1-C10)
 
@@ -76,12 +77,13 @@ A failure prints one line: `FAIL J1 mode=dir seq=RRBR step=2(R): record 1A2B3C4D
 
 - Verified: the Swift journal code above, two modes, every order of 4 steps from the 6 above, one process, one thread.
 - Verified: `scripts/journal_triage.py`, every combination listed above, in one process with HTTP replaced and HOME in a temp folder.
-- Not covered: the Windows journal (`dotnet/VoiceSwitch.Windows.Core/DictationJournal.cs`; `tests/journal/Program.cs` has `delivery-noted`, unrun on this Mac without dotnet); which delivery the handoff notes (`MacApp.swift` handoff and `transcribeToHistory`, `SuperwhisperHandoff.cs`, `LocalHistoryHandoff.cs`; read by hand only); that `DictationHistory.add` carries the note (`tests/journal/main.swift` `delivery-note` checks it); concurrent writers or two app instances; a crash in the middle of `filter`'s temp-file rename; disk full; permissions (0700/0600) and symlinks, which `tests/journal/main.swift` checks; the fallback directory itself failing; the JSON fields `focusApp` / `taskchute` (their values are not checked, only that the line parses); real Jev answers (the triage check never calls TypeSafe); the C# reader of `triage_decide.json` (Windows comes later; the Swift reader is `sh tests/triage/run.sh`); whether tune finds the lowest weight on the tuning labels (it is a coordinate search; on ties it takes the edge nearest the current threshold, C8); pruning the cache of days other than the one listed (`prune_other_days`); two label writers at once; the content of the eval report (only that one is written); `label --no-jev`.
+- Not covered: the Windows journal (`dotnet/VoiceSwitch.Windows.Core/DictationJournal.cs`; `tests/journal/Program.cs` tests it; its `Filter` still decodes the whole file, so a surviving cut line loses its bytes, reproduced 2026-12-26); which delivery the handoff notes (`MacApp.swift` handoff and `transcribeToHistory`, `SuperwhisperHandoff.cs`, `LocalHistoryHandoff.cs`; read by hand only); that `DictationHistory.add` carries the note (`tests/journal/main.swift` `delivery-note` checks it); concurrent writers or two app instances; a crash in the middle of `filter`'s temp-file rename; disk full; permissions (0700/0600) and symlinks, which `tests/journal/main.swift` checks; the fallback directory itself failing; the JSON fields `focusApp` / `taskchute` (their values are not checked, only that the line parses); real Jev answers (the triage check never calls TypeSafe); the C# reader of `triage_decide.json` (Windows comes later; the Swift reader is `sh tests/triage/run.sh`); whether tune finds the lowest weight on the tuning labels (it is a coordinate search; on ties it takes the edge nearest the current threshold, C8); pruning the cache of days other than the one listed (`prune_other_days`); two label writers at once; the content of the eval report (only that one is written); `label --no-jev`.
+- Not covered in `filter`: lines with CRLF ends (an edit on Windows), which `tests/journal/main.swift` `delete-entry-raw-bytes` checks, and `deleteDay` on a single file, which shares `filter`.
 - Known behaviour, not a failure here: after a fallback, `deleteEntry` only looks at the current target, so a record written before the switch cannot be deleted through the API.
 
 ## Coverage and sync
 
-Sync commit: e9798e9 (items 2 and 3 pass there). Move it only after items 2 and 3 pass at the new commit.
+Sync commit: f608a01 (items 2 and 3 pass there). Move it only after items 2 and 3 pass at the new commit.
 
 | File | Functions |
 |---|---|

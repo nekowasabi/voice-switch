@@ -65,6 +65,8 @@ no-newline-repair|J3|Sources/voice-switch/DictationJournal.swift|if last?.first 
 no-fallback-write|J1|Sources/voice-switch/DictationJournal.swift|if write(next, line: stamped.text, day: stamped.day) {|if false {
 silent-fallback|J4|Sources/voice-switch/DictationJournal.swift|logger("dictation journal: \(error); using default \(fallback)")|_ = error
 delivery-dropped|J3|Sources/voice-switch/DictationJournal.swift|"\"delivery\":\(delivery.map { jsonString($0.rawValue) } ?? "null")",|"\"delivery\":null",
+delete-decodes-file|J5|Sources/voice-switch/DictationJournal.swift|guard let raw = fm.contents(atPath: path) else { return false }|guard let raw = fm.contents(atPath: path), String(data: raw, encoding: .utf8) != nil else { return false }
+delete-rewrites-survivors|J5|Sources/voice-switch/DictationJournal.swift|next += piece + [10]|next += Data(String(decoding: piece, as: UTF8.self).utf8) + [10]
 decide-hole|C1|scripts/journal_triage.py|return actions or ["unjudged:kind"]|return actions
 tune-tie-takes-smallest|C8|scripts/journal_triage.py|return weight, sum(|return weight, 0 * sum(
 old-labels-unscored|C9|scripts/journal_triage.py|actual = decide(label["answers"], thresholds, legacy_label=True)|actual = decide(label["answers"], thresholds)
