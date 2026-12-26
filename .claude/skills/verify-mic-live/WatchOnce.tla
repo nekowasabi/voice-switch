@@ -21,12 +21,14 @@ Toggle == sends' = ~sends /\ UNCHANGED <<running, marked, watch, heard>>
 Mark == running /\ ~marked /\ ~sends /\ marked' = TRUE /\ Start(TRUE) /\ UNCHANGED <<sends, heard>>
 \* A device notice, a configuration change or a stall while running, else the 10 s retry.
 Reopen == Start(marked) /\ UNCHANGED <<sends, marked, heard>>
+\* reroute() while no input runs: watchSilent() then closes every watcher, and the next start opens a fresh one.
+Notice == ~running /\ watch' = "none" /\ UNCHANGED <<running, sends, marked, heard>>
 Hear == watch = "armed" /\ sends /\ watch' = "spent" /\ heard' = TRUE /\ UNCHANGED <<running, sends, marked>>
 \* checkSilence empties heardAgain, then revive() returns early unless an input runs.
 Timer == /\ heard /\ (Repaired => running) /\ heard' = FALSE /\ UNCHANGED sends
          /\ IF running /\ marked THEN marked' = FALSE /\ Start(FALSE) ELSE UNCHANGED <<running, marked, watch>>
 
-Next == Toggle \/ Mark \/ Reopen \/ Hear \/ Timer
+Next == Toggle \/ Mark \/ Reopen \/ Notice \/ Hear \/ Timer
 Spec == Init /\ [][Next]_vars
 
 \* While listening, a marked mic can still be heard: its watcher has not reported yet, or its report is waiting.

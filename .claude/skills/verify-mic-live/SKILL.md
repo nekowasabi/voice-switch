@@ -48,7 +48,7 @@ Shortest trace: Rx and webcam plugged in, no saved mic (system default = webcam)
 
 ## Finding (open since cfada0a)
 
-`ReportDropped.cfg` is the code today. The Rx is marked silent and the webcam records → the webcam fails to reopen once (`start()` throws, retry in 10 s) → the Rx is switched on, its watcher puts it in `heardAgain` and never reports again → the 1 s timer empties `heardAgain`, and `revive` returns early because nothing runs → the retry opens the webcam and keeps the used-up watcher. The Rx sends, but voice-switch stays on the webcam. Replayed on 2026-12-27 with these functions cut out of `MacApp.swift` and Core Audio faked; not seen on a real device. The proposed repair empties `heardAgain` only while `running`. Once the code does that, drop `Repaired` and `ReportDropped.cfg`.
+`ReportDropped.cfg` is the code today. The Rx is marked silent and the webcam records → the webcam fails to reopen once (`start()` throws, retry in 10 s) → the Rx is switched on, its watcher puts it in `heardAgain` and never reports again → the 1 s timer empties `heardAgain`, and `revive` returns early because nothing runs → the retry opens the webcam and keeps the used-up watcher. The Rx sends, but voice-switch stays on the webcam. Replayed on 2026-12-27 with `checkSilence`, `revive`, `applySilent`, `watchSilent`, `restart` and `attemptStart` cut out of `MacApp.swift`, and `start()`, `halt()` and Core Audio replaced by stand-ins; not seen on a real device. The proposed repair empties `heardAgain` only while `running`. Once the code does that, drop `Repaired` and `ReportDropped.cfg`.
 
 ## Coverage record
 
