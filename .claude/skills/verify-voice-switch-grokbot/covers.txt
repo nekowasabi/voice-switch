@@ -9,5 +9,6 @@ docs/grokbot-message.md
 docs/wake-acceptance.md
 dotnet/VoiceSwitch.Windows.Core/DictationCore.cs DictationSession
 dotnet/VoiceSwitch.Windows.Core/GrokBotPrompt.cs
+dotnet/VoiceSwitch.Windows.Core/PostAction.cs
 dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs ConfigLoader
 dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs WakeAction

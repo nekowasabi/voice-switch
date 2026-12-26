@@ -27,10 +27,6 @@ BASELINE = [
 ]
 
 
-def core_text() -> str:
-    return "\n".join(p.read_text(encoding="utf-8") for p in sorted(CORE.glob("*.cs")))
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("baseline", "grokbot"))
@@ -48,20 +44,8 @@ def main() -> int:
         print(f"ok baseline {len(BASELINE)} markers")
         return 0
 
-    swift = SWIFT.read_text(encoding="utf-8")
-    mac = MAC.read_text(encoding="utf-8")
-    cs = core_text()
-    handoff = HANDOFF.read_text(encoding="utf-8")
-    checks = [
-        ("Config.swift inputParam", "inputParam" in swift),
-        ("Config.swift GrokBotPrompt", "GrokBotPrompt" in swift),
-        ("Config.swift /v1/prompt", "/v1/prompt" in swift),
-        ("Windows.Core InputParam", "InputParam" in cs),
-        ("Windows.Core GrokBotPrompt", "GrokBotPrompt" in cs),
-        ("Windows.Core /v1/prompt", "/v1/prompt" in cs),
-        ("MacApp.swift grokbot prompt text truncated", "grokbot prompt text truncated" in mac),
-        ("SuperwhisperHandoff.cs grokbot prompt text truncated", "grokbot prompt text truncated" in handoff),
-    ]
+    # The URLs and fields themselves are proven by running both languages (verify.sh drive); only the log line is out of a probe's reach.
+    checks = [(path.name, "grokbot prompt text truncated" in path.read_text(encoding="utf-8")) for path in (MAC, HANDOFF)]
     missing = [name for name, ok in checks if not ok]
     if missing:
         print(f"FAIL grokbot missing {len(missing)} markers", file=sys.stderr)

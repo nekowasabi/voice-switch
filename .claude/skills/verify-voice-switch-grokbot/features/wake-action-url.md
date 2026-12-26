@@ -12,17 +12,11 @@ A Windows (and Mac) wake-word action records like any other dictation, then open
 
 - Add a `windows.actions` (or Mac `macOS.actions`) entry with `name`, `wakeWords`, and `url`.
 - Speak that wake word, then the message. Superwhisper's result is opened as the URL.
-- On this Linux box the same URL is produced by `WakeAction.InputUrl` without speaking.
 
 ## Driving it with verify.sh
 
-Preconditions:
-
-- `$V doctor` passes.
-- No Grok Bot app and no rundll32 are required.
-
 - **Compose default input.** Run `VS_RUN_ID=<name> $V drive wake-action-url`. The probe loads a progress action whose URL is `alter://action/26B00BAB-5655-4581-BCA0-F3880E746CC9` and asks `InputUrl("hello world")`.
-- **Proof.** `exit=0`. `stdout.txt` contains `GOT alter://action/26B00BAB-5655-4581-BCA0-F3880E746CC9?input=hello%20world`, `WANT` the same string, and `MATCH`. `swift-mirror.txt` contains `ok baseline`.
+- **Proof.** `exit=0`. `stdout.txt` contains `GOT alter://action/26B00BAB-5655-4581-BCA0-F3880E746CC9?input=hello%20world`, `WANT` the same string, and `MATCH`; the drive prints `MATCH mac`. `swift-mirror.txt` contains `ok baseline`.
 - **Unit test.** `$V tests "wake action URL carries the text as one input item"` prints `PASS wake action URL carries the text as one input item` and no `FAIL`.
 
 ## Gotchas

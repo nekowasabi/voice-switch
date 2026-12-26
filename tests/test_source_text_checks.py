@@ -19,7 +19,7 @@ BASELINE = {
     ".claude/skills/verify-action-wake-latency/verify.sh": 6,
     ".claude/skills/verify-autowake-mic-parity/check.sh": 8,
     ".claude/skills/verify-hud-blip/order.py": 3,
-    ".claude/skills/verify-voice-switch-grokbot/swift_mirror.py": 8,
+    ".claude/skills/verify-voice-switch-grokbot/swift_mirror.py": 1,
     ".claude/skills/verify-voice-switch-grokbot/verify.sh": 2,
     ".claude/skills/verify-voice-switch-mac/hud-names.sh": 1,
     "scripts/pane_route_proof.py": 42,
