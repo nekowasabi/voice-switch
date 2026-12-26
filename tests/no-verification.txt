@@ -10,7 +10,6 @@ dotnet/VoiceSwitch.Windows.Core/MailAction.cs no verification yet
 dotnet/VoiceSwitch.Windows.Core/ModeRestore.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows.Core/PaneRoute.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows.Core/PasteSafety.cs tested by dotnet/VoiceSwitch.Windows.Tests
-dotnet/VoiceSwitch.Windows.Core/PostAction.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows.Core/SuperwhisperModes.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows.Core/TranscribeDeadline.cs tested by dotnet/VoiceSwitch.Windows.Tests
 dotnet/VoiceSwitch.Windows.Core/WakeTelemetry.cs tested by dotnet/VoiceSwitch.Windows.Tests

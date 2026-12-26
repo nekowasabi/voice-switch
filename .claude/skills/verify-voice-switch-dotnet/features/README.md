@@ -10,7 +10,7 @@ This directory is the maintained source for the Linux-runnable CLI behavior of `
 - `$V doctor` prints `doctor: ok`.
 - `VS_VERIFY_ROOT` is unset, so evidence lands in `/tmp/voice-switch-dotnet-verify/evidence`. Set it only when two runs must stay apart.
 - The driver output directory contains no `config.json`. `$V cli` does not copy one.
-- `USERPROFILE` is unset on this box. `--help` then prints `Config: %USERPROFILE%\.config\voice-switch\config.json`.
+- `USERPROFILE` is unset outside Windows. `--help` then prints `Config: %USERPROFILE%\.config\voice-switch\config.json`.
 
 ## Driving conventions
 

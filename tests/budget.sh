@@ -29,4 +29,9 @@ if git grep -nE '[A-Za-z]+\.(swift|cs|py|sh|mjs):[0-9]+' -- '.claude/skills/*.md
   echo "budget: the skill docs above cite file:line. Cite the function or type name instead." >&2
   fail=1
 fi
+# Why: four skills pinned the author's checkout or machine (6fac9e6, 9ce1b60, c10b8ae, 1a07164); f2d1894 fixed one copy and the next came a day later.
+if git grep -nE '(/workspace|/home/[a-z]+/repos|/Users/[a-z]+/repos)/|[Tt]his (Linux box|Linux host|box)|on this box' -- '.claude/skills/*.md' >&2; then
+  echo "budget: the skill docs above describe one machine. Write paths from the repo root (\$PWD/.claude/skills/...) and name the missing tool (swiftc, rundll32), not the box." >&2
+  fail=1
+fi
 exit $fail

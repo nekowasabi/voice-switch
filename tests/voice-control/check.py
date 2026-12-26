@@ -26,6 +26,7 @@ CONFIGS = {
     "HudBlip": {"HudBlip-mac": None, "HudBlip-windows": None},
     "MicFallback": {"Current": None, "Design": None},
     "MicLive": {"Design": None, "Current": "LiveMic"},
+    "WatchOnce": {"WatchOnce": None, "ReportDropped": "WayBack"},
     "MicPortWindows": {"Design": None, "Current": "SameMicAsMac"},
     "StickyDelivery": {"StickyDelivery": None, "BreakEnter": "EnterOnlyAllowed",
                        "BreakFront": "NeverWrongPaste", "BreakFocus": "NeverWrongPaste",
