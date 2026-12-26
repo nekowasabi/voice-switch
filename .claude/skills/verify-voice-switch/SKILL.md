@@ -9,10 +9,10 @@ The primary surface is the Windows tray/CLI app `voice-switch.exe` (`dotnet/Voic
 
 Other surfaces exist and are out of scope here. The Mac app (`Sources/voice-switch`, needs Darwin). The tray IPC harness `tests/windows/run-tray-host.ps1` (needs PowerShell 7, which this machine lacks). The pure tests `dotnet/VoiceSwitch.Windows.Tests` (Windows-only runner).
 
-Everything runs from WSL. `verify.sh` in this folder wraps every step; run it by absolute path.
+Everything runs from WSL. `verify.sh` in this folder wraps every step. From the repo root:
 
 ```sh
-V=/home/takets/repos/voice-switch/.claude/skills/verify-voice-switch/verify.sh
+V="$PWD/.claude/skills/verify-voice-switch/verify.sh"
 ```
 
 ## Launch

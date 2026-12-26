@@ -4,7 +4,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Baseline preconditions
 
-- `V=/home/takets/repos/voice-switch/.claude/skills/verify-voice-switch/verify.sh`
+- `V="$PWD/.claude/skills/verify-voice-switch/verify.sh"` from the repo root
 - `$V build` from the working tree you want to prove, then `$V fixtures` once.
 - `$V doctor` passes and its build commit matches what you are proving.
 - Never drive the user's installed tray (`/mnt/c/takeda/tools/voice-switch`) or anything started with `make win-publish`.

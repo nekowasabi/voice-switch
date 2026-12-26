@@ -16,7 +16,7 @@ Preconditions:
 
 - `$V doctor` prints `doctor: ok`.
 - `USERPROFILE` is unset, so the config path printed by the hint is `%USERPROFILE%\.config\voice-switch\config.json`.
-- That file does not exist. On this box the relative path is resolved from the current directory, and `File.OpenRead` reports it under that directory.
+- That file does not exist. Outside Windows the relative path is resolved from the current directory, and `File.OpenRead` reports it under that directory.
 - No `config.json` sits beside the driver dll. If one does, this drive loads it and may block for the listen window. Stop and report that path.
 
 - **Listen without a config.** Run `VS_RUN_ID=missing-config $V cli -- --listen-seconds 5`. Exit code 1. `stderr.txt` contains `fatal: Could not find file '` and `config.json`. `stdout.txt` contains `hint: copy config.example.windows.json to `. `elapsed-ms.txt` is under 2000.

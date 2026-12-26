@@ -5,7 +5,7 @@ description: Drive VoiceSwitch wake-recognition surrogates on Linux (labeled rec
 
 # verify-voice-switch-wake
 
-The surface is the Linux wake surrogate, not the tray app. A speaker's wake word is recognized on Windows by SAPI and on Mac by Speech. This box has neither a microphone nor those recognizers. `verify.sh` drives the same Core wake APIs and the existing replay tools on frozen recognized text.
+The surface is the Linux wake surrogate, not the tray app. A speaker's wake word is recognized on Windows by SAPI and on Mac by Speech. `verify.sh` uses neither those recognizers nor a microphone. It drives the same Core wake APIs and the existing replay tools on frozen recognized text.
 
 `verify.sh` lives in this folder and finds the repo three directories above itself. From the repo root:
 
@@ -28,7 +28,7 @@ This host is a stand-in. A run on a real microphone, a Mac, or a Windows desktop
 - Build `wake-corpus` and `VoiceSwitch.WakeReplay` with the .NET SDK (8 or later) and call `DictationBoundaries` on JSON rows and on `tests/fixtures/wake_log_replay_sample.log`. No WAV is decoded and no recognizer runs.
 - Score `scripts/wake_acceptance.py` on `fixtures/pass-manifest.json`. That file is verification scaffolding, not a product log.
 - Run three existing `VoiceSwitch.Windows.Tests` checks with `--only`. The win-x64 tray executable is not started.
-- Leave Swift unbuilt. `swiftc` is not on this box. Mac wake matching stays exact normalized text and is not driven here.
+- Leave Swift unbuilt. Mac wake matching stays exact normalized text and is not driven here.
 
 A green surrogate is not a measured recognition rate.
 
