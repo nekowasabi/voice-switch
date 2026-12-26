@@ -1,0 +1,7 @@
+Should	public var shouldListen: Bool { userWantsListening && !microphoneConnected && meet != .blocked }
+Configure	if !inCall { meet = .idle } else if meet == .idle { meet = .blocked }
+Read	meetReads += 1 return meetEnabled ? micInUse(by: Self.meetBrowsers) : nil
+PollApply	if reads == meetReads { applyMeet(browser) }
+Reconcile	if !listeningPolicy.shouldListen { listener.stop() } else if let startError { do { try listener.start() } catch { listeningPolicy.pause()
+Restart	if wanted, change.engine === engine, lastSound.withLock({ $0 }) <= change.at {
+RetryOK	if self.wanted, !self.running { self.attemptStart() }

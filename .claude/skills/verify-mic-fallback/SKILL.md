@@ -38,7 +38,7 @@ Read every result, pass or fail, with the `/statechart` skill: a violation as it
 
 ## Coverage record
 
-Sync commit: `e9798e9` (the model was last confirmed to describe the code at this commit). The 1 s coalescing of device notices before `Listener.reroute` only lengthens `devPending`.
+Sync commit: `f608a01` (the model was last confirmed to describe the code at this commit). The 1 s coalescing of device notices before `Listener.reroute` only lengthens `devPending`.
 
 | Model part | Code (Sources/voice-switch/MacApp.swift) |
 |---|---|
@@ -64,7 +64,7 @@ Assumptions: `start()` succeeds on a plugged-in device and throws on a missing o
 
 ## Does my change touch this?
 
-Run `git diff e9798e9 -- Sources/voice-switch/MacApp.swift` from the repo root and look for any function in the coverage table, anything that writes `Listener.wanted`, `running` or `activeRoute`, a new caller of `start()` / `attemptStart()`, or the new fallback list. A new caller of `start()` is a new action: add it to the model before trusting a pass.
+Run `git diff f608a01 -- Sources/voice-switch/MacApp.swift` from the repo root and look for any function in the coverage table, anything that writes `Listener.wanted`, `running` or `activeRoute`, a new caller of `start()` / `attemptStart()`, or the new fallback list. A new caller of `start()` is a new action: add it to the model before trusting a pass.
 
 ## When it fails
 

@@ -16,6 +16,7 @@ The DJI Wireless Mic Rx receiver stays plugged in by USB. With its transmitter o
 | `LiveMic` (LM-1) | When at least one plugged-in mic sends real samples and the app has caught up, a listening voice-switch records from the first sending mic of the candidate list; with no list, the sending system default; then the sending built-in mic; else any sending mic. | Wake words and dictation silently do nothing while the Rx transmitter is off, although the webcam or built-in mic would hear the user. |
 | `WatchOff` (LM-2) | No zero watcher holds a mic open while the listener is stopped. | The mic indicator stays on during a Google Meet call or a manual pause (breaks verify-meet-pause). |
 | `KeepLast` (LM-3) | 全入力がゼロ値になった場合、接続中の入力を維持する。 | 予備入力が一時的に無音になるたびに充電中のRXに戻る。 |
+| `WayBack` (`WatchOnce.tla`) | While listening, a mic marked silent can still be heard: its watcher has not reported yet, or the report is waiting. | The Rx is switched on again and voice-switch stays on the fallback mic until a pause or a replug. |
 
 "Caught up" (`Settled`) means no queued device notice, and the 1 s timer and the zero watchers have looked since the last change. A transmitter left off forever with every other mic also silent is outside LM-1 (nothing sends).
 
@@ -26,7 +27,8 @@ Run them in this order. Item 1 comes first: the symptom is something the user he
 1. **Real Mac, symptom (manual).** Rx first in the マイク menu, webcam as 予備 1, voice-switch running. (a) Transmitter on, stay quiet 30 s: no `silent` line in `~/Library/Logs/voice-switch.log`, wake word works on the Rx. (b) Switch the transmitter off: within about 3 s one line `input Wireless Mic Rx sends only exact zeros for 2 s, skipping it`, then `input device <Rx UID> skipped (only zeros), falling back to <予備 1> (fallback 1)` and `listening on <予備 1>`; the wake word works. (c) Switch it on: one line `input Wireless Mic Rx sends sound again` and `listening on Wireless Mic Rx`. (d) Pause from the menu while on the webcam: the menu-bar mic indicator goes off. Record whether the wake word was recognized each time.
 2. **Each demotion and return is one log line** (item 1 names them). A run must tell "Rx off, on the webcam" from "Rx chosen" without the menu.
 3. **Model:** `sh .claude/skills/verify-mic-live/check.sh`. Expected: `== Current ==` reports `Invariant LiveMic is violated` (the finding below), `== Design ==` ends with `Model checking completed. No error has been found.` The script exits non-zero because Current fails; read the two blocks, not the exit status. `tests/check.sh` runs Design only.
-4. **Implementation matches the model:** re-map every row of the coverage table after a change and rerun.
+4. **The way back survives a failed open:** `everystate -config .claude/skills/verify-mic-live/ReportDropped.cfg .claude/skills/verify-mic-live/WatchOnce.tla` must report `WayBack` violated (the open finding below); `WatchOnce.cfg`, the proposed repair, must pass. `CHECK_FULL=1 sh tests/check.sh` runs both.
+5. **Implementation matches the model:** re-map every row of the coverage table after a change and rerun.
 
 ## Run
 
@@ -44,9 +46,13 @@ Read every result, pass or fail, with the `/statechart` skill: a violation as it
 
 Shortest trace: Rx and webcam plugged in, no saved mic (system default = webcam), the webcam sends only zeros and the Rx sends → `startRetrying` opens the webcam → the timer looks and does nothing → the listener keeps recording zeros while the Rx would hear the user. The same story with the Rx off and first in the list is the user's report.
 
+## Finding (open since cfada0a)
+
+`ReportDropped.cfg` is the code today. The Rx is marked silent and the webcam records → the webcam fails to reopen once (`start()` throws, retry in 10 s) → the Rx is switched on, its watcher puts it in `heardAgain` and never reports again → the 1 s timer empties `heardAgain`, and `revive` returns early because nothing runs → the retry opens the webcam and keeps the used-up watcher. The Rx sends, but voice-switch stays on the webcam. Replayed on 2026-12-27 with these functions cut out of `MacApp.swift` and Core Audio faked; not seen on a real device. The proposed repair empties `heardAgain` only while `running`. Once the code does that, drop `Repaired` and `ReportDropped.cfg`.
+
 ## Coverage record
 
-Sync commit: `e9798e9` (`Design` re-mapped row by row at this commit; `Current` is the code before the zero check, `d77f7fd`). Move it only after re-mapping every row below against the new commit.
+Sync commit: `f608a01` (`Design` re-mapped row by row at this commit; `Current` is the code before the zero check, `d77f7fd`). Move it only after re-mapping every row below against the new commit.
 
 | Model part | Code (Sources/voice-switch/MacApp.swift) |
 |---|---|
@@ -58,16 +64,16 @@ Sync commit: `e9798e9` (`Design` re-mapped row by row at this commit; `Current` 
 | `Reroute` | `Listener.reroute` / `Listener.applySilent`: restart when the route changes, else resync the watchers |
 | `DeviceEvent` | the coalesced device-list listener in `Listener.init` → `Listener.reroute`, which first drops marks of unplugged devices |
 | `Tick` (first branch) | `Listener.checkSilence` on the 1 s timer: buffers arrived within 1 s (no buffers at all is `checkStall`'s case) and `Date() - lastSound >= Listener.zeroSeconds` on the active device |
-| `Tick` (second branch) | a watcher's IOProc in `Listener.watchSilent` seeing a non-zero sample → `Listener.revive` on the 1 s timer (`guard wanted, running`; the device in use is restarted, another one goes through `applySilent`) |
+| `Tick` (second branch) | a watcher's IOProc in `Listener.watchSilent` seeing a non-zero sample → `Listener.revive` on the 1 s timer (`guard wanted, running`; the device in use is restarted, another one goes through `applySilent`). The report is one-shot and dropped while no input runs: `WatchOnce.tla` |
 | `Stop` / `Resume` | `Listener.stop()` (asks to close every watcher) / `Listener.startRetrying()` |
 | `SetCands` | `AppDelegate.selectDevice`, `AppDelegate.toggleFallback`, config.json `microphones` reload |
 | `Follow` | a Default route's engine following the default (verify-mic-fallback's `ConfigChange`) |
 
-Assumptions: `watch` is the set the main thread asks for; since cfada0a `watchSilent(_:)` opens and closes the IOProcs later on the serial `watchControl` queue, and the model assumes that queue always runs (a CoreAudio call that blocks there for good keeps a mic open while paused, outside `WatchOff`); only a mic that does not send gives `Listener.zeroSeconds` of exact zeros (one 90 s run, one room, 2026-11-24); `start()` succeeds on a plugged-in device; a replugged device gets a new `AudioDeviceID`, so its mark does not follow it.
+Assumptions: `watch` is the set the main thread asks for; since cfada0a `watchSilent(_:)` opens and closes the IOProcs later on the serial `watchControl` queue, and the model assumes that queue always runs (a CoreAudio call that blocks there for good keeps a mic open while paused, outside `WatchOff`); only a mic that does not send gives `Listener.zeroSeconds` of exact zeros (one 90 s run, one room, 2026-11-24); `start()` succeeds on a plugged-in device (`WatchOnce.tla` drops this one); a replugged device gets a new `AudioDeviceID`, so its mark does not follow it.
 
 ## Does my change touch this?
 
-`git diff e9798e9 -- Sources/voice-switch/MacApp.swift`, then look for any function in the coverage table, anything that writes `silent`, `lastSound` or the watcher table, or a new caller of `start()`. `python3 tests/verification_coverage.py affected <ref>` lists this skill when `covers.txt` matches.
+`git diff f608a01 -- Sources/voice-switch/MacApp.swift`, then look for any function in the coverage table, anything that writes `silent`, `lastSound` or the watcher table, or a new caller of `start()`. `python3 tests/verification_coverage.py affected <ref>` lists this skill when `covers.txt` matches.
 
 ## When it fails
 
