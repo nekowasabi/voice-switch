@@ -7,6 +7,8 @@ dotnet/VoiceSwitch.Windows.Core/DictationCore.cs DictationBoundaries.RejectedRea
 dotnet/VoiceSwitch.Windows.Core/DictationCore.cs DictationBoundaries.RejectedWake
 dotnet/VoiceSwitch.Windows.Core/DictationCore.cs DictationBoundaries.RejectedWakeMinConfidence
 dotnet/VoiceSwitch.Windows.Core/DictationCore.cs DictationBoundaries.ShortWakeReading
+dotnet/VoiceSwitch.Windows.Core/DictationCore.cs DictationBoundaries.Verdict
 dotnet/VoiceSwitch.Windows.Core/DictationCore.cs DictationBoundaries.WakeAllowances
+dotnet/VoiceSwitch.Windows.Core/TextMatching.cs TextMatching.StartsQuoted
 dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs WakeWord.From
 dotnet/VoiceSwitch.Windows.Core/WakeReadingFallback.cs

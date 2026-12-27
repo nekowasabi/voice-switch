@@ -23,7 +23,7 @@ Retry == /\ stage \in {"unknown", "failed"} /\ Len(expected) < 2 /\ Start("retry
 Switch == /\ stage = "pending" /\ Persist("pending", "none") /\ UNCHANGED expected
 Fail == /\ stage = "executing" /\ Persist("failed", "none") /\ UNCHANGED expected
 Restart == /\ stage = "executing" /\ stage' = "unknown" /\ UNCHANGED <<expected, observed>>
-Finish == /\ stage \in {"executing", "unknown"} /\ Persist("done", "none") /\ UNCHANGED expected
+Finish == /\ stage \in {"executing", "unknown", "failed"} /\ Persist("done", "none") /\ UNCHANGED expected
 Dismiss == /\ stage \in {"pending", "review", "failed", "unknown"}
            /\ Persist("dismissed", "none") /\ UNCHANGED expected
 Done == /\ stage \in {"done", "dismissed"} /\ UNCHANGED vars

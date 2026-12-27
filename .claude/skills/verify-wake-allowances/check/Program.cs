@@ -112,7 +112,9 @@ for (var n = 1; n <= 5; n++)
     strings.AddRange(frontier);
 }
 
-strings.AddRange(["音声", "明日", "音声入力", "おんせい ", "オンセイ"]);
+strings.AddRange(["音声", "明日", "音声入力", "おんせい ", "オンセイ", "「音声」", "『おんせい』", "“音声”", "\"音声\"", " 「音声」", "音声」"]);
+// A wake word said as a quotation is text, not a command (TextMatching.StartsQuoted).
+static bool Quoted(string value) => value.TrimStart() is ['「' or '『' or '“' or '"', ..];
 var readingSet = new HashSet<string> { "おんせい", "せい" };
 var surfaceSet = new HashSet<string> { "音声", "明日" };
 var p2Cases = 0;
@@ -140,7 +142,7 @@ foreach (var extent in new[] { RecognitionExtent.ClosedUtterance, RecognitionExt
                     TailSilenceSamples: 0);
                 var got = DictationBoundaries.RejectedWake(utterance, rejectedWakes);
                 var gate = extent == RecognitionExtent.ClosedUtterance && text.Length == 0 && confidence >= 0.2;
-                var expected = gate && (surfaceSet.Contains(TextMatching.Normalize(rejected)) || readingSet.Contains(TextMatching.NormalizeReading(rejected)));
+                var expected = gate && !Quoted(rejected) && (surfaceSet.Contains(TextMatching.Normalize(rejected)) || readingSet.Contains(TextMatching.NormalizeReading(rejected)));
                 string? problem = null;
                 if ((got is not null) != expected)
                 {
@@ -235,7 +237,11 @@ foreach (var extent in new[] { RecognitionExtent.ClosedUtterance, RecognitionExt
             p3Cases++;
             var with = DictationBoundaries.LeadingWake(Utterance([.. set]), wakes);
             string? problem = null;
-            if (without is not null && with != without)
+            if (DictationBoundaries.LeadingWake(Utterance([.. set]) with { Text = "「x" }, wakes) is not null)
+            {
+                problem = "a quoted utterance woke";
+            }
+            else if (without is not null && with != without)
             {
                 problem = $"alternates changed an existing result {without} -> {with?.ToString() ?? "null"}";
             }
@@ -315,6 +321,50 @@ foreach (var word in table.Keys.Concat(["明日", "音声認識", "音声メモ"
 if (p4Shown == 0)
 {
     Console.WriteLine("PASS P4-reading-fallback words=15");
+}
+
+// P5: an action with a target types into another window, so no relaxation may open it: only its own spelled wake word does.
+// The same action without a target must gain wakes here, or the check would pass on inputs that never wake anything.
+WakeSet[] Sets(VoiceTarget? target) =>
+    [new WakeSet(null, [WakeWord.From("明日", "あした")]), new WakeSet(new WakeAction("window", ["音声入力"], Target: target), [wakes[0]])];
+var targeted = Sets(new VoiceTarget("C:\\app.exe", "app", "field"));
+var plain = Sets(null);
+var p5Cases = 0;
+var p5Shown = 0;
+var p5Withheld = 0;
+foreach (var extent in new[] { RecognitionExtent.ClosedUtterance, RecognitionExtent.PrefixHead, RecognitionExtent.Probe })
+{
+    foreach (var primary in primaries)
+    {
+        foreach (var set in alternateSets.Prepend([]))
+        {
+            p5Cases++;
+            var utterance = new RecognizedUtterance(
+                1, extent, new SampleRange(0, 8000), "x", [new LexicalRun("x", new SampleRange(0, 8000), primary)],
+                Confidence: 0.9, Alternates: [.. set], TailSilenceSamples: 8000);
+            if (DictationBoundaries.Verdict(utterance, targeted) is { } opened && p5Shown++ < Show)
+            {
+                Fail("P5-target", $"extent={extent} primary=\"{primary}\" alternate=\"{(set.Length > 0 ? set[0].Reading : "")}\" opened {opened.Set.Owner?.Name ?? "default"}");
+            }
+
+            if (DictationBoundaries.Verdict(utterance, plain) is not null)
+            {
+                p5Withheld++;
+            }
+        }
+    }
+}
+
+var spelled = new RecognizedUtterance(1, RecognitionExtent.ClosedUtterance, new SampleRange(0, 8000), "音声入力", [new LexicalRun("音声入力", new SampleRange(0, 8000), Long)]);
+if (DictationBoundaries.Verdict(spelled, targeted)?.Set != targeted[1] || p5Withheld == 0)
+{
+    p5Shown++;
+    Fail("P5-target", $"the spelled wake word must open the target, and the same action without a target must wake (withheld={p5Withheld})");
+}
+
+if (p5Shown == 0)
+{
+    Console.WriteLine($"PASS P5-target cases={p5Cases} withheld={p5Withheld}");
 }
 
 Console.WriteLine(failures == 0 ? "wake-allowances: ok" : $"wake-allowances: {failures} failure(s)");

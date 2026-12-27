@@ -16,7 +16,11 @@ import tempfile
 import urllib.request
 from bisect import bisect_left
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+
+try:
+    from datetime import UTC, date, datetime, timedelta
+except ImportError:  # macOS's own python3 is 3.9
+    sys.exit(f"journal_triage.py needs Python 3.11, not {sys.version.split()[0]}")
 from enum import StrEnum
 from itertools import pairwise
 from pathlib import Path
