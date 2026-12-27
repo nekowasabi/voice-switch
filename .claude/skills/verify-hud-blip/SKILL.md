@@ -96,8 +96,6 @@ Mirror the code change in `HudMac` / `HudWindows` or `Frame`, run both platforms
 
 Variants:
 
-- **Fix A 採用済み**（`HudMac == dict = "wake" \/ (dict = "auto" /\ confirmed)`）：両性質に合格。確認前の自動セッションでもマイクを出し続ける旧挙動を廃止した。
-- **旧 Mac 規則への退行**：`break.sh` が `NoiseNeverShowsHud` 違反を検出する。元モデルは書き換えない。
 - **Break, Windows shows an unconfirmed session** (`HudWindows == dict # "none"`, i.e. `Confirmed` always true): fails `NoiseNeverShowsHud` in 2 states.
 - **Break, Windows never shows an automatic session** (`HudWindows == dict = "wake"`): passes the invariant and fails `VoiceShowsHud`, which is why the liveness property is there.
 

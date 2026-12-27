@@ -22,17 +22,7 @@ C# has no verifier that runs on this code, so this is not a proof: it is the rea
 
 ## Status
 
-All six pass at the sync commit:
-
-```
-PASS P0-thresholds ShortWakeReading=4 MinReadingDistance2=10 RejectedWakeMinConfidence=0.2
-PASS P1-reading-rule cases=21660 gained_s1=180 gained_s2=8
-PASS P2-rejected-reading cases=224208 wakes=18
-PASS P3-alternate cases=178455 gained=2208
-PASS P4-reading-fallback words=15
-PASS P5-target cases=214146 withheld=5004
-wake-allowances: ok
-```
+All six pass at the sync commit.
 
 Each property was seen failing on a scratch break of the real code, then the break was reverted and the run was green again:
 
@@ -53,7 +43,7 @@ Each property was seen failing on a scratch break of the real code, then the bre
 sh .claude/skills/verify-wake-allowances/check.sh
 ```
 
-Uses `dotnet` from `PATH`, else `$HOME/.dotnet/dotnet` (or set `DOTNET=`). .NET SDK 8 or later. Core must have been restored once (`dotnet restore dotnet/VoiceSwitch.Windows.Core/VoiceSwitch.Windows.Core.csproj`, needs network the first time). About 10 s with the build. Exit 0 and last line `wake-allowances: ok` is a pass. Each failing property prints up to 5 `FAIL <property> <case>` lines and the last line counts all failures.
+Uses `dotnet` from `PATH`, else `$HOME/.dotnet/dotnet` (or set `DOTNET=`). .NET SDK 8 or later. Core must have been restored once (`dotnet restore dotnet/VoiceSwitch.Windows.Core/VoiceSwitch.Windows.Core.csproj`, needs network the first time). About 10 s with the build.
 
 ## Coverage record
 

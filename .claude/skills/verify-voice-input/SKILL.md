@@ -9,7 +9,7 @@ description: VoiceSwitch の macOS 版で小声の検出、Superwhisper の整�
 
 ## Launch と Doctor
 
-macOS のリポジトリのルートで実行する。日本語の Apple Speech と Kyoko が必要。ビルドには SwiftPM の依存物を用意しておく。Python は 3.11 以上（macOS 付属の 3.9 では動かないので、`mise exec -- sh "$v/verify.sh" doctor` のように付ける）。モデル検査には everystate を使う。見つからないときは Java と絶対パスの `TLA2TOOLS_JAR` を使う。
+macOS のリポジトリのルートで実行する。日本語の Apple Speech と Kyoko が必要。ビルドには SwiftPM の依存物を用意しておく。モデル検査には everystate を使う。見つからないときは Java と絶対パスの `TLA2TOOLS_JAR` を使う。
 
 ```sh
 v=.claude/skills/verify-voice-input
@@ -17,7 +17,7 @@ make build
 sh "$v/verify.sh" doctor
 ```
 
-`doctor` は必要なコマンド、集計スクリプトを読み込める Python、実行ファイルを確認し、現在のコミットを出す。実行可能かは次の `full` で、明確な依頼が隔離先に一度届くことまで確認する。
+`doctor` が通っても、音声や送信が動くとは限らない。それは次の `full` で、明確な依頼が隔離先に一度届くことまで確認する。
 
 ## Run
 
