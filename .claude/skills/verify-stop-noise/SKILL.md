@@ -52,7 +52,7 @@ description: macOSの停止語が一瞬オレンジ表示になって録音に�
 
 ## 同期記録
 
-同期コミット `bf5a0a3`。`dictation.stopHold` で停止を取り消せる録音は `StopWordCheck` を使わないので対象外（[verify-stop-word](../verify-stop-word/SKILL.md) の `StopHold`）。対象は `Sources/voice-switch/` 以下。
+同期コミット `f608a01`。`dictation.stopHold` で停止を取り消せる録音は `StopWordCheck` を使わないので対象外（[verify-stop-word](../verify-stop-word/SKILL.md) の `StopHold`）。対象は `Sources/voice-switch/` 以下。
 
 - `Segmenter.swift` の `threshold`、`isSpeech`、`push`（`sileroHold` を含む）、`stopWindow`。窓は長い発話の末尾に限定。
 - `Transcript.swift` の `stopWordStart` と `stopWordIndex`、`StopWordDetector.swift` の `TranscriptStopWordDetector.detect`（一致の判定）、`MacDictationSession.swift` の `StopWordMatch.init`、`StopWordCheck` の `shouldProbe/start/receive/sileroTail/possibleTransient/observeFrame/resumeSpeech/noteSilero/shouldPreview/cut/mayBeResuming`。
