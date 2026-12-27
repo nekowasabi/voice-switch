@@ -49,7 +49,7 @@ sh "$v/verify.sh" doctor
 
 ## 初回確認率の集計
 
-初回確認率と送信開始の集計の同期コミットは `a617ef9455deab35887e36999755519ce70d705b`。
+初回確認率と送信開始の集計の同期コミットは `f608a01`。
 
 [ProposalCounts.tla](ProposalCounts.tla) の `FirstDecision` は、同じ発話に行が増えても最初の判定を維持し、自動候補から確認待ちに移った発話を一度だけ数える規則。最後の行で上書きすると、送信中や完了になった依頼が分母から消える。
 
@@ -75,6 +75,6 @@ sh "$v/verify.sh" doctor
 
 ## 同期
 
-依頼の同期コミットは `e9798e9`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`、録音の選択（`Recording.tla` と `awaitResult`）は `494bfd8`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
+同期コミットは `f608a01`（依頼、音声と履歴、録音の選択、下の案内）。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
 
-このうち[整文が空で確定したときの原文の案内と、前の処理中に次の入力を送れなかったときの再発話案内](features/text.md)は `1ca29f27fceceaaf2b0d96a7d5ce85c6bd2ceb77` に同期。両方とも `sh "$v/preserve.sh"` で検査し、/statechart で読む。
+[整文が空で確定したときの原文の案内と、前の処理中に次の入力を送れなかったときの再発話案内](features/text.md)は、`sh "$v/preserve.sh"` で検査し、/statechart で読む。
