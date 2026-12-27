@@ -72,7 +72,7 @@ Bounds and input classes:
 From the repo root:
 
 ```sh
-git diff f608a01 -- dotnet/VoiceSwitch.Windows.Core/DictationCore.cs dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs dotnet/VoiceSwitch.Windows.Core/WakeReadingFallback.cs
+git diff f608a01 -- dotnet/VoiceSwitch.Windows.Core/DictationCore.cs dotnet/VoiceSwitch.Windows.Core/VoiceSwitchConfig.cs dotnet/VoiceSwitch.Windows.Core/WakeReadingFallback.cs dotnet/VoiceSwitch.Windows.Core/TextMatching.cs
 ```
 
 Look for `WakeAllowances`, `ReadingRuleAllows`, the `ReadingWake` loop (`size`, `size - 1`, `size + 1`, the call to `ReadingRuleAllows`), `MatchAlternate`, `RejectedReadingMatches`, `RejectedWake`, `Verdict`, `StartsQuoted`, the three constants, `WakeWord.From`, or the table. Any hit: run the check.

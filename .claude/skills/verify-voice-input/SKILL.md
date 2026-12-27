@@ -65,7 +65,7 @@ sh "$v/verify.sh" doctor
 2. 変更ごとに `sh "$v/verify.sh" model` と `python3 tests/test_triage_coverage.py` を実行する。/statechart では [starts-view.mjs](starts-view.mjs) を使う。発話 1 件、やり直し 1 回まで。書き込み成功を仮定し、送信の成否や正解率は測らない。旧版や不明な値は集計試験で確認する。
 3. PR 前に `python3 tests/triage_service_cases.py` で復元、手動完了、やり直し、送り先変更後のタイマーと手動送信を確認する。コピーで `Start` の条件を `event # "sendNow"` に変えると、タイマー満了、失敗、やり直しの順で手動開始を取りこぼす。実装のコピーでもやり直しをタイマー扱いに変え、この試験が失敗することを確かめる。
 
-`Expire`、`Send`、`Retry` は `TriageExecution.rowTransition` が受理した操作から `TriageService.apply` の同期的な送信中の記録まで。`Persist` は `TriageFiles.append` と `scripts/triage_gate_eval.py` の `_proposals` に対応する。`Restart` は `TriageService.start` の成否不明への復元。`Finish` は送信成功と [送ったことにする] の両方を含む。
+`Expire`、`Send`、`Retry` は `TriageExecution.rowTransition` が受理した操作から `TriageService.apply` の同期的な送信中の記録まで。`Persist` は `TriageFiles.append` と `scripts/triage_gate_eval.py` の `_proposals` に対応する。`Restart` は `TriageService.start` の成否不明への復元。`Finish` は送信成功と、成否不明か失敗の依頼への [送信済みにする] の両方を含む。
 
 ## Evidence と Cleanup
 
