@@ -15,11 +15,6 @@ An automatic (no-wake) recording stays local. It must not open a Grok Bot prompt
 
 ## Driving it with verify.sh
 
-Preconditions:
-
-- `$V doctor` passes.
-- The named unit test exists. Until it is added, this recipe fails.
-
 - **Named test.** Run `VS_RUN_ID=<name> $V drive automatic-no-action-url`.
 - **Proof.** `exit=0`. `stdout.txt` contains `PASS automatic session never opens an action URL` and no `FAIL`.
 - **Docs.** `docs/wake-acceptance.md` still contains `invoke an action URL`.

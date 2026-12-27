@@ -15,6 +15,7 @@ The risk this guards: a feature ported from macOS behaves differently on Windows
 |---|---|---|
 | `SameMicAsMac` (LM-1) | Once the tray has caught up, while the user has not paused and some plugged-in mic sends real samples, Windows records from the mic macOS would record from. | The same config and the same mics give a different mic on Windows: wake words and dictation silently hear nothing, or the wrong mic. |
 | `WatchOff` (LM-2) | No zero watcher holds a mic open after the user's pause has run. | The mic stays open during a pause or a Meet call. |
+| `KeepLast` (LM-3) | When every plugged-in mic sends only zeros, the capture stays on the mic it reads. | Each short silence of the fallback mic sends the capture back to the Rx that is charging. |
 
 "Caught up" (`Settled`) means nothing is queued, the menu shows the state, and the code's own poll, zero check and watchers have nothing left to do. `Settled` uses the same operators as those actions (`PollCmd`, `PollWatch`, `ZeroDue`, `ReturnDue`). Removing a step from the code therefore makes the property fail instead of making it vacuous. Keep it that way when you edit the model.
 
@@ -22,7 +23,7 @@ The risk this guards: a feature ported from macOS behaves differently on Windows
 
 Each rule has a broken variant below that fails without it.
 
-1. Resolve exactly as macOS `InputRoute.resolve(candidates:silent:)`: the first plugged, non-silent candidate, then the built-in mic, then the default, and the all-silent fallback. Put it in `VoiceSwitch.Windows.Core` and call it from `WinMmCapture.EffectiveDevice`, so `Open` and `FollowDevice` use one function.
+1. Resolve exactly as macOS `InputRoute.resolve(candidates:silent:current:)`: the first plugged, non-silent candidate, then the built-in mic, then the default. When all of them are silent, keep the device in use while it is plugged in, else choose from the full list. Put it in `VoiceSwitch.Windows.Core` and call it from `WinMmCapture.EffectiveDevice`, so `Open` and `FollowDevice` use one function.
 2. The capture marks the device it reads after `zeroSeconds` of exact zeros, as `Listener.checkSilence` does. The next `FollowDevice` then sees `CurrentDevice != EffectiveDevice` and queues the Reload.
 3. Every `FollowDevice` tick, while listening, reopens a zero watcher on every marked mic that is listed. A WinMM name unplugged and replugged between two polls keeps its mark, so only a watcher can clear it. Dropping the marks of unlisted names is not needed (variant B6 passes without it).
 4. The watchers belong to the run and are disposed with it (`PauseAsync`, `ReloadAsync`, a failed run).
@@ -51,13 +52,13 @@ Read every result, pass or fail, with the `/statechart` skill. It shows a violat
 
 ## Coverage record
 
-Sync commit: `e9798e9`. Every row below was mapped against the C# and Swift code at this commit. The Design rows marked "proposed" have no code yet. Move the commit only after you re-map every row against the new commit.
+Sync commit: `f608a01`. Every row below was mapped against the C# and Swift code at this commit. The Design rows marked "proposed" have no code yet. Move the commit only after you re-map every row against the new commit.
 
 | Model part | Code | Status |
 |---|---|---|
 | `Mics` | `WinMmCapture.InputDevices()` (names cut at 31 characters) | exists |
 | `Builtin` | none: WinMM does not say which input is built in | proposed (needs a source, for example the MMDevice form factor) |
-| `Choose` / `Resolve` / `Expected` | copied from `MicLive.tla` = `InputRoute.choose` / `InputRoute.resolve` in `Sources/voice-switch/MacApp.swift` | macOS spec |
+| `Choose` / `Resolve` / `Expected` | copied from `MicLive.tla` = `InputRoute.choose` / `InputRoute.resolve` in `Sources/voice-switch/MacApp.swift`; `Current` is `WinMmCapture.CurrentDevice` here | macOS spec |
 | `Eff` (Current) | `WinMmCapture.EffectiveDevice(pinned, devices, defaultName)` | exists |
 | `Eff` (Design) | rule 1 | proposed |
 | `Open` | `TrayRuntimeSupervisor.StartRunAsync` / `ReloadAsync` → `factory.StartAsync` → `MicCapture.Open(pinned)`: `EchoCancelledCapture` (`dictation.echoCancellation`, on by default), else `WinMmCapture.Open`. Both set `CurrentDevice` from `EffectiveDevice` | exists (Design: rule 1) |
@@ -80,7 +81,7 @@ Sync commit: `e9798e9`. Every row below was mapped against the C# and Swift code
 
 ## Does my change touch this?
 
-Run `sh tests/affected.sh e9798e9`. If `verify-mic-port-windows` is listed, find the functions you changed in the coverage record. A new caller of `RunAsync`, `RunCommandAsync`, `supervisor.*Async` or `WinMmCapture.Open` is a new action: add it to the model before you trust a pass. A change to `InputRoute.resolve` / `choose` on macOS changes the spec: copy it into `Choose` / `Resolve` here and in `MicLive.tla`.
+Run `sh tests/affected.sh f608a01`. If `verify-mic-port-windows` is listed, find the functions you changed in the coverage record. A new caller of `RunAsync`, `RunCommandAsync`, `supervisor.*Async` or `WinMmCapture.Open` is a new action: add it to the model before you trust a pass. A change to `InputRoute.resolve` / `choose` on macOS changes the spec: copy it into `Choose` / `Resolve` here and in `MicLive.tla`.
 
 ## When it fails
 
@@ -98,6 +99,7 @@ Copy the model, change the one line, and run `check.sh <copy> Design`.
 - B4, the user's pause keeps the watchers: `WatchOff` fails.
 - B5, no zero check (`ZeroDue == FALSE /\ ...`): `SameMicAsMac` fails.
 - B7, the poll compares only a pinned mic (`PollCmd` also asks `cands # <<>>`): `SameMicAsMac` fails. The default recording device moves and the capture stays on the old one.
+- B8, `Resolve` without the `Current` step, which was this model until 2026-12-27 while macOS had it since cfada0a: `KeepLast` fails.
 - Real-code break: in `FollowDevice`, `current != effective` changed to `current == null`, so no Reload is ever queued. `tests/affected.sh` lists this skill, and the mirror (`PollCmd` without the Reload branch) fails `SameMicAsMac`: launch opens the default webcam, the preferred Rx is plugged in, and nothing moves to it.
 
 ## Finding (fixed 2026-11-25; reproduced in the supervisor, not on the tray)

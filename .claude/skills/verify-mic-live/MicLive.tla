@@ -1,7 +1,6 @@
 ---- MODULE MicLive ----
-\* Which mic the macOS listener records from when a plugged-in mic sends only exact zeros (DJI Rx with
-\* its transmitter off, a muted input). Each action is one main-thread step in MacApp.swift.
-\* DESIGN = FALSE: the code before the zero check. DESIGN = TRUE: with Listener.silent.
+\* Which mic the macOS listener records from when a plugged-in one sends only exact zeros (DJI Rx, transmitter off).
+\* Each action is one main-thread step in MacApp.swift. DESIGN = FALSE: before the zero check. TRUE: with Listener.silent.
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANT DESIGN
@@ -36,13 +35,14 @@ Choose(cs, pl, bi, skipD) ==
     ELSE IF skipD /\ pl # {} THEN CHOOSE m \in pl : TRUE
     ELSE Default
 
+Current   == route
 Device(r) == IF r = Default THEN dflt ELSE r
 \* InputRoute.resolve(candidates:silent:current:): skip silent mics; keep the current connected route if all are silent.
 Resolve(s) ==
     LET skipD == dflt \in s
         live  == Choose(cands, conn \ s, IF Builtin \in conn \ s THEN Builtin ELSE None, skipD)
     IN IF live # Default \/ ~skipD THEN live
-       ELSE IF Device(route) \in conn THEN route
+       ELSE IF Device(Current) \in conn THEN Current
        ELSE Choose(cands, conn, IF Builtin \in conn THEN Builtin ELSE None, FALSE)
 
 \* A Default route follows the default at once (its restart path is verify-mic-fallback's ConfigChange).

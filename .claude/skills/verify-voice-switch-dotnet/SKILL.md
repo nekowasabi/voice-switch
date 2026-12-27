@@ -5,12 +5,12 @@ description: Drive VoiceSwitch.Windows.Program.Run on the Linux .NET host for --
 
 # verify-voice-switch-dotnet
 
-The surface this skill drives is the Windows CLI entry `VoiceSwitch.Windows.Program.Run` (`dotnet/VoiceSwitch.Windows/Program.cs`). On a Windows machine `TrayHost.Main` calls `Program.Run` for every non-tray launch, including `--help` and `--self-test`. This Linux box has the .NET SDK (8 or later) and no Windows desktop session, so `verify.sh` compiles those same sources into a small host and calls `Program.Run` itself.
+The surface this skill drives is the Windows CLI entry `VoiceSwitch.Windows.Program.Run` (`dotnet/VoiceSwitch.Windows/Program.cs`). On a Windows machine `TrayHost.Main` calls `Program.Run` for every non-tray launch, including `--help` and `--self-test`. `verify.sh` needs only the .NET SDK (8 or later): it compiles those same sources into a small host and calls `Program.Run` itself.
 
-`verify.sh` lives in this folder. It finds the repo from its own path. Run it by absolute path:
+`verify.sh` lives in this folder. From the repo root:
 
 ```sh
-V=/workspace/voice-switch-refactor/.claude/skills/verify-voice-switch-dotnet/verify.sh
+V="$PWD/.claude/skills/verify-voice-switch-dotnet/verify.sh"
 ```
 
 Override the scratch root with `VS_VERIFY_ROOT` (default `/tmp/voice-switch-dotnet-verify`). Evidence is `$VS_VERIFY_ROOT/evidence`. Set `VS_RUN_ID` so each drive has its own folder.
@@ -86,7 +86,7 @@ Proof standards:
 - `--self-test` and `--help` create no config file and no handoff wav. `--listen-seconds` with a missing config must exit before the listen window (a 3 second `timeout` is enough to see that).
 - `--output-dir` is the production local-handoff switch. This skill does not feed a wav through it, because that path constructs `SpeechPowerShellDictationRecognizer` and asks for `powershell.exe`.
 - `--fire` by itself loads config and then starts `cmd.exe`. Do not drive `--fire` alone on this host.
-- The host appends to the Windows log only when `OperatingSystem.IsWindows()` is true. On this box a drive does not create `%LOCALAPPDATA%\voice-switch\voice-switch.log`.
+- The host appends to the Windows log only when `OperatingSystem.IsWindows()` is true. Elsewhere a drive does not create `%LOCALAPPDATA%\voice-switch\voice-switch.log`.
 
 ## Cleanup
 

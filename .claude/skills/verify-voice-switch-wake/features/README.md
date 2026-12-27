@@ -1,12 +1,11 @@
 # Wake surrogate verification map
 
-This directory is the maintained source for verifying wake-word behavior that this Linux box can actually execute. Read the index before driving, then use the matching feature file as the recipe.
+This directory is the maintained source for verifying the wake-word behavior that runs without a microphone. Read the index before driving, then use the matching feature file as the recipe.
 
 The product user says a wake word into a microphone. That path is not reachable here. The user of this map is the engineer checking whether a recognized phrase wakes or stays quiet. Real-audio recognition rate, Mac, and Windows hardware are unverified.
 
 ## Baseline preconditions
 
-- Repo root is the `voice-switch` worktree that contains this skill (this checkout is `/workspace/voice-switch-wake-6h`).
 - `dotnet` SDK 8 or later and `python3` are on `PATH`. Export `DOTNET_ROOT` and `DOTNET_CLI_TELEMETRY_OPTOUT=1` as in [SKILL.md](../SKILL.md).
 - The Windows project and `VoiceSwitch.Windows.Tests` have already been restored.
 - Set `VS_WAKE_VERIFY_ROOT` when two runs must not share a scratch directory. The default is `/tmp/voice-switch-wake-verify`.

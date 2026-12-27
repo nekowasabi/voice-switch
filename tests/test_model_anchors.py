@@ -54,7 +54,7 @@ def unread_models(root, base):
 
 
 # Why: these had no anchors when the rule came (2026-12-25). The set may only shrink.
-UNANCHORED = {"verify-autowake-mic-parity", "verify-config-launch", "verify-meet-pause", "verify-meet-pause-windows",
+UNANCHORED = {"verify-autowake-mic-parity", "verify-config-launch", "verify-meet-pause-windows",
               "verify-triage-call-names", "verify-triage-execution", "verify-voice-switch-mac"}
 
 

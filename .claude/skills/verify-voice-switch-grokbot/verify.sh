@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prove the Windows URL a grokbot wake action would open, on Linux, without launching Grok Bot.
+# Prove what a grokbot wake action would open or post on Windows and Mac, without launching Grok Bot.
 # See SKILL.md next to this file.
 set -euo pipefail
 
@@ -13,6 +13,7 @@ ROOT="${VS_GROKBOT_VERIFY_ROOT:-/tmp/voice-switch-grokbot-verify}"
 BUILD="$ROOT/build"
 EVIDENCE="$ROOT/evidence"
 PROBE_DLL="$BUILD/url-probe.dll"
+MAC_PROBE="${BUILD}/mac-probe"
 DOTNET="${DOTNET:-dotnet}"
 probe() { "$DOTNET" exec "$PROBE_DLL" "$@"; }
 TESTS="$REPO/dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj"
@@ -20,6 +21,19 @@ CORE="$REPO/dotnet/VoiceSwitch.Windows.Core/VoiceSwitch.Windows.Core.csproj"
 WIN="$REPO/dotnet/VoiceSwitch.Windows/VoiceSwitch.Windows.csproj"
 
 die() { echo "verify-voice-switch-grokbot: $*" >&2; exit 1; }
+
+# The same action list under windows and macOS, so both probes read one file.
+both() { printf '{"wakeWords":["音声入力"],"command":"wake","windows":{"actions":%s},"macOS":{"actions":%s}}\n' "$1" "$1"; }
+
+# mac_same OUT NAME TEXT WANT: the Swift code gives the same result. Without swiftc the Mac half is skipped, never passed.
+mac_same() {
+  [[ -x "${MAC_PROBE}" ]] || { echo "SKIP mac: no swiftc at build time" | tee "$1/mac.txt"; return 0; }
+  "${MAC_PROBE}" "$1/config.json" "$2" "$3" > "$1/mac.txt"
+  local got
+  got="$(cat "$1/mac.txt")"
+  [[ "${got}" = "$4" ]] || die "mac result differs from: $4 (see $1/mac.txt)"
+  echo "MATCH mac"
+}
 
 evidence_dir() {
   local feature="$1"
@@ -34,6 +48,11 @@ build() {
   "${DOTNET}" publish "${SKILL}/url-probe/UrlProbe.csproj" -c Release -o "${BUILD}" >/dev/null
   "${DOTNET}" build "${CORE}" -c Release >/dev/null
   "${DOTNET}" build "${TESTS}" -c Release >/dev/null
+  rm -f "${MAC_PROBE}"
+  if command -v swiftc >/dev/null; then
+    cp "${SKILL}/mac-probe.swift" "${BUILD}/main.swift" # top-level code needs this file name
+    python3 "${REPO}/tests/core_sources.py" journal "${REPO}/Sources/voice-switch" swiftc "${BUILD}/main.swift" -o "${MAC_PROBE}"
+  fi
   git -C "$REPO" rev-parse HEAD > "$BUILD/built-from.txt"
   git -C "$REPO" status --porcelain --untracked-files=no | wc -l | sed 's/^/dirty-files=/' >> "$BUILD/built-from.txt"
   echo "built $PROBE_DLL ($(tr '\n' ' ' < "$BUILD/built-from.txt"))"
@@ -41,7 +60,7 @@ build() {
 
 doctor() {
   local ok=1
-  command -v "$DOTNET" >/dev/null || { echo "FAIL dotnet missing"; ok=0; }
+  command -v "${DOTNET}" >/dev/null || { echo "FAIL dotnet missing: run eval \"\$(mise env -s bash)\" first"; return 1; }
   "${DOTNET}" --version | grep -qE '^([89]|[1-9][0-9])\.' || { echo "FAIL dotnet is older than 8"; ok=0; }
   [ -f "$PROBE_DLL" ] || { echo "FAIL probe missing: run '$0 build'"; ok=0; }
   if [ "$ok" = 1 ]; then
@@ -54,8 +73,8 @@ JSON
       echo "ok probe $PROBE_DLL"
       echo "ok build $(tr '\n' ' ' < "$BUILD/built-from.txt")"
       echo "repo head $(git -C "$REPO" rev-parse HEAD)"
-      if command -v swiftc >/dev/null; then echo "note swiftc=$(command -v swiftc)"
-      else echo "note swiftc unavailable; Swift is source-grep only (Mac-unverified)"
+      if [[ -x "${MAC_PROBE}" ]]; then echo "ok mac probe ${MAC_PROBE}"
+      else echo "note no mac probe (swiftc missing at build time); the Mac half of each drive is skipped"
       fi
     else
       echo "FAIL probe cannot load a windows.actions config"
@@ -86,9 +105,7 @@ win_build() {
 drive_wake_action_url() {
   local out
   out="$(evidence_dir wake-action-url)"
-  cat > "$out/config.json" <<'JSON'
-{"wakeWords":["音声入力"],"command":"wake","windows":{"actions":[{"name":"progress","wakeWords":["progress","プログレス"],"url":"alter://action/26B00BAB-5655-4581-BCA0-F3880E746CC9"}]}}
-JSON
+  both '[{"name":"progress","wakeWords":["progress","プログレス"],"url":"alter://action/26B00BAB-5655-4581-BCA0-F3880E746CC9"}]' > "${out}/config.json"
   local want="alter://action/26B00BAB-5655-4581-BCA0-F3880E746CC9?input=hello%20world"
   set +e
   probe expect --config "$out/config.json" --name progress --text "hello world" --want "$want" > "$out/stdout.txt" 2> "$out/stderr.txt"
@@ -100,14 +117,13 @@ JSON
   echo "exit=$code evidence=$out"
   cat "$out/stdout.txt"
   [ "$code" -eq 0 ] || die "wake-action-url URL mismatch (see $out)"
+  mac_same "${out}" progress "hello world" "${want}"
 }
 
 drive_grokbot_prompt_link() {
   local out
   out="$(evidence_dir grokbot-prompt-link)"
-  cat > "$out/config.json" <<'JSON'
-{"wakeWords":["音声入力"],"command":"wake","windows":{"actions":[{"name":"grokbot","wakeWords":["グロック","grok bot"],"url":"grokbot://app/v1/prompt?id=YOUR_BOT_ID","inputParam":"text"}]}}
-JSON
+  both '[{"name":"grokbot","wakeWords":["グロック","grok bot"],"url":"grokbot://app/v1/prompt?id=YOUR_BOT_ID","inputParam":"text"}]' > "${out}/config.json"
   local want="grokbot://app/v1/prompt?id=YOUR_BOT_ID&text=hello%20world"
   set +e
   probe expect --config "$out/config.json" --name grokbot --text "hello world" --want "$want" > "$out/stdout.txt" 2> "$out/stderr.txt"
@@ -119,18 +135,20 @@ JSON
   cat "$out/stdout.txt"
   cat "$out/stderr.txt" >&2 || true
   [ "$code" -eq 0 ] || die "grokbot-prompt-link URL mismatch (see $out)"
+  mac_same "${out}" grokbot "hello world" "${want}"
 }
 
 drive_grokbot_text_limits() {
   local out
   out="$(evidence_dir grokbot-text-limits)"
-  cat > "$out/config.json" <<'JSON'
-{"wakeWords":["音声入力"],"command":"wake","windows":{"actions":[{"name":"grokbot","wakeWords":["グロック"],"url":"grokbot://app/v1/prompt?id=YOUR_BOT_ID","inputParam":"text"},{"name":"progress","wakeWords":["progress"],"url":"alter://action/26B00BAB-5655-4581-BCA0-F3880E746CC9"}]}}
-JSON
-  python3 - "$DOTNET" "$PROBE_DLL" "$out" <<'PY'
+  both '[{"name":"grokbot","wakeWords":["グロック"],"url":"grokbot://app/v1/prompt?id=YOUR_BOT_ID","inputParam":"text"},{"name":"progress","wakeWords":["progress"],"url":"alter://action/26B00BAB-5655-4581-BCA0-F3880E746CC9"}]' > "${out}/config.json"
+  python3 - "${DOTNET}" "${PROBE_DLL}" "${out}" "${MAC_PROBE}" <<'PY'
 import pathlib, subprocess, sys
-dotnet, dll, out = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3])
+dotnet, dll, out, mac = sys.argv[1], sys.argv[2], pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4])
 cfg = out / "config.json"
+failures = []
+if not mac.exists():
+    print("SKIP mac: no swiftc at build time")
 
 def run(name, text):
     p = subprocess.run([dotnet, "exec", dll, "load", "--config", str(cfg), "--name", name, "--text", text],
@@ -138,7 +156,12 @@ def run(name, text):
     (out / "last-stderr.txt").write_text(p.stderr)
     if p.returncode != 0:
         raise SystemExit(f"probe failed: {p.stderr}")
-    return p.stdout.strip()
+    url = p.stdout.strip()
+    if mac.exists():
+        swift = subprocess.run([mac, cfg, name, text], capture_output=True, text=True, check=True).stdout.strip()
+        if swift != url:
+            failures.append(f"mac differs: {swift} != {url}")
+    return url
 
 def query_value(url, key):
     _, _, query = url.partition("?")
@@ -149,7 +172,6 @@ def query_value(url, key):
             return value
     return None
 
-failures = []
 url = run("grokbot", "hello\r\nworld\t\tnow\n")
 value = query_value(url, "text")
 if value != "hello%0Aworld%20now":
@@ -190,7 +212,7 @@ if failures:
     raise SystemExit(1)
 print(f"ok encoded_len={len(value)} non_grokbot_encoded_len={len(other_value)}")
 PY
-  echo "exit=0 evidence=$out"
+  echo "exit=0 evidence=${out}"
 }
 
 drive_automatic_no_action_url() {
@@ -204,6 +226,24 @@ drive_automatic_no_action_url() {
   echo "exit=$code evidence=$out"
   grep -E '^(PASS|FAIL|SKIP) ' "$out/stdout.txt" "$out/stderr.txt" || true
   grep -q '^PASS automatic session never opens an action URL$' "$out/stdout.txt" || die "automatic-no-action-url test did not PASS (see $out)"
+}
+
+drive_webhook_post() {
+  local out name
+  out="$(evidence_dir webhook-post)"
+  "${DOTNET}" run --project "${TESTS}" -c Release --no-restore -- --only "post" > "${out}/stdout.txt" 2> "${out}/stderr.txt" || die "a post test failed (see ${out})"
+  for name in "config loads a post action and rejects tokenEnv without an https url or a name" \
+              "post action renders the default Pebble fields or the configured templates" \
+              "dictation handoff with a tokenEnv action posts the text and opens no URL"; do
+    grep -Fx "PASS ${name}" "${out}/stdout.txt" || die "did not PASS: ${name} (see ${out})"
+  done
+  # The placeholder inside the dictation must stay as spoken.
+  local text='明日 {recordedAtMs}' url='"name":"hook","wakeWords":["ボット"],"url":"https://example.com/","tokenEnv":"X_TOKEN"'
+  both "[{${url}}]" > "${out}/config.json"
+  mac_same "${out}" hook "${text}" "$(printf 'client=ring\nrecordedAt=1700000000000\ntranscription=%s' "${text}")"
+  both "[{${url},\"fields\":{\"b\":\"to: {text}\",\"a\":\"{recordedAtMs}\"}}]" > "${out}/config.json"
+  mac_same "${out}" hook "${text}" "$(printf 'a=1700000000000\nb=to: %s' "${text}")"
+  echo "exit=0 evidence=${out}"
 }
 
 drive_grokbot_config_docs() {
@@ -241,6 +281,10 @@ def check(block, label):
 
 check(cfg.get("macOS"), "macOS.actions")
 check(cfg.get("windows"), "windows.actions")
+for label in ("macOS", "windows"):
+    hook = next((a for a in cfg[label]["actions"] if a.get("name") == "grokbot-webhook"), {})
+    if not hook.get("tokenEnv") or not hook.get("url", "").startswith("https://YOUR-WORKER."):
+        raise SystemExit(f"{label}.actions grokbot-webhook needs tokenEnv and the YOUR-WORKER placeholder")
 print("ok both action blocks")
 PY
   [ -f "$REPO/docs/grokbot-message.md" ] || die "missing docs/grokbot-message.md"
@@ -257,6 +301,7 @@ drive() {
     wake-action-url) drive_wake_action_url ;;
     grokbot-prompt-link) drive_grokbot_prompt_link ;;
     grokbot-text-limits) drive_grokbot_text_limits ;;
+    webhook-post) drive_webhook_post ;;
     automatic-no-action-url) drive_automatic_no_action_url ;;
     grokbot-config-docs) drive_grokbot_config_docs ;;
     *) die "unknown feature $feature" ;;

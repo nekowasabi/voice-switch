@@ -3,3 +3,7 @@ Reroute	silent = s if wanted, InputRoute.resolve(candidates: candidates, silent:
 Tick	applySilent(silent.union([id]))
 Stop	func stop() { wanted = false; halt(); watchVoiceActivity(on: nil); watchSilent() }
 PlugOrMakeDefault	for selector in [kAudioHardwarePropertyDevices, kAudioHardwarePropertyDefaultInputDevice] {
+HeardOnce	guard Listener.hasSound(input), heard.withLock({ seen in defer { seen = true }; return !seen }) else { return }
+ReportDrained	for id in heardAgain.withLock({ heard in defer { heard = [] }; return heard }) { revive(id) }
+ReviveNeedsInput	guard wanted, running, silent.contains(id) else { return }
+WatcherKept	for id in target where watchers[id] == nil {
