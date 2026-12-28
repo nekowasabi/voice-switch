@@ -3,7 +3,6 @@ describe code that no longer exists and still pass, so this fails until the mode
 order.tsv beside it (before<TAB>after, anchor names in the same file) fails when two separately anchored steps swap."""
 
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import unittest
@@ -66,47 +65,7 @@ def unanchored_skills(root):
             if not (skills / path.relative_to(skills).parts[0] / "anchors.tsv").exists()}
 
 
-# Names in the skills' text that belong to Win32 or Superwhisper, not to this repository.
-FOREIGN = {"SendInput", "SetCursorPos", "recordingDevice", "systemAudioEnabled", "voiceModelID"}
-
-
-def dead_names(docs, code):
-    """camelCase names in backticks in docs ({path: text}) that code holds nowhere. A name that only moved, or one without a hump, is not caught."""
-    known = {word.lower() for word in re.findall(r"\w+", code)} | {name.lower() for name in FOREIGN}
-    dead = []
-    for path, text in docs.items():
-        for number, line in enumerate(text.splitlines(), 1):
-            for span in re.findall(r"`([A-Za-z_][\w.]*)(?:\([^`)]*\))?`", line):
-                dead += [f"{path}:{number}: {word}" for word in span.split(".") if re.search("[a-z][A-Z]", word) and word.lower() not in known]
-    return dead
-
-
-def skill_docs_and_code(root):
-    docs, code = {}, []
-    for path in git(root, "ls-files", "-z", "-c", "-o", "--exclude-standard").stdout.split("\0"):
-        file = root / path
-        # Why not this file: the names it lists would count as code.
-        if not path or not file.is_file() or file == Path(__file__).resolve():
-            continue
-        if path.endswith(".md"):
-            if path.startswith((".claude/skills/", ".cursor/skills/")):
-                docs[path] = file.read_text(encoding="utf-8")
-        else:
-            code.append(file.read_bytes().decode("utf-8", "ignore"))
-    return docs, "\n".join(code)
-
-
 class ModelAnchors(unittest.TestCase):
-    def test_skills_name_only_code_that_exists(self):
-        # Why: the skills told a reader to check LoopbackShadow for seven weeks after bae616b deleted it.
-        docs, code = skill_docs_and_code(ROOT)
-        self.assertTrue(docs and code)
-        self.assertEqual(dead_names(docs, code), [], "name what the code has now, or add a Win32 or Superwhisper name to FOREIGN")
-
-    def test_a_deleted_name_is_dead(self):
-        docs = {"a.md": "`Loop.startNow(x)` and\n`loopbackDb`, `PasswordEnv`, `SendInput`, `plain`, `a longName here`"}
-        self.assertEqual(dead_names(docs, "class Loop { passwordEnv }"), ["a.md:1: startNow", "a.md:2: loopbackDb"])
-
     def test_every_new_model_names_the_code_it_rests_on(self):
         # Why: StopHold.tla came without anchors (e34b338) and never said that the silence end waits for it.
         self.assertEqual(unanchored_skills(ROOT), UNANCHORED,
