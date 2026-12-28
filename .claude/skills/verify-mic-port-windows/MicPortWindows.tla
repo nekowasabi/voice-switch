@@ -24,6 +24,8 @@ VARIABLES
     q                   \* commands waiting on gate (SemaphoreSlim, FIFO assumed)
 vars == <<conn, send, dflt, cands, st, snap, userOn, cur, silent, watch, q>>
 
+Current   == cur   \* resolve's current: on Windows
+Device(r) == IF r = Default THEN dflt ELSE r
 First(cs, s) == cs[CHOOSE i \in 1..Len(cs) : cs[i] \in s /\ \A j \in 1..(i - 1) : cs[j] \notin s]
 Hit(cs, s)   == \E i \in 1..Len(cs) : cs[i] \in s
 \* Copied from MicLive.tla (InputRoute.choose / resolve on macOS): the port must compute the same route.
@@ -37,8 +39,8 @@ Resolve(s) ==
     LET skipD == dflt \in s
         live  == Choose(cands, conn \ s, IF Builtin \in conn \ s THEN Builtin ELSE None, skipD)
     IN IF live # Default \/ ~skipD THEN live
+       ELSE IF Device(Current) \in conn THEN Current
        ELSE Choose(cands, conn, IF Builtin \in conn THEN Builtin ELSE None, FALSE)
-Device(r) == IF r = Default THEN dflt ELSE r
 \* WinMmCapture.EffectiveDevice: today the pinned name when listed, else the default.
 Eff(s) == IF DESIGN THEN Device(Resolve(s))
           ELSE IF cands # <<>> /\ cands[1] \in conn THEN cands[1] ELSE dflt
@@ -135,6 +137,8 @@ Expected ==
 \* mic macOS would record from.
 SameMicAsMac == (Settled /\ userOn /\ Live # {}) =>
     (st = "Listening" /\ cur \in Live /\ (Expected = "any" \/ cur = Expected))
+\* LM-3 on Windows: when the last sending mic goes silent, stay on it instead of opening another silent one.
+KeepLast == (st = "Listening" /\ cur \in conn /\ conn \subseteq (silent \cup {cur})) => Eff(silent \cup {cur}) = cur
 \* LM-2 on Windows: no zero watcher holds a mic open while the user has paused.
 WatchOff == ~userOn /\ st # "Listening" => watch = {}
 ====

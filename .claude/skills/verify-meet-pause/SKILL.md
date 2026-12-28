@@ -30,7 +30,7 @@ Read every result, pass or fail, with the `/statechart` skill: a violation as it
 
 ## Coverage record
 
-Sync commit: `11a7607` (the model was last confirmed to describe the code at this commit).
+Sync commit: `f608a01` (the model was last confirmed to describe the code at this commit).
 
 | Model action | Code (Sources/voice-switch/MacApp.swift) |
 |---|---|
@@ -43,7 +43,7 @@ Sync commit: `11a7607` (the model was last confirmed to describe the code at thi
 | `Toggle` | `AppDelegate.togglePause` (menu item and `MacWakeShortcuts` pause hotkey) |
 | `SelectDevice` | `AppDelegate.selectDevice` |
 | `PauseMic` | `AppDelegate.followPauseMicrophone`, from the device-list listener |
-| `Restart` | `AVAudioEngineConfigurationChange`, `reroute` and `applySilent` (`wanted`), and `checkStall` (`running`) |
+| `Restart` | `AVAudioEngineConfigurationChange` (acted on by `checkSilence`), `reroute` and `applySilent` (`wanted`), and `checkStall` (`running`) |
 | `RetryOK` / `RetryNoop` | the 10 s closure in `Listener.attemptStart` |
 | `AttemptStart` | `Listener.attemptStart` / `start()` (start sets `wanted = true` on success) |
 | `inCall` | `micInUse(by: AppDelegate.meetBrowsers)` |
@@ -54,7 +54,7 @@ Each action except `PollRead` is one main-thread step in the code. The call stat
 
 ## Does my change touch this?
 
-Run `git diff 11a7607 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/ListeningPolicy.swift Sources/voice-switch/Config.swift` from the repo root and look for any function in the coverage table, anything that writes `Listener.wanted`, or a new caller of `listener.start()` / `attemptStart()`. A new caller of `start()` is a new action: add it to the model before trusting a pass.
+Run `git diff f608a01 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/ListeningPolicy.swift Sources/voice-switch/Config.swift` from the repo root and look for any function in the coverage table, anything that writes `Listener.wanted`, or a new caller of `listener.start()` / `attemptStart()`. A new caller of `start()` is a new action: add it to the model before trusting a pass.
 
 ## When it fails
 

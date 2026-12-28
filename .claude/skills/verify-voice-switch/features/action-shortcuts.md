@@ -14,7 +14,7 @@ Add `"shortcut": "Control+Shift+F6"` to the action, restart the app, and press t
 
 ## Driving it with verify.sh
 
-Registering a hotkey needs the Mac or Windows desktop. This box proves the chord parse and the pending action name:
+Registering a hotkey needs the Mac or Windows desktop. WSL proves the chord parse and the pending action name:
 
 ```sh
 export PATH="$HOME/.dotnet:$PATH" DOTNET_ROOT="$HOME/.dotnet" DOTNET_CLI_TELEMETRY_OPTOUT=1
