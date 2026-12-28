@@ -1,6 +1,6 @@
 # Build notes
 
-Run `make hooks` to enable the pre-commit hook. It runs the lint only (`sh tests/lint/ratchet.sh`).
+Run `make hooks` to enable the hooks. pre-commit runs the lint only (`sh tests/lint/ratchet.sh`), and commit-msg refuses a subject that says nothing, such as `update`.
 
 No hook runs the tests, and CI is disabled since 2026-12-25. Run them by hand while implementing:
 
