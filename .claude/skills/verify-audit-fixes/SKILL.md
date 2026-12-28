@@ -28,7 +28,7 @@ swift・swiftc・java・python3・git の有無と、dotnet が無いときに�
 | `check.sh 3` | Swift の検査が落ちたら `verify-sticky-mode/verify.sh drive` も失敗する | FAIL |
 | `check.sh 10` | `--no-context` でキャッシュした答えを、文脈ありの実行で使い回さない | FAIL |
 | `check.sh 11` | Jev が 401 を返したとき、stderr に理由が出る（本文・アプリ名・タスク名は出さない） | FAIL |
-| `check.sh 13` | HudBlip・HudNoise・MeetPause が 2026-11-22 の行数を 1 行でも越えたら `budget.sh` が落ちる | FAIL |
+| `check.sh 13` | HudBlip（125 行）・HudNoise（92 行）・MeetPause（120 行）が上限を 1 行でも越えたら `budget.sh` が落ちる | FAIL |
 | `check.sh all` | 上の全部 | baseline 以外 FAIL |
 
 直す手順:

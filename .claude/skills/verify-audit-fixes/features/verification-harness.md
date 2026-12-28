@@ -4,7 +4,7 @@
 - 2: `verify-voice-switch-mac/verify.sh build` は swift build の失敗で失敗する。
 - 3: `verify-sticky-mode/verify.sh drive` は Swift 検査の `fatalError` で失敗する。
 - 12: `tests/journal/Program.cs` と `tests/macos/{ListeningPolicy,RecognitionSlot,SuperwhisperResult}` を、どれかの検査から実行する。
-- 13: `tests/budget.sh` が HudBlip（104）・HudNoise（92）・MeetPause（120）の行数を固定する。
+- 13: `tests/budget.sh` が HudBlip（125）・HudNoise（92）・MeetPause（120）の行数を固定する。
 - 14: `make parity-test` は今のソースから作ったバイナリで比べる。
 - 15: `scripts/pane_route_proof.py` の落ちない 2 つの証明を消す。
 
