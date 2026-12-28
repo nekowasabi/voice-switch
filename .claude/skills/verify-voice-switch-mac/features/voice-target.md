@@ -6,7 +6,7 @@ An action with a `target` (`macOS.actions[].target`) types what the user says in
 
 - `VT1 draft.` The body goes into the empty field, nothing is sent, and the HUD shows the green check (`delivery: done`).
 - `VT2 send.` After 「送信」 the app reads the field back, and presses `sendKey` once only when the text matches and the field has focus.
-- `VT3 refusal.` A missing or duplicate window or field, a secure, disabled or filled field, a question, a withdrawal (「送らないで」), a second destination, an unverified speaker, unverified playback, or a recording cut at `maxSeconds` types nothing. The HUD shows the red cross and history keeps the text.
+- `VT3 refusal.` A missing or duplicate window or field, a secure, disabled or filled field, a question, a withdrawal inside an unquoted body, a second destination, an unverified speaker, unverified playback, or a recording cut at `maxSeconds` types nothing. The HUD shows the red cross and history keeps the text, except for an unverified speaker, whose recording is not transcribed. 「送らないで」 after the instruction is not a refusal: it leaves the draft (VT1).
 - `VT4 once.` The same recording never types or sends twice, and it never appears in the 依頼 window.
 
 ## How to get to it (user POV)

@@ -2,12 +2,12 @@
 
 A user says an action wake word from `macOS.actions` (e.g. プログレス, グロック, クロード) and expects the mic HUD (`waiting`) at once. This entry measures how long "end of the word -> HUD waiting" takes, splits it into its parts, and shows which part can be shortened without the action missing. Users reported about 1 s; the target is 0.2 s.
 
-The delay is serial: the segmenter closes the utterance `hangoverMs` after the last voiced frame (`Segmenter.push`), where voiced means energy VAD **or** the macOS HAL voice detector (`Segmenter.isSpeech`: `lastWasEnergy || voice`), then Apple Speech transcribes the closed utterance (`transcribe`, logged as `stt`), then the action match creates `Dictation(action:)` and the frame `defer` publishes `waiting` to `HUD.render`.
+With actions configured, an early probe at a short gap (`Segmenter.probe`) usually opens the action first. Otherwise the delay is serial: the segmenter closes the utterance `hangoverMs` after the last voiced frame (`Segmenter.push`), where voiced means energy VAD, the macOS HAL voice detector, or Silero while nothing plays, then Apple Speech transcribes the closed utterance (`transcribe`, logged as `stt`), then the action match creates `Dictation(action:)` and the frame `defer` publishes `waiting` to `HUD.render`.
 
 ## Sub-features
 
-- **AL1 real-mic breakdown (`$V latency log`).** Every action launch in `~/Library/Logs/voice-switch.log` with the `voice: phrase` line that opened it: `voiced`, `energy`, `hal`, and `hal_only = voiced - energy` (frames only the HAL detector called voice), plus `est_word_end_to_hud = hal_only + hangoverMs (+ stt)`. Read-only; this is the only item that sees the user's real mic and HAL detector.
-- **AL2 synthetic floor and hangover sweep (`$V latency sim [word]`).** The lone word through `--simulate` (energy VAD only, no HAL) at `hangoverMs` 300 / 150 / 60 (`VS_HANGOVERS` overrides). Per row: what Apple Speech heard, `stt_ms`, whether `phase: waiting` fired, and `est_word_end_to_hud = hangoverMs + 30 + stt`. When the early probe opened the action there is no `heard:` line; `heard` then comes from the `early:` line and the estimate is the probe's `energySilentMs + sttMs`. A row whose `heard` is not the word, or `phase_waiting=0`, means that hangover splits the word and the action misses.
+- **AL1 real-mic breakdown (`$V latency log`).** Every action launch in `~/Library/Logs/voice-switch.log` with the `voice: phrase` line that opened it: `voiced`, `energy`, `hal`, and `hal_only = voiced - energy` (frames voiced by the HAL detector or Silero, not by energy), plus `est_word_end_to_hud = hal_only + hangoverMs (+ stt)`. Read-only; this is the only item that sees the user's real mic and HAL detector.
+- **AL2 synthetic floor and hangover sweep (`$V latency sim [word]`).** The lone word through `--simulate` (energy and Silero, no HAL) at `hangoverMs` 300 / 150 / 60 (`VS_HANGOVERS` overrides). Per row: what Apple Speech heard, `stt_ms`, whether `phase: waiting` fired, and `est_word_end_to_hud = hangoverMs + 30 + stt`. When the early probe opened the action there is no `heard:` line; `heard` then comes from the `early:` line and the estimate is the probe's `energySilentMs + sttMs`. A row whose `heard` is not the word, or `phase_waiting=0`, means that hangover splits the word and the action misses.
 
 Proven 2026-11-03 on HEAD 808d9f4 (dirty=2: this skill only):
 
@@ -19,6 +19,8 @@ Proven 2026-11-03 on HEAD 808d9f4 (dirty=2: this skill only):
   | 300 | プログレス | 160 | 490 | 1 |
   | 150 | プログレス | 155 | 335 | 1 |
   | 60 | プログレ | 161 | - | 0 (word split, action missed) |
+
+- AL2 on 2026-12-29 (run `nightly1229`): the early probe opened プログレス at every hangover, est 91 / 93 / 135 ms at 300 / 150 / 60, `waiting=1`. The split at 60 ms above predates the probe.
 
 - Word-length baseline, `VS_HANGOVERS=300` (runs `action-latency-grok`, `action-latency-claude`): グロック `voiced=360 stt=125 waiting=1`; クロード heard as `グロード` (`voiced=510`, Kyoko misread, action missed).
 
@@ -54,9 +56,9 @@ VS_RUN_ID=<id> VS_HANGOVERS="300 200 150" $V latency sim グロック
 
 ## Gotchas
 
-- Log time is whole seconds (`Config.swift` `log`, `.iso8601`), so neither item measures wall time. The HUD dispatch (consume -> main -> `orderFrontRegardless`) is not measured; there is no fixed wait in it (`HUD.render`'s 0.2 s is on hiding).
+- AL2 is an estimate from audio time and leaves out the HUD dispatch. AL1's `measured` rows use the log's millisecond times and give it as `dispatch=`.
 - `--simulate` has no HAL detector (`voiceActivity.device == 0`), so AL2 is the floor, not the user's experience. Room reverb and main-thread load are also absent there.
 - `hal_only` counts HAL-only frames over the whole phrase, not only after the word; quiet speech under the energy threshold also lands there (e.g. `energy=30`). Treat it as an upper bound of the tail.
 - The `heard:` line (and its `stt`) is not logged while `dictation.noWakeWord.enabled` is true, which is the user's current setup, so recent AL1 rows show `stt=-`.
-- While an automatic session is open, an action word is transcribed once to replace the session and again on the idle path (`MacApp.swift` 1140–1148 then 1368); AL1/AL2 do not cover that path.
+- While an automatic session is open, the transcript that replaced the session is reused on the idle path (`heardDuringAutomatic` in `Listener.consume`); AL1/AL2 do not cover that path.
 - Kyoko's word is clean TTS. Real speech has internal gaps; the 60 ms split seen with Kyoko is a lower bound of how often short hangovers split real words.

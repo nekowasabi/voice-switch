@@ -4,7 +4,7 @@ While a Google Meet call holds the microphone, voice-switch stops listening: no 
 
 ## Sub-features
 
-State words used below: `userWanted` is the user's menu toggle (`ListeningPolicy.userWantsListening`), `meetHold` is `ListeningPolicy.meet == .blocked`, and `running` is `Listener.running` (the engine tap is open). The hold calls `Listener.stop()`, so `Listener.wanted` is false while held and the policy remembers to resume.
+State words used below: `userWantsListening` (the user's menu toggle) and `meet` are fields of `ListeningPolicy`, and `running` is `Listener.running` (the engine tap is open). The hold calls `Listener.stop()`, so `Listener.wanted` is false while held and the policy remembers to resume.
 
 Decided by the user on 2026-10-29:
 
@@ -13,15 +13,15 @@ Decided by the user on 2026-10-29:
 
 Properties for the formal model (TLA+, every interleaving of Meet start/end, menu toggle, `AVAudioEngineConfigurationChange`, device-list change, the 10 s retry in `attemptStart`, and `checkStall`):
 
-- `MP-F1` **No mic during Meet.** Once the hold has been applied, `meetHold ∧ ¬override ⇒ ¬running`. Harm if broken: voice-switch hears the call and pastes or runs commands from it. The restart paths (`restart()`, the retry timer's `wanted ∧ ¬running`, `checkStall`) are the likely breakers, because Meet opening the mic can itself post a configuration change.
-- `MP-F2` **Meet end respects a manual pause.** `¬userWanted` before or during the call ⇒ the call ending never sets `running`. Harm: a user who turned voice-switch off finds it listening again.
-- `MP-F3` **Meet end resumes.** `userWanted ∧ Meet ends` ⇒ eventually `running` (assuming `start()` eventually succeeds). Harm: voice-switch stays silently off after every call.
+- `MP-F1` **No mic during Meet.** Once the hold has been applied, `meet = blocked ⇒ ¬running`. Harm if broken: voice-switch hears the call and pastes or runs commands from it. The restart paths (`restart()`, the retry timer's `wanted ∧ ¬running`, `checkStall`) are the likely breakers, because Meet opening the mic can itself post a configuration change.
+- `MP-F2` **Meet end respects a manual pause.** `¬userWantsListening` before or during the call ⇒ the call ending never sets `running`. Harm: a user who turned voice-switch off finds it listening again.
+- `MP-F3` **Meet end resumes.** `userWantsListening ∧ Meet ends` ⇒ eventually `running` (unless the `pauseWhenMicrophoneConnected` mic is plugged in; assuming `start()` eventually succeeds). Harm: voice-switch stays silently off after every call.
 - `MP-F4` **No new recording starts under the hold.** Follows from MP-F1: with the tap closed no frame reaches `consume()`, and `halt()` drops a half-collected utterance. Not a separate model property.
 - `MP-F5` **Menu matches state.** `refresh()` reads `running` and `wanted` directly; checked on the app by MP4/MP5, not in the model.
 
 Acceptance items on the real app (`mic-switch.md` style, needs the user's agreement):
 
-- `MP0` **Detection signal.** During a live Meet in Chrome, `mic-holder` / `micInUse` reports which bundle ID holds input (`com.google.Chrome`, a helper, or a PWA ID). Runnable today. Decides the default list.
+- `MP0` **Detection signal.** During a live Meet in Chrome, the log names the bundle ID that holds input, one of `AppDelegate.meetBrowsers`. No line means the browser reports another ID (a PWA, for example).
 - `MP1` Joining a call logs the hold and shows 🔕 within 3 s.
 - `MP2` Saying `音声入力` and `入力ストップ` during the call produces no `heard:` decision and no marker.
 - `MP3` Leaving the call logs the resume and shows 🔔 within 3 s; the wake word works again.
@@ -51,7 +51,7 @@ Preconditions:
 ## Gotchas
 
 - `--simulate` has no CoreAudio process list, so it cannot see Meet; MP1–MP8 need the installed app.
-- Chrome may report input under a helper process, not `com.google.Chrome`. MP0 settles this before the list is fixed.
+- Chrome may report input under a helper process, not `com.google.Chrome`. `AppDelegate.meetBrowsers` lists both; MP0 checks which one a live call reports.
 - Detection by mic use also pauses for any other Chrome page that uses the mic. Detecting the Meet tab by window title would need Screen Recording permission.
 - voice-switch's own input is a different process and never matches the list.
 - If Chrome releases and reacquires the mic mid-call (device switch, reconnect) and a poll lands in the gap, voice-switch resumes and pauses again, listening for up to 2 s.
