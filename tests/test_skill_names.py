@@ -32,7 +32,7 @@ def skill_docs_and_code(root):
             if path.startswith((".claude/skills/", ".cursor/skills/")):
                 docs[path] = file.read_text(encoding="utf-8")
         else:
-            code.append(file.read_bytes().decode("utf-8", "ignore"))
+            code += [path, file.read_bytes().decode("utf-8", "ignore")]
     return docs, "\n".join(code)
 
 

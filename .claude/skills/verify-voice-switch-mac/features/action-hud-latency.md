@@ -20,7 +20,7 @@ Proven 2026-11-03 on HEAD 808d9f4 (dirty=2: this skill only):
   | 150 | プログレス | 155 | 335 | 1 |
   | 60 | プログレ | 161 | - | 0 (word split, action missed) |
 
-- AL2 on 2026-12-29 (run `nightly1229`): the early probe opened プログレス at every hangover, est 91 / 93 / 135 ms at 300 / 150 / 60, `waiting=1`. The split at 60 ms above predates the probe.
+- AL2 on 2026-12-29 (run `nightly1229`): プログレス was heard whole and `waiting=1` in every row, est 91 / 93 / 135 ms at 300 / 150 / 60. The early probe opened it at 300 and 150 (`early:` line); at 60 the utterance closed first, and the word was not split this time.
 
 - Word-length baseline, `VS_HANGOVERS=300` (runs `action-latency-grok`, `action-latency-claude`): グロック `voiced=360 stt=125 waiting=1`; クロード heard as `グロード` (`voiced=510`, Kyoko misread, action missed).
 
