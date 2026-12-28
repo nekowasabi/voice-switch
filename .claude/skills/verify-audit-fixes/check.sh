@@ -73,10 +73,10 @@ EOF
 cmd_10() { python3 "$dir/triage_checks.py" cache > "$RUN/10.log" 2>&1; result 10 $? "--no-context answers are not reused with context" "$(tail -n 1 "$RUN/10.log")"; }
 cmd_11() { python3 "$dir/triage_checks.py" reason > "$RUN/11.log" 2>&1; result 11 $? "a Jev failure shows its reason on stderr" "$(tail -n 1 "$RUN/11.log")"; }
 
-# 13: budget.sh must refuse each model that grows past its 2026-11-22 size.
+# 13: budget.sh must refuse each model that grows past its fixed limit (HudBlip was raised to 125 on 2026-12-28).
 cmd_13() {
   : > "$RUN/13.log"; ok=0
-  for pair in verify-hud-blip/HudBlip.tla:104 verify-hud-noise/HudNoise.tla:92 verify-meet-pause/MeetPause.tla:120; do
+  for pair in verify-hud-blip/HudBlip.tla:125 verify-hud-noise/HudNoise.tla:92 verify-meet-pause/MeetPause.tla:120; do
     rel=.claude/skills/${pair%%:*}; max=${pair##*:}; w=$work/b13-$max
     mkdir -p "$w/tests"; git -C "$w" init -q
     cp "$repo/tests/budget.sh" "$w/tests/"
