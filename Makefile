@@ -47,7 +47,7 @@ help: ## List targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
 		awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-hooks: ## Run the lint on every commit
+hooks: ## Run the lint and the message check on every commit
 	git config core.hooksPath .githooks
 
 build: ## macOS: swift build -c release
