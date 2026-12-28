@@ -20,6 +20,8 @@ if [ "${mode}" != model ]; then
   for tool in python3 swift swiftc say afconvert; do
     command -v "${tool}" >/dev/null || { echo "missing ${tool}" >&2; exit 2; }
   done
+  # Why: macOS's own python3 is 3.9; routes.py then died inside the triage scripts, after doctor had passed (2026-12-28).
+  python3 scripts/triage_gate_eval.py --help >/dev/null || { echo "python3 cannot run the triage scripts; try: mise exec -- sh $0 ${mode}" >&2; exit 2; }
   if [ "${mode}" != doctor ]; then make build; fi
   test -x .build/release/voice-switch || { echo "run make build" >&2; exit 2; }
   git rev-parse HEAD

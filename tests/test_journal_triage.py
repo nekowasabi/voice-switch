@@ -26,6 +26,7 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -568,6 +569,14 @@ class PythonVersion(unittest.TestCase):
 
     def test_the_script_parses_as_python_3_11(self):
         ast.parse(SCRIPT.read_text(encoding="utf-8"), filename=str(SCRIPT), feature_version=(3, 11))
+
+    def test_an_older_python_is_named(self):
+        # macOS's own python3 is 3.9, which has no datetime.UTC.
+        old = "import datetime, runpy, sys; del datetime.UTC; runpy.run_path(sys.argv[1], run_name='__main__')"
+        done = subprocess.run([sys.executable, "-c", old, str(SCRIPT)], capture_output=True, text=True, check=False)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("needs Python 3.11", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
 
 
 def label_world(tmp, specs):

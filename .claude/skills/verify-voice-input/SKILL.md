@@ -9,7 +9,7 @@ description: VoiceSwitch の macOS 版で小声の検出、Superwhisper の整�
 
 ## Launch と Doctor
 
-macOS のリポジトリのルートで実行する。日本語の Apple Speech と Kyoko が必要。ビルドには SwiftPM の依存物を用意しておく。モデル検査には everystate 0.4.6 を使用した。見つからないときは Java と絶対パスの `TLA2TOOLS_JAR` を使う。
+macOS のリポジトリのルートで実行する。日本語の Apple Speech と Kyoko が必要。ビルドには SwiftPM の依存物を用意しておく。モデル検査には everystate を使う。見つからないときは Java と絶対パスの `TLA2TOOLS_JAR` を使う。
 
 ```sh
 v=.claude/skills/verify-voice-input
@@ -17,7 +17,7 @@ make build
 sh "$v/verify.sh" doctor
 ```
 
-`doctor` は必要なコマンドと実行ファイルを確認し、現在のコミットを出す。実行可能かは次の `full` で、明確な依頼が隔離先に一度届くことまで確認する。
+`doctor` が通っても、音声や送信が動くとは限らない。それは次の `full` で、明確な依頼が隔離先に一度届くことまで確認する。
 
 ## Run
 
@@ -49,7 +49,7 @@ sh "$v/verify.sh" doctor
 
 ## 初回確認率の集計
 
-初回確認率と送信開始の集計の同期コミットは `a617ef9455deab35887e36999755519ce70d705b`。
+初回確認率と送信開始の集計の同期コミットは `f608a01`。
 
 [ProposalCounts.tla](ProposalCounts.tla) の `FirstDecision` は、同じ発話に行が増えても最初の判定を維持し、自動候補から確認待ちに移った発話を一度だけ数える規則。最後の行で上書きすると、送信中や完了になった依頼が分母から消える。
 
@@ -65,7 +65,7 @@ sh "$v/verify.sh" doctor
 2. 変更ごとに `sh "$v/verify.sh" model` と `python3 tests/test_triage_coverage.py` を実行する。/statechart では [starts-view.mjs](starts-view.mjs) を使う。発話 1 件、やり直し 1 回まで。書き込み成功を仮定し、送信の成否や正解率は測らない。旧版や不明な値は集計試験で確認する。
 3. PR 前に `python3 tests/triage_service_cases.py` で復元、手動完了、やり直し、送り先変更後のタイマーと手動送信を確認する。コピーで `Start` の条件を `event # "sendNow"` に変えると、タイマー満了、失敗、やり直しの順で手動開始を取りこぼす。実装のコピーでもやり直しをタイマー扱いに変え、この試験が失敗することを確かめる。
 
-`Expire`、`Send`、`Retry` は `TriageExecution.rowTransition` が受理した操作から `TriageService.apply` の同期的な送信中の記録まで。`Persist` は `TriageFiles.append` と `scripts/triage_gate_eval.py` の `_proposals` に対応する。`Restart` は `TriageService.start` の成否不明への復元。`Finish` は送信成功と [送ったことにする] の両方を含む。
+`Expire`、`Send`、`Retry` は `TriageExecution.rowTransition` が受理した操作から `TriageService.apply` の同期的な送信中の記録まで。`Persist` は `TriageFiles.append` と `scripts/triage_gate_eval.py` の `_proposals` に対応する。`Restart` は `TriageService.start` の成否不明への復元。`Finish` は送信成功と、成否不明か失敗の依頼への [送信済みにする] の両方を含む。
 
 ## Evidence と Cleanup
 
@@ -75,6 +75,6 @@ sh "$v/verify.sh" doctor
 
 ## 同期
 
-依頼の同期コミットは `e9798e9`、音声と履歴は `ca1e762aaa39d8d45d09e6a61e843de6809b03cc`、録音の選択（`Recording.tla` と `awaitResult`）は `494bfd8`。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
+同期コミットは `f608a01`（依頼、音声と履歴、録音の選択、下の案内）。[対象ファイルと関数](covers.txt) の変更時は実物とモデルの対応を確かめた後だけ更新する。機能マップは /maintain-verification-skill、モデルは /maintain-formal-verification-skill で見直す。
 
-このうち[整文が空で確定したときの原文の案内と、前の処理中に次の入力を送れなかったときの再発話案内](features/text.md)は `1ca29f27fceceaaf2b0d96a7d5ce85c6bd2ceb77` に同期。両方とも `sh "$v/preserve.sh"` で検査し、/statechart で読む。
+[整文が空で確定したときの原文の案内と、前の処理中に次の入力を送れなかったときの再発話案内](features/text.md)は、`sh "$v/preserve.sh"` で検査し、/statechart で読む。

@@ -34,7 +34,7 @@ description: macOSのオートウェイク（自動録音）から出力まで�
 - `V11` (`NoMidSpeechProbeStorm`): 480 サンプル入力と 512 サンプル Silero 窓のずれでスコアなしフレームが発生しても、発話中に `StopWordCheck.shouldProbe` が発火しないこと。
 - `V12` (`NoPendingBlocksLimit`): `StopWordCheck.shouldEnd` が上限到達時（`atLimit == true`）に `pending == true` でも終了できること。
 - `V13` (`HighPassFilter`): `NaN` サンプルが 1 つ混入しても次フレーム以降が `isFinite` へ復帰すること。
-- `V14` (`NoWakePolicy.belowMinHandoff`): 高ノイズ床の純ノイズ（`roomNoiseRMS`）を誤通過させず落とすこと。
+- `V14` (`NoWakePolicy.belowMinHandoff`): `activeSampleCount` に雑音の基準（`noiseFloor`）を渡せば、高ノイズ床の純ノイズ（`roomNoiseRMS`）を落とせること。`Listener.submit` は `noiseFloor` を渡さず、`whisperMode` が有効なら `whisperSamples` の長さを使う。その計算では同じ雑音が音量の判定を通るので、`V14` の合格はアプリが雑音を落とす証拠にならない。
 - `C1` (`NoQuoteStopBypass`): `useAlternatives` が未閉じ引用を防ぎ、`isolatedTail` が `primaryText == nil` を素通りさせず引用棄却を伝播すること。
 - `C2` (ログ要求 2): 無音終了ログが `closeForDelivery`（内部で `seg.reset()`）の前に `seg.energySilent` を取得すること。
 - `C3` (`NoWaitBodyHang`): `!d.heardSpeech` 分岐が無音時間だけに依存しない絶対上限を持つこと。
@@ -73,6 +73,8 @@ description: macOSのオートウェイク（自動録音）から出力まで�
 
 ## 同期記録
 
+同期コミットは `f608a01`。
+
 | モデル / ハーネス部 | 対応コード |
 |---|---|
 | `AutoWakeStart` / `ConfirmAuto` | `Sources/voice-switch/MacApp.swift` (`Listener.consume`) |
@@ -81,11 +83,15 @@ description: macOSのオートウェイク（自動録音）から出力まで�
 | `TranscriptStopWordDetector` / 90 ms 語尾ガード / 引用保護 | `Sources/voice-switch/StopWordDetector.swift` (`TranscriptStopWordDetector.detect`) |
 | 遅着・世代不一致結果の破棄 | `Sources/voice-switch/LatestRecognition.swift` (`LatestRecognition.take`) |
 | `SileroStaleQueue` | `Sources/voice-switch/SpeechGate.swift` (`SileroStream.push`) |
-| `GateFalseDropByLevel` | `Sources/voice-switch/WakeSafety.swift` (`NoWakePolicy.activeSampleCount`, `belowMinHandoff`, `whisperSamples`) |
-| `GatePassToHandoff` / 出力分岐 | `Sources/voice-switch/MacApp.swift` (`handoff`) |
+| `ConfirmStopWord` | `Sources/voice-switch/MacApp.swift` (`Listener.consume` の `finishStop`)。Voice Switch が自分で貼る録音は音を切らず、`SpokenStop` が本文から停止語を消す |
+| `GateFalseDropByLevel` | `Sources/voice-switch/MacApp.swift` (`Listener.submit`)、`Sources/voice-switch/WakeSafety.swift` (`NoWakePolicy.activeSampleCount`, `belowMinHandoff`, `whisperSamples`)。停止語で終えた録音の下限は `defaultMinHandoffMs` を超えない |
+| `GatePassToHandoff` / 出力分岐 | `Sources/voice-switch/MacApp.swift` (`Listener.submit` が停止語・終了キーなら貼り付け、ほかは履歴を選び、`handoff` が渡す) |
 
 ## 範囲外
 
+- `dictation.stopHold` で停止を取り消せる録音（`undoable` が真）。停止は `StopWordCheck` ではなく `StopHold` が決め、停止した後でも録音に戻る。[verify-stop-word](../verify-stop-word/SKILL.md) の `StopHold.tla` と `HoldSilence.tla` で扱う。
+- 貼り付ける本文の置き換え（`replaceForPaste`）と、本文から停止語を消す文字列処理（`withoutSpokenStop`）。[verify-paste-dictionary](../verify-paste-dictionary/SKILL.md) で扱う。
+- 音量の判定の後にある `SpeechGate.voicedWindows`、話者の照合、2 つの認識の一致による破棄。
 - `SileroStream.push` の ONNX 推論例外注入テスト（`OnnxRuntimeBindings` 依存のため SwiftPM 単体テストへ分離）。
 - 実マイク入力での 80 Hz / 100 Hz HPF 比較、CoreAudio 機器切替遅延、エコー除去の詳細は実音評価と `tests/voice-control/` に委ねる。
 - Jev トリアージ、宛先指定送信、Sticky モード、HUD 描画期限（100 ms）は各専用スキルで扱う。

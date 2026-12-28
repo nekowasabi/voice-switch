@@ -7,5 +7,5 @@ export const state = ({stage, observed}) => {
 export const step = (action, from) => ({
   Expire: "猶予が満了", Send: "送る", Retry: "やり直す", Switch: "送り先を変更",
   Fail: "送信失敗", Restart: "送信中に再起動", Dismiss: "取り消す", Done: "終了",
-  Finish: from.stage === "unknown" ? "送ったことにする" : "送信成功",
+  Finish: from.stage === "executing" ? "送信成功" : "送信済みにする",
 })[action];
