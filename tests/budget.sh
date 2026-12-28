@@ -1,6 +1,7 @@
 #!/bin/sh
 # Keeps formal checks small (2026-11-22, after one fix took an hour of verification).
-# A new TLA+ model gets at most 150 lines; an existing one may not grow past its size on 2026-11-22.
+# A new TLA+ model gets at most 150 lines; an existing one may not grow past its size on 2026-11-22
+# (HudBlip: raised from 104 to 125 by the owner on 2026-12-28).
 # Skill docs may not add more "at the sync commit" counts: each one forces a docs commit on every change.
 set -eu
 cd "$(dirname "$0")/.."
@@ -9,7 +10,7 @@ limit() {
   case "$1" in
     */TriageExec.tla) echo 210 ;; */MicFallback.tla) echo 176 ;; */MeetPauseWindows.tla) echo 173 ;;
     */StickyDelivery.tla) echo 161 ;;
-    */HudBlip.tla) echo 104 ;; */HudNoise.tla) echo 92 ;; */MeetPause.tla) echo 120 ;; *) echo 150 ;;
+    */HudBlip.tla) echo 125 ;; */HudNoise.tla) echo 92 ;; */MeetPause.tla) echo 120 ;; *) echo 150 ;;
   esac
 }
 for f in $(git ls-files "*.tla"; git ls-files --others --exclude-standard "*.tla"); do
