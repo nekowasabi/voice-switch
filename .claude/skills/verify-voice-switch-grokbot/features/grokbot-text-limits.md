@@ -12,22 +12,16 @@ When the action URL is a Grok Bot prompt link (scheme `grokbot`, host `app`, pat
 ## How to get to it (user POV)
 
 - Speak a Grok Bot wake word and a long or multi-line message.
-- On this Linux box, pass that text to `InputUrl` for a grokbot prompt URL.
 
 ## Driving it with verify.sh
 
-Preconditions:
-
-- `$V doctor` passes.
-- `inputParam=text` is implemented. Until then this recipe fails because the query name is still `input`.
-
 - **Line breaks and cap.** Run `VS_RUN_ID=<name> $V drive grokbot-text-limits`.
-- **Proof.** `exit=0`. `hello\r\nworld\t\tnow\n` produces `...&text=hello%0Aworld%20now`. A string of 400 × `今` on a grokbot prompt URL produces a `text=` value with length <= 1000, length a multiple of 9 (`%E4%BB%8A`), and every `%` followed by two hex digits. The same 400 × `今` on a non-grokbot action URL produces an encoded value longer than 1000.
+- **Proof.** `exit=0`. `hello\r\nworld\t\tnow\n` produces `...&text=hello%0Aworld%20now`. A string of 400 × `今` on a grokbot prompt URL produces a `text=` value with length <= 1000, length a multiple of 9 (`%E4%BB%8A`), and every `%` followed by two hex digits. The same 400 × `今` on a non-grokbot action URL produces an encoded value longer than 1000. Each of these runs through Swift too and must give the same URL.
 - **Unit tests.** `$V tests "grokbot prompt keeps line breaks as LF, folds tabs, and trims"` and `$V tests "grokbot prompt caps percent-encoded text at 1000 without splitting %XX or UTF-8"` each print their `PASS` line.
-- **Log marker.** `$V swift-mirror grokbot` includes `grokbot prompt text truncated` in `MacApp.swift` and `SuperwhisperHandoff.cs`.
+- **Log marker.** `$V swift-mirror grokbot` finds the `TL4` line in `MacApp.swift` and `SuperwhisperHandoff.cs`.
 
 ## Gotchas
 
 - The 1000 cap is on the percent-encoded value, not the raw rune count. `今` is 9 encoded characters.
 - Regular spaces and line breaks are not collapsed; only tab runs become one space, then the whole string is trimmed. Blank lines stay.
-- Non-grokbot action URLs must keep today's uncapped `input=` behavior. Do not apply the cap globally.
+- Non-grokbot action URLs are not capped.

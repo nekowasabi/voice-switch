@@ -5,7 +5,7 @@ description: Drive Linux checks that an action wake word opens the action dictat
 
 # verify-action-wake-latency
 
-The user-facing change is the wait between an action wake word and the action dictation (HUD waiting, action icon, action chime). This box has no microphone and cannot launch the Mac app or the Windows tray. `verify.sh` drives the Windows test process and the source contracts that stand in for the Mac listener.
+The user-facing change is the wait between an action wake word and the action dictation (HUD waiting, action icon, action chime). `verify.sh` uses no microphone, Mac app or Windows tray. It drives the Windows test process and the source contracts that stand in for the Mac listener.
 
 `verify.sh` lives in this folder. The repo root is three directories above it. From the repo root:
 
@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1
 This host is a stand-in. A run on a Mac or a Windows desktop will not do these steps, and they stay unverified until one does:
 
 - Run `VoiceSwitch.Windows.Tests` with the .NET SDK (8 or later). No SAPI recognizer and no microphone.
-- Read `wakeVerdict` and `wakeSets` in Segmenter.swift, the Mac listener's early-wake block, and the two README sentences. `swiftc` on this box exits 127 (`libncurses.so.6`). The script does not install that library and does not compile the Mac target.
+- Read `wakeVerdict` and `wakeSets` in Segmenter.swift, the Mac listener's early-wake block, and the two README sentences. The Mac target is not compiled.
 - Run `tests/url-actions/run.py` without `--require-swift`, and `tests/parity/run_parity.py`.
 
 Item ids and pass conditions are in [items.md](items.md). That file is the map.

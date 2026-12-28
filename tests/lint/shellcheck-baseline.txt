@@ -917,10 +917,6 @@
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:cat "$out/stdout.txt"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:cat "$out/stdout.txt"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:cat > "$cfg" <<'JSON'
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:cat > "$out/config.json" <<'JSON'
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:cat > "$out/config.json" <<'JSON'
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:cat > "$out/config.json" <<'JSON'
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:command -v "$DOTNET" >/dev/null || { echo "FAIL dotnet missing"; ok=0; }
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:cp "$example" "$out/config.example.grokbot.json"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:cp "$example" "$out/config.example.grokbot.json"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "$code" > "$out/exitcode.txt"
@@ -946,7 +942,6 @@
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "exit=$code evidence=$out"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "exit=$code evidence=$out"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "exit=$code evidence=$out"
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "exit=0 evidence=$out"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "kept evidence under $EVIDENCE"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "ok build $(tr '\n' ' ' < "$BUILD/built-from.txt")"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:echo "ok probe $PROBE_DLL"
@@ -991,9 +986,6 @@
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:python3 "$SKILL/swift_mirror.py" "${1:-baseline}"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:python3 "$SKILL/swift_mirror.py" baseline > "$out/swift-mirror.txt" 2>&1
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:python3 "$SKILL/swift_mirror.py" baseline > "$out/swift-mirror.txt" 2>&1
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:python3 - "$DOTNET" "$PROBE_DLL" "$out" <<'PY'
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:python3 - "$DOTNET" "$PROBE_DLL" "$out" <<'PY'
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:python3 - "$DOTNET" "$PROBE_DLL" "$out" <<'PY'
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:python3 - "$example" <<'PY'
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:rm -f "$cfg"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:rm -rf "$BUILD"
@@ -1013,7 +1005,6 @@
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "built $PROBE_DLL ($(tr '\n' ' ' < "$BUILD/built-from.txt"))"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "ok build $(tr '\n' ' ' < "$BUILD/built-from.txt")"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "repo head $(git -C "$REPO" rev-parse HEAD)"
-.claude/skills/verify-voice-switch-grokbot/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:if command -v swiftc >/dev/null; then echo "note swiftc=$(command -v swiftc)"
 .claude/skills/verify-voice-switch-mac/mic-switch.sh:SC2015:Note that A && B || C is not if-then-else. C may run when A is true.:[ $# -gt 0 ] && printf '%s\n' "$@" > "$OUT/targets.txt" || cp "$OUT/menu-items.txt" "$OUT/targets.txt"
 .claude/skills/verify-voice-switch-mac/mic-switch.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:LOG="$HOME/Library/Logs/voice-switch.log"
 .claude/skills/verify-voice-switch-mac/mic-switch.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:OUT="${VS_VERIFY_ROOT:-$HOME/Library/Caches/voice-switch-verify}/evidence/${VS_RUN_ID:-mic-switch-$(date +%Y%m%d-%H%M%S)}/mic-switch"

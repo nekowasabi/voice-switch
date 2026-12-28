@@ -14,7 +14,7 @@ Put a command or action that refers to a password variable, leave that variable 
 
 ## Driving it with verify.sh
 
-This box has no microphone and no Swift. The proof is the shared check, which runs the production `SecretLog` and `MailAction` sources:
+WSL has no microphone and no Swift. The proof is the shared check, which runs the production `SecretLog` and `MailAction` sources:
 
 ```sh
 export PATH="$HOME/.dotnet:$PATH" DOTNET_ROOT="$HOME/.dotnet" DOTNET_CLI_TELEMETRY_OPTOUT=1

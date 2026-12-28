@@ -2,8 +2,6 @@
 
 `verify.sh` reads every `## <id>` and its `kind:` line. The paragraph under an item is the pass condition. A test that prints `PASS` without the observations below does not satisfy the item.
 
-Baseline before this change, from `/workspace/vs-action-wake` at `c472ac9`: `dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release --no-restore` exits 0 with 243 `PASS` lines and 0 `FAIL` lines. `python3 tests/parity/run_parity.py` exits 1 with `SUMMARY pass=126 allow=23 fail=2`. The two failures are `Swift pure harness failed to compile` (`libncurses.so.6`) and `automatic transcript policy checks failed` (the same missing library). `python3 tests/url-actions/run.py --require-swift` exits 1 because `swiftc` exits 127.
-
 ## awl-probe-wait
 
 kind: dotnet-pass
@@ -115,7 +113,7 @@ The full `VoiceSwitch.Windows.Tests` process exits 0, prints no line `FAIL `, an
 
 kind: builtin
 
-`python3 tests/url-actions/run.py` (no `--require-swift`) prints `URL action static call-chain checks passed` and `URL static mutation checks passed`. Exit 0 passes. Exit 1 passes only when stderr contains `libncurses.so.6`, which is the broken `swiftc` on this box. Any other non-zero exit fails. Which set an utterance wakes is checked as behavior by `tests/parity/fixtures/wake_verdict.json`, not by reading Segmenter.swift.
+`python3 tests/url-actions/run.py` (no `--require-swift`) prints `URL action static call-chain checks passed` and `URL static mutation checks passed`. Exit 0 passes. Exit 1 passes only when stderr contains `libncurses.so.6`, which is a `swiftc` that cannot start. Any other non-zero exit fails. Which set an utterance wakes is checked as behavior by `tests/parity/fixtures/wake_verdict.json`, not by reading Segmenter.swift.
 
 ## awl-mac-early
 
