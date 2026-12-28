@@ -1,0 +1,20 @@
+#!/bin/sh
+# Refuses a subject that says nothing, because "update" (16af2a4) reached main in #218.
+# Byte-wise, so the result does not depend on the caller's locale.
+export LC_ALL=C
+subject=$(sed -n -e '/^#/d' -e '/[^[:space:]]/{p;q;}' "$1")
+# git itself refuses an empty message.
+[ -n "${subject}" ] || exit 0
+# What is left without the "fix(config): " type, a trailing "(...)" and the closing punctuation.
+rest=$(printf '%s\n' "${subject}" | tr '[:upper:]' '[:lower:]' | sed -E \
+  -e 's/^[[:space:]]+//' -e 's/^[a-z]+(\([^)]*\))?!?:[[:space:]]*//' \
+  -e 's/\([^)]*\)[[:space:]]*$//' -e 's/(。|[[:space:][:punct:]])+$//')
+# Only a lone listed word, or at most 3 letters or digits: a short subject that names its target passes.
+vague='[a-z0-9]{0,3}|updat(e|es|ed|ing)|fix(es|ed)?|changes?|changed|edits?|misc|temp|tests?|minor|stuff|clean-?up|refactor|chore|docs|style|commit|save|更新|修正|変更|対応|調整|作業中|一時保存'
+printf '%s\n' "${rest}" | grep -Eqx "${vague}" || exit 0
+cat >&2 <<EOF
+FAIL commit message "${subject}" does not say what changed.
+Write what changed and why in the subject, for example:
+  fix(config): 範囲外の時間設定で落ちないよう 0〜1 日に丸める
+EOF
+exit 1
