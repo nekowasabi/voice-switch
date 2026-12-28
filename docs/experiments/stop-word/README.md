@@ -37,15 +37,6 @@ python3 docs/experiments/stop-word/replay_recordings.py --condition plain --vari
 python3 docs/experiments/stop-word/replay_recordings.py --changed docs/experiments/stop-word/results/settings.jsonl
 ```
 
-## 冒頭マージの録音検証
-
-起動中の VoiceSwitch に例文を話し、貼り付けられた文の重複・欠落・停止語の残りを判定する。結果は `results/merge.jsonl` に残る。
-
-```sh
-python3 docs/experiments/stop-word/record_merge.py            # 20 文を 1 回ずつ
-python3 docs/experiments/stop-word/record_merge.py --rounds 4 # 80 回
-```
-
 ## 合格ライン（`heldout`）
 
 - 正例再現率: 全体 95% 以上（各語 90% 以上）
