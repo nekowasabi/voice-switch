@@ -52,7 +52,7 @@ exit "$rc"
 
 ## モデルと対応コード
 
-同期コミットは `bf5a0a3`（`StopHold` と `HoldSilence`）。モデルが前提にする行は [anchors.tsv](anchors.tsv) にあり、変わると `tests/test_model_anchors.py` が落ちる。`StopDeadline` と `StopRecovery` は、停止を取り消せない録音（`undoable` が偽）だけを表す。
+同期コミットは `f608a01`（`StopHold` と `HoldSilence`）。モデルが前提にする行は [anchors.tsv](anchors.tsv) にあり、変わると `tests/test_model_anchors.py` が落ちる。`StopDeadline` と `StopRecovery` は、停止を取り消せない録音（`undoable` が偽）だけを表す。
 
 | モデル | 対応コード |
 |---|---|

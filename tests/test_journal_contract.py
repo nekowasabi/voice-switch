@@ -6,6 +6,7 @@ python3 tests/test_journal_contract.py <journal.jsonl> checks a journal another 
 
 import importlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT = ROOT / "tests/journal/contract.json"
+ITEMS = ROOT / ".cursor/skills/verify-dictation-journal/items.md"
 sys.path.insert(0, str(ROOT / "scripts"))
 journal_triage = importlib.import_module("journal_triage")
 
@@ -28,6 +30,24 @@ def outcomes(journal):
         out.writelines(case["line"] + "\n" for case in cases if "line" in case)
     listed = {row.text for row in journal_triage.journal_rows(Path(journal), None) if row}
     return {case["id"]: (case["id"] in listed, case["listed"]) for case in cases}
+
+
+def unmapped(csharp, swift, items):
+    """Ids the journal harnesses print that items.md does not have: the C# ones as an item, the Swift ones by name."""
+    entries = set(re.findall(r"^- id: (\S+)$", items, re.M))
+    named = entries | set(re.findall(r"`([a-z0-9-]+)`", items))
+    return (sorted(set(re.findall(r'\b(?:Run|Skip)\("([a-z0-9-]+)"', csharp)) - entries),
+            sorted(set(re.findall(r'\bpass\("([a-z0-9-]+)"\)', swift)) - named))
+
+
+class JournalItems(unittest.TestCase):
+    # Why: wsl-share (a358f7f), delivery-noted (c6be38c) and journal-contract (01079c6) ran for weeks with no entry in the map.
+    def test_every_harness_id_is_in_the_verification_map(self):
+        harness = [(ROOT / "tests/journal" / name).read_text(encoding="utf-8") for name in ("Program.cs", "main.swift")]
+        items, inside = unmapped(*harness, ITEMS.read_text(encoding="utf-8"))
+        where = ITEMS.relative_to(ROOT)
+        self.assertEqual(items, [], f"add '- id: <id>' with spec and pass to {where}, and the id to one of its features/*.md")
+        self.assertEqual(inside, [], f"name these in the swift-harness item of {where}")
 
 
 class SwiftWriterContract(unittest.TestCase):

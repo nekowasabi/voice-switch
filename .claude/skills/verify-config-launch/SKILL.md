@@ -48,7 +48,7 @@ description: 前のコミットで起動できた設定ファイルが、今の�
    VOICE_SWITCH_CONFIG="$d/config.example.json-minus-wakeWords.json" .build/release/voice-switch --check
    ```
 
-   期待: `fatal: DecodingError.keyNotFound` を含む行が出て、終了コードが 1。今のコードが読めないと検査が言った入力（FAIL 行に出る名前）に差し替えて、同じ症状が出ることを確かめる。読める側は、`--check` が読み込みのあとに音声認識のモデルを用意して録音を処理するため、設定の読み込みだけを見る道具にならない（未検証）。読める側の確認は `check.sh` が担う。
+   期待: `fatal: DecodingError.keyNotFound` を含む行が出て、終了コードが 1。`--check` は起動より厳しく、どの設定も読まないキーがあると `fatal: … unknown config keys` で止まる（`ConfigFile(path:strict:)`。起動時は警告だけ）。このため `-plus-` の入力では、`--check` の `fatal:` は起動できない証拠にならない。今のコードが読めないと検査が言った入力（FAIL 行に出る名前）に差し替えて、同じ症状が出ることを確かめる。読める側は、`--check` が読み込みのあとに音声認識のモデルを用意して録音を処理するため、設定の読み込みだけを見る道具にならない（未検証）。読める側の確認は `check.sh` が担う。
 2. **差分検査。** `check.sh` が 0 で終わる。基準と、`PASS every config the base accepted is still accepted` が出る。Windows は `windows.sh` が 0 で終わり、`PASS every config the base ConfigLoader accepted is still accepted` が出る。
 3. **失敗した再読み込みの挙動。** `check.sh` の中で、正しい設定を読んだあと壊れた JSON に書き換えて `reloadIfChanged` を呼び、設定が前のままで、ログに `config reload failed` が出ることを確かめる（`log()` は標準出力へ書くので、呼び出しの間だけ標準出力をファイルへ付け替えて拾う）。
 4. **モデル。** `ConfigLaunch.tla` の Design（`Gate = TRUE`）が通り、Mutant（`Gate = FALSE`）が `NoLockout` の違反で落ちる。Mutant が通ってしまったら、モデルが何も守っていない。
@@ -63,7 +63,7 @@ description: 前のコミットで起動できた設定ファイルが、今の�
 
 ## 本当の壊れか、検査側の誤りか
 
-- FAIL 行に入力名が出たら、まず確認項目 1 で本物のバイナリに同じ入力を読ませる。`fatal:` が出れば本物の壊れ。出なければ、ハーネスの入力ファイルの不足（`tests/core_sources.py` の `config-launch`）を疑う。
+- FAIL 行に入力名が出たら、まず確認項目 1 で本物のバイナリに同じ入力を読ませる。`unknown config keys` 以外の `fatal:` が出れば本物の壊れ。出なければ、ハーネスの入力ファイルの不足（`tests/core_sources.py` の `config-launch`）を疑う。
 - Windows の FAIL 行に入力名が出たら、その入力だけを今の C# のハーネスに読ませ直す。
 
    ```sh
@@ -83,7 +83,7 @@ description: 前のコミットで起動できた設定ファイルが、今の�
 
 ## 見ないもの
 
-- 利用者の実際の設定ファイル。見るのはリポジトリにコミットされた `config.example*.json` と、そこから作った変種だけ。例に無いキー（たとえば `dictation.triage` 以下）の検査の厳格化は、この検査では拾えない。
+- 利用者の実際の設定ファイル。見るのはリポジトリにコミットされた `config.example*.json` と、そこから作った変種だけ。例に無いキー（たとえば `dictation.triage` 以下）の検査の厳格化は、この検査では拾えない。入力はキーの有無だけを変え、値は変えない。範囲外の時間設定を拒まずに丸めること（`Config.clampTimings`）は `tests/macos/ConfigUnknownKeys` が検査する。
 - Python 側（`scripts/`）の設定の読み方。
 - Windows の実機の ICU とロケールの振る舞い。`harness-cs/` は手元（macOS か Linux）の .NET と ICU で動くので、`locale` の読み方などが実機の Windows と違うことがある（未検証）。
 - 実行中の再読み込みでの、受理した値の中身の正しさ。
@@ -92,4 +92,4 @@ description: 前のコミットで起動できた設定ファイルが、今の�
 
 対象（`covers.txt`）: `Config.swift` の各設定型と `ConfigFile`、`VoiceSwitchConfig.cs` の `ConfigLoader` と設定の record、`WakeSafety.swift` の `NoWakeWordConfig`、`Platform.defaultConfigPath`、`MacApp.swift` の `AppDelegate`、`main.swift` の `--check`、`config.example*.json`。
 
-Sync commit: `2cbbbba`。検査が今のコードを説明していると確かめたあとにだけ、この値を進める。
+Sync commit: `f608a01`。検査が今のコードを説明していると確かめたあとにだけ、この値を進める。

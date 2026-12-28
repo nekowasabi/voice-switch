@@ -18,7 +18,7 @@ Each accepted journal line names the app that was in front when dictation starte
 - `task-failure-isolated` accepts the utterance when the task path cannot be read.
 - `task-reload` follows a new task path and keeps the old one when reload fails to parse.
 - `examples-task-file` documents journalTaskFile and puts journalDir on the grokbot sample.
-- `fields` writes the nine keys, including these two, with schemaVersion 1.
+- `fields` writes the ten keys, including these two, with schemaVersion 1.
 
 ## How to get to it (user POV)
 
@@ -48,4 +48,4 @@ Preconditions:
 - `readAt` is the same string as `timestamp` on that line. `source` is `file`.
 - There is no default path. `~/.cache/tmux/taskchute.txt` is one updater's file on one machine. The sample config value is null.
 - `config.example.macos-url.json` is command mode. A new `dictation` block fails `examples-task-file` and `examples-readme`.
-- This Linux host has no `swiftc` and no Windows desktop. `SKIP swift-harness` and `SKIP windows-acl` stay non-passes. NSWorkspace and a real foreground window stay unverified. Say Mac 未検証 and Windows UI 未検証 for those two.
+- The task ids run in C#. The Swift twin checks one task case, a CRLF plain file (`PASS task-crlf` inside `swift-harness`). NSWorkspace and a real foreground window stay unverified. Say Mac 未検証 and Windows UI 未検証 for those two.
