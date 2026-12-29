@@ -15,6 +15,7 @@ stateDiagram-v2
     state "AutoUnconfirmed（本文後の自動セッション未確認、灰色のマイク waiting）" as AutoU
     state "AutoConfirmed（HUD autoRecording、青）" as AutoC
     state "Handoff（superwhisper または POST）" as Handoff
+    state "Held（取り消せる停止のあと、裏で録音を続ける。録音の HUD なし）" as Held
 
     Idle --> Phrase: T1 isSpeech
     Phrase --> Idle: T2 hangover の無音
@@ -29,6 +30,13 @@ stateDiagram-v2
     AutoU --> WakeWaiting: T11 ウェイクワードで置き換え
     AutoU --> Idle: T12 未確認のまま終了
     AutoC --> Handoff: T13 終了条件
+    WakeRec --> Held: T14 取り消せる停止
+    AutoU --> Held: T14
+    AutoC --> Held: T14
+    Held --> WakeRec: T15 停止後の語で録音に戻る
+    Held --> AutoU: T15
+    Held --> AutoC: T15
+    Held --> Handoff: T16 貼り付けの可否が決まる
     Handoff --> Idle
 ```
 
@@ -43,6 +51,9 @@ stateDiagram-v2
 | T9, T13 | `endSilenceMs`、ストップワード、`maxSeconds` | `dictation ended by ...` / `dictation finished by stop word` |
 | T10 | Apple Speech と Whisper が語で一致（1 s ごと） | `dictation session: automatic confirmed by agreed words` |
 | T11 | 自動セッション中のウェイクワード | `dictation session: automatic replaced by wake word` |
+| T14 | `dictation.stopHold` の停止語（`StopHold.finishListening(heard:)`）。待つ間も Idle からの遷移は別に進む | `dictation finished by stop word` |
+| T15 | 停止語の後ろに本人の声と語（`wentOn`）。起動語で始めた録音が開いていれば戻らない | `dictation resumed: words after the stop word` |
+| T16 | `PasteTicket.verdict` が決まる | なし |
 
 ## Windows（`DictationRuntime`, dotnet/VoiceSwitch.Windows/DictationRuntime.cs）
 

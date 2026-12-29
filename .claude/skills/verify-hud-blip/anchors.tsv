@@ -1,3 +1,6 @@
 HudMac	: !$0.confirmed ? .listening
 HudWindows	: session.IsActive ? (Confirmed(session) ? recording : DictationPhase.Idle)
 Gate	} else if requireVoice && config.cfg.dictation?.echoCancellation != false && !voiceRecentlyActive() {
+Resume	if let result, result.session == h.sessionID, h.hold.finishListening(wentOn: replaceable && result.wentOn) {
+Replaceable	let replaceable = dictation?.origin.isAutomatic != false
+Unheard	guard listening == nil, stop == nil ? quiet && sampleCount - voiceEnd < Self.windows[0] : unheard else { return false }
