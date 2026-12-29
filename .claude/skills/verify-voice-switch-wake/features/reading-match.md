@@ -23,7 +23,6 @@ Preconditions:
 - `corpus/corpus.json` is the file whose sha256 is `97fbaf6f615971d59eb0b509560c4939027d7b813a24f9eaf46765bacc8da593`.
 - `VS_RUN_ID` is set when the evidence folder must be named.
 
-- **Build.** Prepare the scorer. Run `verify.sh build`. Both build logs contain `0 Error(s)` and `wake-corpus.dll` exists under the scratch `build` directory.
 - **Score.** Run `VS_RUN_ID=reading-match verify.sh drive reading-match`. Exit code 0. Stdout in the evidence folder contains `corpus_sha256=97fbaf6f615971d59eb0b509560c4939027d7b813a24f9eaf46765bacc8da593`, `rows=47`, `UNVERIFIED real-audio mac windows-hardware`, `floor configured hits>=15 misses<=8 false_wakes=0`, and `floor surface hits>=7 misses<=16 false_wakes=0`.
 - **Totals.** The same stdout contains `rule=configured hits=<n> misses=<n> false_wakes=0 rejects=<n> rows=47` and the same shape for `rule=surface`. The only `miss` allowed is `houzei` (法政入力, distance 3), on both rules. The drive prints any other missed row and fails; a change may not add a `false_wake` either.
 - **Rows.** Each phrase prints `row <rule> <id> expect=<wake|no-wake> got=<wake|no-wake> <hit|miss|false_wake|reject>`. Read the row lines for the phrase you changed. The totals alone do not say which phrase moved.

@@ -35,14 +35,7 @@ $V doctor
 $V build
 ```
 
-`$V build` runs:
-
-```sh
-dotnet build .claude/skills/verify-voice-switch-wake/corpus/WakeCorpus.csproj -c Release -t:Rebuild -o "$VS_WAKE_VERIFY_ROOT/build" --ignore-failed-sources
-dotnet build dotnet/VoiceSwitch.WakeReplay/VoiceSwitch.WakeReplay.csproj -c Release -t:Rebuild --ignore-failed-sources
-```
-
-Ready means both logs contain `0 Error(s)`, `$VS_WAKE_VERIFY_ROOT/build/wake-corpus.dll` exists, and `dotnet/VoiceSwitch.WakeReplay/bin/Release/net8.0/VoiceSwitch.WakeReplay.dll` exists. The logs are `$VS_WAKE_VERIFY_ROOT/evidence/build-corpus.log` and `build-replay.log`. Both commands use `-t:Rebuild`. A DLL left from an earlier matcher is not treated as ready.
+`$V build` exits 0 only when both executables were rebuilt without errors. The logs are `$VS_WAKE_VERIFY_ROOT/evidence/build-corpus.log` and `build-replay.log`.
 
 Do not pass `-p:BaseIntermediateOutputPath`; it makes Core compile twice and fail with duplicate assembly attributes.
 
@@ -52,7 +45,7 @@ Do not pass `-p:BaseIntermediateOutputPath`; it makes Core compile twice and fai
 $V doctor
 ```
 
-Doctor is read-only. It checks that `dotnet` is SDK 8 or later, that `python3` exists, and that the corpus, the WakeReplay project, `DictationCore.cs`, `TextMatching.cs`, `NoWakePolicy.cs`, the fixture log, `scripts/wake_acceptance.py`, and the pass manifest exist. It prints the repo path, `HEAD`, the SDK version, and the scratch root. The last line is `doctor: ok`. Anything else, do not drive.
+Doctor is read-only and names each missing prerequisite. The last line is `doctor: ok`. Anything else, do not drive.
 
 ## Drive
 
@@ -62,9 +55,7 @@ VS_RUN_ID=<name> $V drive <feature>
 
 `<feature>` is one of `reading-match`, `fixture-replay`, `near-miss`, `acceptance`, `safety`. Recipes are in [features/README.md](features/README.md).
 
-`drive` rebuilds both executables before it starts the feature. It does not skip that because a DLL is already on disk.
-
-The command prints `exit: <code>` and `evidence: <folder>`. Its own exit code is the app exit code, then the line checks below. A missing expected line fails the drive even when `VS_RUN_ID` is unset. `reading-match` requires the frozen corpus sha256, both floor lines, `false_wakes=0` on both rules, `rows=47`, and no `miss` row other than `houzei`. `fixture-replay` requires `OK wake_log_replay self-test` and `in_band=False`. `near-miss` requires the whole baseline census fields (`agreed_true=2 agreed_false=7 gained=1 lost=0`, each `(shown N,` header, `d3_near_miss_intentional=1 d3_near_miss_ambient=0`, and the `法政入力` example line). A shorter needle such as `gained=1` is not enough, because it also matches `gained=10`. `acceptance` requires `"verdict": "pass"`. `safety` requires one exact `PASS` line for each of the three full test names.
+The command prints `exit: <code>` and `evidence: <folder>`. Its own exit code is the app exit code, then the line checks below. The lines each feature requires are in `drive()`; a missing one is printed and fails the drive.
 
 ## Evidence
 
