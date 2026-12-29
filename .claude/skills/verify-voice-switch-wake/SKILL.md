@@ -1,11 +1,11 @@
 ---
 name: verify-voice-switch-wake
-description: Drive VoiceSwitch wake-recognition surrogates on Linux (labeled recognized-text corpus, WakeReplay fixture logs, near-miss census, synthetic wake-acceptance manifests, and the automatic-session URL safety tests). Use when a change can alter whether a recognized phrase wakes or stays quiet. Real microphone audio, Mac, and Windows hardware stay unverified.
+description: Drive VoiceSwitch wake-recognition surrogates with the .NET SDK on macOS or Linux (labeled recognized-text corpus, WakeReplay fixture logs, near-miss census, synthetic wake-acceptance manifests, and the automatic-session URL safety tests). Use when a change can alter whether a recognized phrase wakes or stays quiet. Real microphone audio, Mac, and Windows hardware stay unverified.
 ---
 
 # verify-voice-switch-wake
 
-The surface is the Linux wake surrogate, not the tray app. A speaker's wake word is recognized on Windows by SAPI and on Mac by Speech. `verify.sh` uses neither those recognizers nor a microphone. It drives the same Core wake APIs and the existing replay tools on frozen recognized text.
+The surface is a wake surrogate, not the tray app. A speaker's wake word is recognized on Windows by SAPI and on Mac by Speech. `verify.sh` uses neither those recognizers nor a microphone. It drives the same Core wake APIs and the existing replay tools on frozen recognized text.
 
 `verify.sh` lives in this folder and finds the repo three directories above itself. From the repo root:
 
@@ -15,20 +15,14 @@ V="$PWD/.claude/skills/verify-voice-switch-wake/verify.sh"
 
 Scratch root is `VS_WAKE_VERIFY_ROOT` (default `/tmp/voice-switch-wake-verify`). Evidence is `$VS_WAKE_VERIFY_ROOT/evidence`. Set `VS_RUN_ID` so each drive has its own folder. One `fixture-replay` at a time: its self-test rewrites `dotnet/VoiceSwitch.Windows.Core/DictationCore.cs` and restores it on exit.
 
-Export this before any `dotnet` command:
-
-```sh
-export PATH="$HOME/.dotnet:$HOME/.local/bin:$PATH"
-export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
-export DOTNET_CLI_TELEMETRY_OPTOUT=1
-```
+`verify.sh` puts `~/.dotnet` on `PATH` itself. Where the SDK comes from mise, run `mise exec -- $V ...`.
 
 This host is a stand-in. A run on a real microphone, a Mac, or a Windows desktop will not do these steps, and they stay unverified until one does:
 
 - Build `wake-corpus` and `VoiceSwitch.WakeReplay` with the .NET SDK (8 or later) and call `DictationBoundaries` on JSON rows and on `tests/fixtures/wake_log_replay_sample.log`. No WAV is decoded and no recognizer runs.
 - Score `scripts/wake_acceptance.py` on `fixtures/pass-manifest.json`. That file is verification scaffolding, not a product log.
 - Run three existing `VoiceSwitch.Windows.Tests` checks with `--only`. The win-x64 tray executable is not started.
-- Leave Swift unbuilt. Mac wake matching stays exact normalized text and is not driven here.
+- Leave Swift unbuilt. Mac wake matching is not driven here.
 
 A green surrogate is not a measured recognition rate.
 
@@ -41,14 +35,7 @@ $V doctor
 $V build
 ```
 
-`$V build` runs:
-
-```sh
-dotnet build .claude/skills/verify-voice-switch-wake/corpus/WakeCorpus.csproj -c Release -t:Rebuild -o "$VS_WAKE_VERIFY_ROOT/build" --ignore-failed-sources
-dotnet build dotnet/VoiceSwitch.WakeReplay/VoiceSwitch.WakeReplay.csproj -c Release -t:Rebuild --ignore-failed-sources
-```
-
-Ready means both logs contain `0 Error(s)`, `$VS_WAKE_VERIFY_ROOT/build/wake-corpus.dll` exists, and `dotnet/VoiceSwitch.WakeReplay/bin/Release/net8.0/VoiceSwitch.WakeReplay.dll` exists. The logs are `$VS_WAKE_VERIFY_ROOT/evidence/build-corpus.log` and `build-replay.log`. Both commands use `-t:Rebuild`. A DLL left from an earlier matcher is not treated as ready.
+`$V build` exits 0 only when both executables were rebuilt without errors. The logs are `$VS_WAKE_VERIFY_ROOT/evidence/build-corpus.log` and `build-replay.log`.
 
 Do not pass `-p:BaseIntermediateOutputPath`; it makes Core compile twice and fail with duplicate assembly attributes.
 
@@ -58,7 +45,7 @@ Do not pass `-p:BaseIntermediateOutputPath`; it makes Core compile twice and fai
 $V doctor
 ```
 
-Doctor is read-only. It checks that `dotnet` is SDK 8 or later, that `python3` exists, and that the corpus, the WakeReplay project, `DictationCore.cs`, `TextMatching.cs`, `NoWakePolicy.cs`, the fixture log, `scripts/wake_acceptance.py`, and the pass manifest exist. It prints the repo path, `HEAD`, the SDK version, and the scratch root. The last line is `doctor: ok`. Anything else, do not drive.
+Doctor is read-only and names each missing prerequisite. The last line is `doctor: ok`. Anything else, do not drive.
 
 ## Drive
 
@@ -68,9 +55,7 @@ VS_RUN_ID=<name> $V drive <feature>
 
 `<feature>` is one of `reading-match`, `fixture-replay`, `near-miss`, `acceptance`, `safety`. Recipes are in [features/README.md](features/README.md).
 
-`drive` rebuilds both executables before it starts the feature. It does not skip that because a DLL is already on disk.
-
-The command prints `exit: <code>` and `evidence: <folder>`. Its own exit code is the app exit code, then the line checks below. A missing expected line fails the drive even when `VS_RUN_ID` is unset. `reading-match` requires the frozen corpus sha256, both floor lines, `false_wakes=0` on both rules, and `rows=47`. SPEC item 6 also names the row ids that must stay hits; a swap that keeps the totals still fails that item. `fixture-replay` requires `OK wake_log_replay self-test` and `in_band=False`. `near-miss` requires the whole baseline census fields (`agreed_true=2 agreed_false=7 gained=1 lost=0`, each `(shown N,` header, `d3_near_miss_intentional=1 d3_near_miss_ambient=0`, and the `法政入力` example line). A shorter needle such as `gained=1` is not enough, because it also matches `gained=10`. `acceptance` requires `"verdict": "pass"`. `safety` requires one exact `PASS` line for each of the three full test names.
+The command prints `exit: <code>` and `evidence: <folder>`. Its own exit code is the app exit code, then the line checks below. The lines each feature requires are in `drive()`; a missing one is printed and fails the drive.
 
 ## Evidence
 

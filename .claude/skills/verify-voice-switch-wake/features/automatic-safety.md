@@ -18,7 +18,6 @@ Automatic safety runs three existing Windows tests. They check that an automatic
 Preconditions:
 
 - `verify.sh doctor` prints `doctor: ok`.
-- `dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj` has been restored.
 - No second test host is required. These three runs are sequential.
 
 - **No action URL.** The drive runs `dotnet run --project dotnet/VoiceSwitch.Windows.Tests/VoiceSwitch.Windows.Tests.csproj -c Release -- --only "automatic session never opens an action URL"`. Evidence stdout contains `PASS automatic session never opens an action URL`. Exit of that process is 0.
@@ -31,5 +30,5 @@ Preconditions:
 - `--only` with a name that matches nothing exits 0 and prints no PASS line. That is a failed drive. Match on the PASS line, not on the exit code alone.
 - PASS is on stdout. FAIL is on stderr. Read both files in the evidence folder.
 - These tests do not open a browser. A green run means the assertions in those tests held, including `session.Action` staying null for the automatic session that has a grokbot action configured.
-- The full suite's baseline on this branch is 238 PASS, 0 FAIL, and 11 SKIP. This drive does not replace that suite.
+- This drive does not replace the full suite (`make win-test`).
 - Tray HUD, shortcuts, and log redaction are not part of this feature. Do not "fix" whitespace in `DictationHud.cs` while driving it.

@@ -6,8 +6,7 @@ The product user says a wake word into a microphone. That path is not reachable 
 
 ## Baseline preconditions
 
-- `dotnet` SDK 8 or later and `python3` are on `PATH`. Export `DOTNET_ROOT` and `DOTNET_CLI_TELEMETRY_OPTOUT=1` as in [SKILL.md](../SKILL.md).
-- The Windows project and `VoiceSwitch.Windows.Tests` have already been restored.
+- `dotnet` SDK 8 or later and `python3` are on `PATH` (with mise: `mise exec --`).
 - Set `VS_WAKE_VERIFY_ROOT` when two runs must not share a scratch directory. The default is `/tmp/voice-switch-wake-verify`.
 - Run `verify.sh doctor` and require the last line `doctor: ok`.
 - Do not drive a WakeReplay self-test that another process already started. It shares `DictationCore.cs`.

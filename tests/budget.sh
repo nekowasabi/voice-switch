@@ -35,4 +35,9 @@ if git grep -nE '(/workspace|/home/[a-z]+/repos|/Users/[a-z]+/repos)/|[Tt]his (L
   echo "budget: the skill docs above describe one machine. Write paths from the repo root (\$PWD/.claude/skills/...) and name the missing tool (swiftc, rundll32), not the box." >&2
   fail=1
 fi
+# Why: three skill cleanups looked for a leftover process in /proc and never stopped one on macOS (d47ea95 fixed the first).
+if git grep -nE '/proc/' -- '.claude/skills/*.sh' '.cursor/skills/*.sh' >&2; then
+  echo "budget: the skill scripts above read /proc, which macOS lacks. Use: ps -p PID -o command= (its command line), kill -0 PID (still running)." >&2
+  fail=1
+fi
 exit $fail
