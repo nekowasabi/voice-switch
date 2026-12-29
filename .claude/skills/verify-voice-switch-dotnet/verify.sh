@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive VoiceSwitch.Windows.Program.Run on this Linux .NET host.
+# Drive VoiceSwitch.Windows.Program.Run on this .NET host (macOS or Linux).
 # Evidence stays under ${VS_VERIFY_ROOT}/evidence. Cleanup removes the driver build only.
 set -euo pipefail
 
@@ -193,9 +193,7 @@ cmd_cli() {
 
 cmdline_of() {
   local pid=$1
-  if [ -r "/proc/$pid/cmdline" ]; then
-    tr '\0' ' ' <"/proc/$pid/cmdline"
-  fi
+  ps -p "${pid}" -o command=
 }
 
 cmd_cleanup() {
@@ -207,7 +205,7 @@ cmd_cleanup() {
       *voice-switch-verify-cli*)
         kill "$pid" 2>/dev/null || true
         sleep 0.5
-        if [ -d "/proc/$pid" ]; then
+        if kill -0 "${pid}" 2>/dev/null; then
           kill -9 "$pid" 2>/dev/null || true
         fi
         echo "killed driver pid $pid"

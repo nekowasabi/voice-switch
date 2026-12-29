@@ -1,6 +1,6 @@
 ---
 name: verify-voice-switch-dotnet
-description: Drive VoiceSwitch.Windows.Program.Run on the Linux .NET host for --help, --self-test, and fail-closed CLI paths, and keep stdout, stderr, and the exit code. Use when a change under dotnet/ must be shown not to change that CLI behavior. Mac simulation stays in verify-voice-switch-mac. The win-x64 tray exe is built here and is not started.
+description: Drive VoiceSwitch.Windows.Program.Run on a macOS or Linux .NET host for --help, --self-test, and fail-closed CLI paths, and keep stdout, stderr, and the exit code. Use when a change under dotnet/ must be shown not to change that CLI behavior. Mac simulation stays in verify-voice-switch-mac. The win-x64 tray exe is built here and is not started.
 ---
 
 # verify-voice-switch-dotnet
@@ -39,7 +39,7 @@ $V build
 
 `$V build` runs `dotnet build dotnet/VoiceSwitch.Windows/VoiceSwitch.Windows.csproj -c Release -r win-x64 -o $VS_VERIFY_ROOT/win-x64`. Ready means the log contains `0 Warning(s)` and `0 Error(s)` and `$VS_VERIFY_ROOT/win-x64/voice-switch.dll` exists. The log is copied to `$VS_VERIFY_ROOT/evidence/win-x64-build.log`. That dll is a Windows apphost output. This skill does not execute it.
 
-`$V cli` is the launch that reaches a usable CLI. It restores and builds the Linux host (about 2 seconds warm; the first restore is longer), then runs one `dotnet exec` of `voice-switch-verify-cli.dll` and waits until that process exits. Ready means `exitcode.txt` exists in the evidence folder.
+`$V cli` is the launch that reaches a usable CLI. It restores and builds the host (about 2 seconds warm; the first restore is longer), then runs one `dotnet exec` of `voice-switch-verify-cli.dll` and waits until that process exits. Ready means `exitcode.txt` exists in the evidence folder.
 
 ## Doctor
 

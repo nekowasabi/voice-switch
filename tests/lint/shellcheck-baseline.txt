@@ -830,9 +830,7 @@
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ ! -f "$ROOT/win-x64/voice-switch.dll" ]; then
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -d "$DRIVER" ]; then
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -d "$ROOT/win-x64" ]; then
-.claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -d "/proc/$pid" ]; then
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -f "$ROOT/active.pid" ]; then
-.claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -r "/proc/$pid/cmdline" ]; then
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:kill "$pid" 2>/dev/null || true
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:kill -9 "$pid" 2>/dev/null || true
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:mkdir -p "$DRIVER"
@@ -861,7 +859,6 @@
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:rm -rf "$ROOT/win-x64"
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:tail -n 40 "$ROOT/win-build.log" >&2
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:tail -n 50 "$ROOT/driver-build.log" >&2
-.claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:tr '\0' ' ' <"/proc/$pid/cmdline"
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:wait "$pid"
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:} >"$dest/command.txt"
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:[ $# -ge 1 ] || usage
@@ -874,9 +871,7 @@
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ "${1:-}" = "--" ]; then
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -d "$DRIVER" ]; then
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -d "$ROOT/win-x64" ]; then
-.claude/skills/verify-voice-switch-dotnet/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -d "/proc/$pid" ]; then
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -f "$ROOT/active.pid" ]; then
-.claude/skills/verify-voice-switch-dotnet/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -r "/proc/$pid/cmdline" ]; then
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2310:This function is invoked in an || condition so set -e will be disabled. Invoke separately if failures should cause the script to exit.:cmd=$(cmdline_of "$pid" || true)
 .claude/skills/verify-voice-switch-dotnet/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "python3: $(python3 --version)"
 .claude/skills/verify-voice-switch-grokbot/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:"$DOTNET" run --project "$TESTS" -c Release --no-restore
@@ -1403,7 +1398,6 @@
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:capture reading-match dotnet exec "$CORPUS_DLL" --corpus "$CORPUS"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:case "$cmd" in
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:case "$feature" in
-.claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline")"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:die "unknown feature $feature"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:dotnet build "$REPLAY_PROJ" -c Release -t:Rebuild --ignore-failed-sources >"$EVIDENCE/build-replay.log"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:dotnet build "$REPLAY_PROJ" -c Release -t:Rebuild --ignore-failed-sources >"$EVIDENCE/build-replay.log"
@@ -1441,7 +1435,6 @@
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -f "$ROOT/active.pid" ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-.claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -r "/proc/$pid/cmdline" ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:kill "$pid" 2>/dev/null || true
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:local out="$EVIDENCE/$run/$feature"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:local out="$EVIDENCE/$run/$feature"
@@ -1477,7 +1470,6 @@
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ "$ok" = 1 ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -f "$ROOT/active.pid" ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-.claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -r "/proc/$pid/cmdline" ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "head $(git -C "$REPO" rev-parse HEAD)"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "note swiftc=$(command -v swiftc)"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "sdk $(dotnet --version)"

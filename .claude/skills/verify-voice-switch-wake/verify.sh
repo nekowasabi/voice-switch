@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Drive the Linux wake-recognition surrogates. No microphone, no Windows desktop, no Mac build.
+# Drive the wake-recognition surrogates on macOS or Linux. No microphone, no Windows desktop, no Mac build.
 set -euo pipefail
 
 export PATH="${HOME}/.dotnet:${HOME}/.local/bin:${PATH}"
@@ -146,6 +146,11 @@ drive() {
         "floor surface hits>=7 misses<=16 false_wakes=0"
       rule_line "$LAST_OUT/stdout.txt" configured
       rule_line "$LAST_OUT/stdout.txt" surface
+      # Why: the floors date from before the wake relaxations, so 15 lost phrases still cleared them.
+      if grep ' miss$' "${LAST_OUT}/stdout.txt" | grep -Ev '^row (configured|surface) houzei ' >&2; then
+        echo "FAIL the phrases above used to wake; only houzei (法政入力) may miss" >&2
+        exit 1
+      fi
       ;;
     fixture-replay)
       # --self-test also runs scripts/wake_log_replay.sh --self-test-restore, which
@@ -195,9 +200,7 @@ cleanup() {
     pid="$(cat "$ROOT/active.pid")"
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
       local cmd=""
-      if [ -r "/proc/$pid/cmdline" ]; then
-        cmd="$(tr '\0' ' ' < "/proc/$pid/cmdline")"
-      fi
+      cmd="$(ps -p "${pid}" -o command= || true)"
       case "$cmd" in
         *wake-corpus*|*VoiceSwitch.WakeReplay*|*VoiceSwitch.Windows.Tests*)
           kill "$pid" 2>/dev/null || true
