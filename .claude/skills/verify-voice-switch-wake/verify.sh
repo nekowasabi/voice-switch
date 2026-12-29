@@ -198,9 +198,8 @@ cleanup() {
   if [ -f "$ROOT/active.pid" ]; then
     local pid
     pid="$(cat "$ROOT/active.pid")"
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      local cmd=""
-      cmd="$(ps -p "${pid}" -o command= || true)"
+    local cmd
+    if [[ -n "${pid}" ]] && cmd="$(ps -p "${pid}" -o command=)"; then
       case "$cmd" in
         *wake-corpus*|*VoiceSwitch.WakeReplay*|*VoiceSwitch.Windows.Tests*)
           kill "$pid" 2>/dev/null || true

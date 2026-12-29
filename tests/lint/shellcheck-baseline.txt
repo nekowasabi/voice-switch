@@ -1433,8 +1433,6 @@
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ ! -f "$path" ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ "$ok" = 1 ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -f "$ROOT/active.pid" ]; then
-.claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-.claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:kill "$pid" 2>/dev/null || true
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:local out="$EVIDENCE/$run/$feature"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2250:Prefer putting braces around variable references even when not strictly required.:local out="$EVIDENCE/$run/$feature"
@@ -1469,7 +1467,6 @@
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ ! -f "$path" ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ "$ok" = 1 ]; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -f "$ROOT/active.pid" ]; then
-.claude/skills/verify-voice-switch-wake/verify.sh:SC2292:Prefer [[ ]] over [ ] for tests in Bash/Ksh/Busybox.:if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "head $(git -C "$REPO" rev-parse HEAD)"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "note swiftc=$(command -v swiftc)"
 .claude/skills/verify-voice-switch-wake/verify.sh:SC2312:Consider invoking this command separately to avoid masking its return value (or use '|| true' to ignore).:echo "sdk $(dotnet --version)"
