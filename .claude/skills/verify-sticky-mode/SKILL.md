@@ -54,7 +54,7 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 - **A2.** The model assumes the frontmost terminal is recognized and the only matching local tmux pane is the intended one. The normal model allows the lookup to miss. `MISS = TRUE` restores the former field path on a miss.
 - **A3.** tmux pane ids are not reused within one tmux server (`%N` only grows). A server restart between wake and delivery, which can reuse `%N`, is out of scope.
 - **A4.** A terminal's native splits or tabs without tmux are out of scope: the model's terminal has one AX text area and panes only through tmux.
-- Not modelled: the clipboard snapshot and restore, focus return after delivery, the 3-minute expiry (`stickyAdvanceAge`, covered by item 7), Superwhisper mode switching.
+- Not modelled: `replaceForPaste`, which changes the pasted words and not where they land; `pasteDictation`, which also calls `stickyPasteToPane` for a WezTerm pane; the clipboard snapshot and restore, focus return after delivery, the 3-minute expiry (`stickyAdvanceAge`, covered by item 7), Superwhisper mode switching.
 
 ## Findings
 
@@ -74,4 +74,4 @@ Read every TLC result, pass or fail, with the `/statechart` skill: a violation a
 | `tests/macos/StickyMode/main.swift` | `stickyCaptureKind`, `stickyStep`, `stickyMayPaste`, `stickyMayEnter`, `stickyAdvanceAge`, `stickyEnabled` in Sources/voice-switch/StickyMode.swift |
 | `verify.sh path` | the PATH the running VoiceSwitch.app inherited |
 
-Sync: `e9798e9` (verify.sh drive passed there). Move this forward only after confirming that the model table and `anchors.tsv` still describe the code at the new commit.
+Sync: `d5eed1c` (verify.sh drive passed there). Move this forward only after confirming that the model table and `anchors.tsv` still describe the code at the new commit.

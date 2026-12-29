@@ -37,8 +37,7 @@ Status 2026-10-26: built. `MicCapture.Open` (`EchoCancelledCapture.cs`) opens th
 ## Gotchas
 
 - The probe proves the OS stream, not the app. A pass on `aec-*-comms` through `$V wav` means the AEC output would keep sessions away; the app passes only once it reads that stream itself.
-- The Communications stream also runs noise suppression and gain control, and it gates to about -84 dBFS between words. Levels are not comparable with the raw stream, so judge by session lines and transcripts, not by `micDb`.
-- The `loopbackDb` and `micOverLoopbackDb` fields on lines from `$V wav` come from the live loopback at replay time, not from the recording. Ignore them in replays.
+- The Communications stream also runs noise suppression and gain control, and it gates to about -84 dBFS between words. Levels are not comparable with the raw stream, so judge by session lines and transcripts, not by level.
 - `SetEchoCancellationRenderEndpoint` needs Windows build 22621 or later; this PC is 26300 (26H2).
 - Pausing the tray and starting it right away can leave it in `State: Error` with `The collection argument is empty and has been marked as complete with regards to additions.` (seen 21:16:30, and at 20:19:31 without the probe). `$V aec` starts it a second time; report the error as a product bug, not a probe failure.
 - A video the transcriber cannot read (music, quiet speech) proves nothing for `VO2`. Check that the loopback text has words before you count the comms text as clean.

@@ -4,13 +4,12 @@
 
 ## Sub-features
 
-Config keys (same names on both OSes): `speakerEnrollment` (path of the enrollment JSON; absent means the gate is off and behavior is unchanged) and optional `speakerThreshold` (default 0.30). Enroll with `voice-switch --enroll-speaker <out.json> <in.wav>...` (one or more 16 kHz mono 16-bit PCM WAVs; superwhisper's `recordings/<id>/output.wav` already are). The JSON is `{model, sampleRate, sources, embedding}`, where `embedding` is the unit-length mean of the unit-length per-file embeddings. `make speaker-model` fetches the model into the Whisper models folder; it is not in the repo or the app bundle. The model session is loaded once, so restart voice-switch after the model first appears.
-
+Config keys (same names on both OSes): `speakerEnrollment` (path of the enrollment JSON; absent means the gate is off and behavior is unchanged) and optional `speakerThreshold` (default 0.30). Enroll with `voice-switch --enroll-speaker <out.json> <in.wav>...` (one or more 16 kHz mono 16-bit PCM WAVs; superwhisper's `recordings/<id>/output.wav` already are). The JSON is `{model, sampleRate, sources, embedding}`, where `embedding` is the unit-length mean of the unit-length per-file embeddings. `make speaker-model` fetches the model into the Whisper models folder; it is not in the repo or the app bundle.
 Measurement behind the rule (2026-10-16, the user's superwhisper recordings against FLEURS ja, CAM++, 5-clip mean enrollment): own-voice cosine scores sit at 0.25 to 0.6. At ~1 s (a wake word or stop word) EER is 14-18 %, at 3 s 2.9 % at 0.295, at 6 s 0 % at 0.300. CAM++ beat ERes2NetV2 at 3 s and longer. The app's CAM++ embedding matches sherpa-onnx's to `max |1-cos| = 3.4e-11` on 10 real clips, 5 own and 5 FLEURS. The check ran `--enroll-speaker` with one input per clip and compared the result with sherpa-onnx in a scratch script outside the repo.
 
 | ID | State |
 | --- | --- |
-| `SG1` | own voice unchanged: holds by construction for wake and stop (not gated). For automatic recordings, an own-voice recording of 3 s+ must still reach handoff (`sg-own-auto` below). `ms=` in `speaker gate: score=<s> ms=<t>` is the inference time (110-134 ms on 4-6 s) |
+| `SG1` | own voice unchanged: holds by construction for wake and stop (not gated). For automatic recordings, an own-voice recording of 3 s+ must still reach handoff (`sg-own-auto` below). `ms=` in `speaker gate: score=<s> threshold=<t> voicedMs=<v> ms=<n>` is the inference time (110-134 ms on 4-6 s) |
 | `SG2`, `SG3` | out of scope for this gate: another voice's wake word or stop word is ~1 s, where EER is 14-18 %. Gating them would reject the user about one time in six. Revisit only with a model that separates 1 s audio |
 | `SG7` | 設定なしと照合失敗を別々に確認する。後者では自動録音も指定欄への指示も渡さない |
 | `SG8` | implemented; kept samples are bit-identical to the recording, and a cut segment is removed whole (no fades, no partial cuts) |
@@ -30,7 +29,7 @@ Shared core (same IDs and pass conditions on both OSes):
 - `SG7` 話者の登録設定がなければ照合を省く。設定した登録ファイルの欠落、モデルの欠落、推論失敗では `unavailable, speaker not verified` と記録する。自動録音の引き渡し、指定欄への書き込みと送信はすべて0回であることを確認する。
 - `SG8` kept audio is the original: every kept sample is bit-identical to the recording, and only whole cut segments are missing.
 - `SG9` live cancel (source only, not run here): since f4bf3e9 an open automatic session re-scores the audio so far (first at 1.5 s, then every further 1.2 s). A reject logs `dictation cancelled: automatic audio was another speaker` and blocks automatic start for 1500 ms (`armOtherSpeakerCooldown`, `automatic wake blocked: other speaker cooldown`). The enrollment needed to run it is missing on this Mac.
-- `SG9` 設定時は有声部分が1.2秒未満なら未確認として引き渡さない。1.2秒以上3秒未満は設定しきい値から0.10を引く（下限−1）。3秒以上は設定しきい値を使う。判定の `score`、`threshold`、`voicedMs` と引き渡し結果を照合し、拒否時は `automatic speaker not verified` を確認する。
+- `SG9` 設定時は有声部分が1.2秒未満なら未確認として引き渡さない。1.2秒以上3秒未満は設定しきい値から0.10を引く（下限−1）。指定欄への指示では引かない。3秒以上は設定しきい値を使う。判定の `score`、`threshold`、`voicedMs` と引き渡し結果を照合し、拒否時は `automatic speaker not verified` を確認する。
 - `SG10` enrollment and matching use the same path: enrollment audio goes through the same capture and processing as live matching.
 
 Playback front end (Mac-specific):
@@ -64,6 +63,6 @@ Automatic runs need a config without Superwhisper: a scratchpad copy of `config.
 
 - TTS voices are not people. The first calibration used `say` voices, and the "other" voices all fell back to one voice, which put the threshold at 0.8; real own-voice scores are 0.25 to 0.6, so 0.8 rejected the user. Calibrate on real recordings only.
 - The FLEURS clip above scored 0.270 against a 0.30 threshold. The margin at 3-5 s is thin; that is the 2.9 % EER showing. Longer recordings separate better.
-- 無音終了で分割された短い録音では有声時間を記録する。1.2秒未満の場合は設定済みの話者を照合できない。
+- 有声部分が1.2秒未満の録音は照合されず、`speaker gate:` の行も出ない。引き渡し時の `automatic speaker not verified` だけが残る。
 - `--simulate` reads the real keyboard idle time, so do not type during automatic runs.
 - The cut only sees pauses. Another voice that follows the user with no pause of 400 ms shares the user's segment and is kept (median 100 % removed, but the 10th percentile of mixes kept all of it).

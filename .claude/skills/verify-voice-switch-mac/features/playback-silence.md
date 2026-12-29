@@ -19,7 +19,7 @@ An automatic recording should start only when the user speaks into the microphon
 
 ## Driving it with verify.sh
 
-`python3 tests/voice-control/replay.py --case video --case overlap --case auto-gap --case auto-room` で合成参照音を試せる。`--simulate` では実機の音声タップは起動しない。以下の出力機器の試験は別途実機で行う。
+`$V build` のあと、`mise exec -- python3 tests/voice-control/replay.py --binary ~/Library/Caches/voice-switch-verify/build/release/voice-switch --case video --case overlap --case auto-gap --case auto-room` で合成参照音を試せる（`--binary` が無いと `.build/release` を使う）。`--simulate` では実機の音声タップは起動しない。以下の出力機器の試験は別途実機で行う。
 
 - `VO1`: start listening, `afplay <speech.wav>` for 30 s, nobody speaks. Pass: the log has `playback tap: on rate=` and no automatic session. Control: the same with `"echoCancellation": false` must start one.
 - `VO11`: with music playing, start and stop listening; the music level must not change.

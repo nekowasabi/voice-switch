@@ -55,7 +55,7 @@ A probe of `こんにちは` with tail 2400 opens nothing when the wakes are `�
 kind: dotnet-pass
 needle: PASS probe action wake logs the action and shows waiting
 
-With `EarlyWakeMs` set, a scripted probe that recognizes `プログレス` logs a line containing `dictation session: early-wake` and `action=progress`, moves the observer to `DictationPhase.Waiting`, calls `PlayWakeSound(true)`, and calls `WaitingFor` with the action named `progress`. The closed utterance of the same audio may follow. The early line belongs to the probe.
+With `EarlyWakeMs` set, a scripted probe that recognizes `プログレス` logs a line containing `dictation session: early-wake` and `action=progress`, moves the observer to `DictationPhase.Waiting`, calls `PlayWakeSound(true)`, and calls `ActionIcon` with the action named `progress`. The closed utterance of the same audio may follow. The early line belongs to the probe.
 
 ## awl-skip-mic
 

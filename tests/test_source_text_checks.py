@@ -14,6 +14,7 @@ PYTHON = re.compile(r"[\"'] (not )?in [a-z_]+|\bneedle (not )?in |\bre\.(search|
 SHELL = re.compile(r"\b(grep|rg)\b.*(Sources/voice-switch|dotnet/VoiceSwitch)")
 # Why: these parse declarations or their own output; they do not judge how product code is worded.
 PARSERS = {"tests/boundary_entries.py", "tests/boundary_list.py", "tests/equivalence.py", "tests/test_journal_contract.py",
+           "tests/test_skill_names.py",  # judges the skills' text, not the code
            "tests/voice-control/check.py", ".claude/skills/verify-realtime/verify.py", ".claude/skills/verify-stop-word/verify.py"}
 BASELINE = {
     ".claude/skills/verify-action-wake-latency/verify.sh": 6,

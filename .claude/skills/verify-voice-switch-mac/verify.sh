@@ -128,8 +128,8 @@ cmd_hud() {
 }
 
 # latency sim [word]: a lone action wake word through --simulate at each hangoverMs in VS_HANGOVERS, then the
-# audio-time breakdown of "word end -> HUD waiting". Log timestamps are whole seconds, so nothing here uses wall time.
-# --simulate has no HAL voice detector (energy VAD only), so this is the floor; `latency log` reads the real mic.
+# audio-time breakdown of "word end -> HUD waiting", an estimate that leaves out the HUD dispatch.
+# --simulate has no HAL voice detector (energy and Silero only), so this is the floor; `latency log` reads the real mic.
 cmd_latency_sim() {
   word=${1:-プログレス}
   lrun=${VS_RUN_ID:-latency-$(date +%Y%m%d-%H%M%S)}
@@ -160,7 +160,7 @@ cmd_latency_sim() {
     waiting=$(grep -c 'phase: waiting' "$out/stdout.txt" || true)
     marker=no; [ -f "$out/action.marker" ] && marker=yes
     # The utterance closes hangoverMs after the last voiced frame, the frame loop adds at most one 30 ms frame, then
-    # STT. HUD dispatch to the main thread is not measured (log time is whole seconds). With no HAL detector here the
+    # STT. HUD dispatch to the main thread is not measured. With no HAL detector here the
     # VAD tail past the word is about one frame, so this is the floor of the real app's delay.
     total=-; [ -n "${stt}" ] && [ "${waiting}" -gt 0 ] && total=$((boundary + stt))
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$h" "${heard:--}" "${voiced:--}" "${hal:--}" "${stt:--}" "$total" "$waiting" "$marker" >> "$table"
