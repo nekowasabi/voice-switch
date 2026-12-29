@@ -72,7 +72,7 @@ Frame(s, h, w, p, k, b, a0, q0) ==
     /\ HalOK(s, h) /\ (s = "voice" => p # "suppressed")  \* assumed: a voice over playback counts as double talk
     /\ k = "stop" => dict # "none" /\ voiceInEpisode    \* only the user's own voice says a stop word
     /\ k = "decided" => held # NoHeld
-    /\ back => held[3] /\ dict # "wake"                 \* StopHold.startListening: unheard; consume: replaceable
+    /\ back => held[3] /\ dict # "wake"                 \* wentOn: words, assumed to need a voice; consume: replaceable
     /\ (back \/ (a0 = age /\ q0 = dsilent)) /\ (k = "stop" \/ ~b)
     /\ sound' = s /\ tick' = ~tick /\ halRun' = hr1 /\ sinceVoice' = sv1
     /\ IF d0 # "none"
