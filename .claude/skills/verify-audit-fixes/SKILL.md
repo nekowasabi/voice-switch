@@ -1,6 +1,6 @@
 ---
 name: verify-audit-fixes
-description: 2026-11-28 の監査（ponytail-audit）の指摘 1〜20 の検証。直った指摘が戻っていないかを検査し、残る指摘（4・5・8・9・17〜20）を直すときの手順を示す。macOS の検証スクリプト・TLA+ の行数予算・振り分け CLI（scripts/journal_triage.py）と、Windows の Superwhisper handoff・トレイ・ジャーナルを変える前と、直したと言う前に使う。
+description: 2026-11-28 の監査（ponytail-audit）の指摘 1〜20 の検証。直った指摘が戻っていないかを検査し、残る指摘（5・8・9・17〜20）を直すときの手順を示す。macOS の検証スクリプト・TLA+ の行数予算・振り分け CLI（scripts/journal_triage.py）と、Windows の Superwhisper handoff・トレイ・ジャーナルを変える前と、直したと言う前に使う。
 ---
 
 # verify-audit-fixes
@@ -17,7 +17,7 @@ description: 2026-11-28 の監査（ponytail-audit）の指摘 1〜20 の検証�
 
 ## Drive
 
-リポジトリのルートで、`mise exec -- sh .claude/skills/verify-audit-fixes/check.sh <名前>` を実行する。終了コード 0 が PASS。どれも今のコードで PASS になる。番号の検査が FAIL なら、その指摘が戻っている。
+リポジトリのルートで、`mise exec -- sh .claude/skills/verify-audit-fixes/check.sh <名前>` を実行する。終了コード 0 が PASS。どれも今のコードで PASS になる。番号の検査が FAIL なら、ログの理由を読んで、指摘が戻ったのか道具が足りないのかを見分ける。
 
 | 名前 | 確かめること |
 |---|---|

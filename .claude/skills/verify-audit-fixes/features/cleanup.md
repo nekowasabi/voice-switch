@@ -1,7 +1,7 @@
 # 削除・統合・増え続けるもの（指摘 17・19・20）
 
 ## Sub-features
-- 17: `scripts/triage_probe.py`、`docs/experiments/`、どこからも参照されない `plan/` のフォルダ、`PaneRoute.swift` の `/proc` 処理、`Makefile` の `win-publish` で古い `release/config.json` を写す行を消す。
+- 17: `scripts/triage_probe.py`、`docs/experiments/` のうち `stop-word/` 以外（`verify-stop-word` が使う）、どこからも参照されない `plan/` のフォルダ、`PaneRoute.swift` の `/proc` 処理、`Makefile` の `win-publish` で古い `release/config.json` を写す行を消す。
 - 19: TLC の準備処理を 1 つにまとめる。Jev への HTTP 呼び出しの写しを減らす。
 - 20: `misses.jsonl`、`DictationJournal.notes`、`voice-switch.log` に上限を付ける。
 
