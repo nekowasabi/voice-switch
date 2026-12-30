@@ -11,9 +11,12 @@
 ## Driving it with verify-voice-switch-mac
 - 守る振る舞い: `verify-voice-switch-mac` の `build` → `run`（`--simulate`）で、今の正常系の口述が届くこと。
 - 5: `config.safe.json` を写して、存在しない `tokenEnv` の POST アクションを足して `run` する。アクションには文字起こしが要るので、Superwhisper を使う（利用者に伝えてから走らせる）。ログに「delivered」が出ず、HUD の状態が失敗になることを確かめる。
-- 8: 直した分は `check.sh baseline` の `swift macOS dictation session` と `make win-test` の `process deadline` の行。残る分は偽物のコマンドを使って `run` し、5 秒ほどで次の発話が処理されることをログで確かめる。`macrowhisper` は `sleep 60` するだけでよい。`tmux` は `list-clients` に正しく答え、`load-buffer` で固まるものにする（全部で固まると、`stickyTmux` の前に 400 ms で打ち切られる）。依頼を送るコマンドは `verify-voice-switch-mac` の依頼の駆動で、`sleep 60` にして見る。
-- 9: `macrowhisper` を `sleep 60` の偽物にして 30 秒以上の音声を流し、プロセスのメモリ（`ps -o rss`）が上限で止まることを確かめる。
+- 8: 直した分は `check.sh baseline` の `swift macOS dictation session` と `make win-test` の `process deadline` の行。残る分は次の偽物で見る。偽物には呼ばれた時刻をファイルに書かせ、呼ばれていない実行は数えない。
+  - `macrowhisper`: `config.safe.json`（`dictation` が無いこと）に `"macrowhisper": {"bin": "<sleep 60 する偽物>", "activeAction": "x"}` を足し、ウェイクワードを 8 秒空けて 2 回言う音声で `run` する。直れば `heard: … -> wake` が 2 行出る。
+  - `stickyTmux`: `tmux` を、`list-clients` には正しく答えて `load-buffer` で固まるものにする（全部で固まると、手前の 400 ms の打ち切りで止まる）。`dictation` と `macOS.stickyWakeWords` のある設定、Superwhisper の自動貼り付けなしのモード、前面の端末が要るので、利用者に伝えてから走らせる。
+  - 依頼を送るコマンド: `sleep 60` にする。次の発話は止まらないので、5 秒ほどでその依頼が失敗になることを見る。
+- 9: 8 と同じ `macrowhisper` の設定と偽物で 30 秒以上の音声を流し、プロセスのメモリ（`ps -o rss`）が上限で止まることを確かめる。
 
 ## Gotchas
-- 8 の残りと 9 は、症状をまだ再現していない。直す前にこの手順で再現しなければ、直さない。
+- `macrowhisper` の 8 は 2026-12-31 に再現した（2 回目のウェイクワードが処理されない）。8 のほかの 2 つと 9 はまだ再現していない。偽物が呼ばれたのに症状が出なければ、直さない。
 - 利用者の VoiceSwitch.app は止めない。`--simulate` のバイナリは別のビルドパスに作る（verify-voice-switch-mac の build がそうしている）。
