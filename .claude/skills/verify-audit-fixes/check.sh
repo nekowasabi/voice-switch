@@ -19,8 +19,9 @@ cmd_doctor() {
   for t in swift swiftc python3 git; do
     if command -v "$t" >/dev/null 2>&1; then echo "ok   $t"; else echo "FAIL $t missing"; fi
   done
+  if ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then echo "FAIL python3 is older than 3.11: baseline and checks 10 and 11 fail for that alone; put a python3 of 3.11 or later first on PATH"; fi
   if java -version >/dev/null 2>&1; then echo "ok   java"; else echo "FAIL java missing"; fi
-  if command -v dotnet >/dev/null 2>&1; then echo "ok   dotnet"; else echo "SKIP dotnet missing: findings 1 6 7 16 (and the C# half of 8 18) cannot run here; run make win-test on the WSL machine"; fi
+  if command -v dotnet >/dev/null 2>&1; then echo "ok   dotnet"; else echo "SKIP dotnet missing: make win-test (findings 1 6 7 16 and the C# half of 8 12 18) cannot run; run this through mise exec --"; fi
   pgrep -x voice-switch >/dev/null 2>&1 && echo "note the user's VoiceSwitch.app is running; this skill never starts, stops or installs it" || true
   echo "evidence root $ROOT"
 }
