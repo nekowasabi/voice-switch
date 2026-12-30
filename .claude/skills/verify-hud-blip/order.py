@@ -18,7 +18,7 @@ BLIP_MIN_MS = 725  # shortest HAL run of a non-voice sound, measured 2026-10-28 
 
 
 def grab(path, pattern):
-    m = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"))
+    m = re.search(pattern, (ROOT / path).read_text(encoding="utf-8"), re.M)
     if not m:
         sys.exit(f"FAIL {path}: no match for {pattern!r}; update order.py to the code's new spelling")
     return float(m.group(1))
@@ -39,11 +39,14 @@ def main():
             errors.append(f"HudBlip-{platform}.cfg: {name}={c[name]} BlipMax={c['BlipMax']}, but {source} is {code_ms:g} ms"
                           f" vs the {BLIP_MIN_MS} ms blip: set {name} {want} BlipMax, then rerun check.sh {platform}")
 
-    mac_voice = grab("Sources/voice-switch/MacApp.swift", r"static let minVoiceSeconds = ([\d.]+)") * 1000
+    mac_voice = grab("Sources/voice-switch/MacApp.swift", r"static let minVoiceSeconds = ([\d.]+)$") * 1000
     same_order("mac", "MinVoice", mac_voice, "Listener.minVoiceSeconds (MacApp.swift)")
-    mac_speech = grab("Sources/voice-switch/Segmenter.swift", r"cfg\.minSpeechMs \?\? (\d+)")
-    win_speech = grab("dotnet/VoiceSwitch.Windows/DictationRuntime.cs", r"config\.MinSpeechMs \?\? (\d+)")
-    same_order("mac", "MinSpeech", mac_speech, "minSpeechMs default (Segmenter.swift)")
+    # Why: this default opens an automatic session when Silero is missing; the 90 ms Silero path is not in the model.
+    mac_speech = grab("Sources/voice-switch/MacDictationSession.swift",
+                      r"func hasReachedMinimumSpeech\(.*\{\s*speechFrames >= frames\(ms: minSpeechMs \?\? (\d+)\)$")
+    win_speech = grab("dotnet/VoiceSwitch.Windows/DictationRuntime.cs",
+                      r"spoken\.Voiced >= Segmenter\.Frames\(config\.MinSpeechMs \?\? (\d+)\) \* Segmenter\.FrameLength\)$")
+    same_order("mac", "MinSpeech", mac_speech, "hasReachedMinimumSpeech's default (MacDictationSession.swift)")
     same_order("windows", "MinSpeech", win_speech, "MinSpeechMs default (DictationRuntime.cs)")
     for cs in sorted((ROOT / "dotnet").rglob("*.cs")):
         if "/obj/" not in cs.as_posix() and re.search(r"MinVoice", cs.read_text(encoding="utf-8", errors="ignore"), re.I):
