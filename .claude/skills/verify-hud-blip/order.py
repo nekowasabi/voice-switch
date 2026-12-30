@@ -41,11 +41,11 @@ def main():
 
     mac_voice = grab("Sources/voice-switch/MacApp.swift", r"static let minVoiceSeconds = ([\d.]+)$") * 1000
     same_order("mac", "MinVoice", mac_voice, "Listener.minVoiceSeconds (MacApp.swift)")
-    # Why: only the default that opens an automatic session counts; Segmenter.swift's first match was heldGap's own.
+    # Why: this default opens an automatic session when Silero is missing; the 90 ms Silero path is not in the model.
     mac_speech = grab("Sources/voice-switch/MacDictationSession.swift",
                       r"func hasReachedMinimumSpeech\(.*\{\s*speechFrames >= frames\(ms: minSpeechMs \?\? (\d+)\)$")
     win_speech = grab("dotnet/VoiceSwitch.Windows/DictationRuntime.cs",
-                      r"spoken\.Voiced >= Segmenter\.Frames\(config\.MinSpeechMs \?\? (\d+)\)")
+                      r"spoken\.Voiced >= Segmenter\.Frames\(config\.MinSpeechMs \?\? (\d+)\) \* Segmenter\.FrameLength\)$")
     same_order("mac", "MinSpeech", mac_speech, "hasReachedMinimumSpeech's default (MacDictationSession.swift)")
     same_order("windows", "MinSpeech", win_speech, "MinSpeechMs default (DictationRuntime.cs)")
     for cs in sorted((ROOT / "dotnet").rglob("*.cs")):
