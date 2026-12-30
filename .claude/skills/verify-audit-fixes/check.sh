@@ -20,7 +20,7 @@ cmd_doctor() {
     if command -v "$t" >/dev/null 2>&1; then echo "ok   $t"; else echo "FAIL $t missing"; fi
   done
   if java -version >/dev/null 2>&1; then echo "ok   java"; else echo "FAIL java missing"; fi
-  if command -v dotnet >/dev/null 2>&1; then echo "ok   dotnet"; else echo "SKIP dotnet missing: findings 1 6 7 16 (and the C# half of 8 18) cannot run here; run make win-test on the WSL machine"; fi
+  if command -v dotnet >/dev/null 2>&1; then echo "ok   dotnet"; else echo "SKIP dotnet missing: make win-test (findings 1 6 7 16 and the C# half of 8 12 18) cannot run; run this through mise exec --"; fi
   pgrep -x voice-switch >/dev/null 2>&1 && echo "note the user's VoiceSwitch.app is running; this skill never starts, stops or installs it" || true
   echo "evidence root $ROOT"
 }

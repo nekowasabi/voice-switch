@@ -10,12 +10,14 @@
 1: 自動の口述のあと 10 分以上たってからマイクを差し替える。そのあとウェイクワードで口述し、貼り付くかを見る。6: Superwhisper の結果待ちの間にマイクを差し替え、トレイが「停止中」のまま止まらないかを見る。
 
 ## Driving it with dotnet/VoiceSwitch.Windows.Tests
-dotnet がある機械（WSL）で `make win-test`。直す前に、次のテストを `Program.cs` の一覧に足して FAIL を確かめる。
-- 1: 既存の「dictation handoff sweeps WAVs older than 10 minutes」の隣に、「sweep keeps mode-restore.json older than 10 minutes」を足す。11 分前の時刻にした `mode-restore.json` と WAV を置いてハンドオフを作り、WAV だけが消えて JSON が残ることを確かめる。そのあと `RecoverAsync` がモードを戻すことも確かめる。
-- 6: `TrayMeetTests.cs` の supervisor の偽物を使う。停止が時間切れ → 古い実行が 0 で終わる、の順に起こし、状態が Error で、再試行が 1 回予約されることを確かめる。
-- 7: 当日のファイルを別のハンドルで `FileShare.ReadWrite` のまま開いておき、2 行書く。2 行とも設定したフォルダに入ることを確かめる。
-- 16: すぐ `recognizer ready:` を出して終わる偽のスクリプトで診断を 20 回流し、20 回とも成功することを確かめる。
+`mise exec -- make win-test`。macOS と Linux でも走る。次の行が PASS になる。
+
+| 指摘 | 行 |
+|---|---|
+| 1 | `dictation handoff sweep keeps mode-restore.json older than 10 minutes` |
+| 6 | `tray run end` で始まる 2 行（`TrayRunEndTests.cs`） |
+| 7 | `dictation journal write after a failure stays in the configured folder` |
+| 16 | `speech diagnostic reads the last line printed right before child exit` |
 
 ## Gotchas
-- この Mac には dotnet が無い（`check.sh doctor` が SKIP を出す）。ここに書いたテストは未作成で未検証。
-- 6・7・16 は監査の時点で未検証（読んだだけ）。足したテストが直す前に FAIL しなければ、その指摘は直さない。
+- Windows の実機（powershell.exe、ファイルの共有違反、マイクの差し替え）はこのテストでは確かめられない。
