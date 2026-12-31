@@ -2233,7 +2233,11 @@ final class Listener {
     private static var startWatchdog: DispatchSourceTimer?
 
     /// The user's own pause, for the watchdog to hand over: the main thread that owns ListeningPolicy cannot answer then.
-    static let userPaused = OSAllocatedUnfairLock(initialState: ProcessInfo.processInfo.environment[ListeningPolicy.pausedKey] != nil)
+    static let userPaused = OSAllocatedUnfairLock(initialState: {
+        // Read once: an app opened from here would hand it on, and a later start by the user must listen.
+        defer { unsetenv(ListeningPolicy.pausedKey) }
+        return ProcessInfo.processInfo.environment[ListeningPolicy.pausedKey] != nil
+    }())
 
     /// CoreAudio calls wait for coreaudiod without a limit, and AVFAudio can spin forever inside inputNode.inputFormat while
     /// a mic comes back (sample 2026-11-25). Either one on the main thread freezes the menu and HUD, in start(), halt()
@@ -4348,10 +4352,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func togglePause() {
         guard captureReady else { return }
+        // Before any CoreAudio call: each one below can hang until the watchdog relaunches.
+        let pausing = listeningPolicy.offersPause
+        Listener.userPaused.withLock { $0 = pausing }
         updatePauseMicrophone()
         let inCall = listeningPolicy.offersPause ? nil : activeMeetBrowser() != nil
         listeningPolicy.toggle(inCall: inCall)
-        // Before the listener stops: closing the input can hang too. A start that fails is not the user's pause.
+        // A start that fails below is not the user's pause.
         let paused = listeningPolicy.userPaused
         Listener.userPaused.withLock { $0 = paused }
         reconcileListening(startError: "再開に失敗しました")
