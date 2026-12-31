@@ -2232,6 +2232,9 @@ final class Listener {
 
     private static var startWatchdog: DispatchSourceTimer?
 
+    /// The user's own pause, for the watchdog to hand over: the main thread that owns ListeningPolicy cannot answer then.
+    static let userPaused = OSAllocatedUnfairLock(initialState: ProcessInfo.processInfo.environment[ListeningPolicy.pausedKey] != nil)
+
     /// CoreAudio calls wait for coreaudiod without a limit, and AVFAudio can spin forever inside inputNode.inputFormat while
     /// a mic comes back (sample 2026-11-25). Either one on the main thread freezes the menu and HUD, in start(), halt()
     /// or the first listener registration (2026-12-16), so this watches the main run loop itself, not one call.
@@ -2270,9 +2273,7 @@ final class Listener {
                 log(asked ? "main thread answers again, relaunching" : "main thread hung for \(seconds) s, relaunching")
                 p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
                 p.arguments = ["-n", app]
-                // open passes this environment on, so a test hang would otherwise relaunch forever.
-                p.environment = environment.filter { $0.key != "VOICE_SWITCH_TEST_START_HANG" }
-                    .merging([countKey: String(count)]) { $1 }
+                p.environment = relaunchEnvironment(environment, countKey: countKey, count: count, paused: userPaused.withLock { $0 })
                 try? p.run()
                 p.waitUntilExit()
                 fflush(stdout)
@@ -4083,7 +4084,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let requests = NSMenuItem(title: "依頼", action: #selector(showRequests), keyEquivalent: "")
     let micMenu = NSMenu()
     let hud = HUD()
-    private var listeningPolicy = ListeningPolicy()
+    private var listeningPolicy = ListeningPolicy(paused: Listener.userPaused.withLock { $0 })
     private var captureReady = false
     private var pauseMicrophoneName: String?
     private var triageReviewCount = 0
@@ -4350,6 +4351,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updatePauseMicrophone()
         let inCall = listeningPolicy.offersPause ? nil : activeMeetBrowser() != nil
         listeningPolicy.toggle(inCall: inCall)
+        // Before the listener stops: closing the input can hang too. A start that fails is not the user's pause.
+        let paused = listeningPolicy.userPaused
+        Listener.userPaused.withLock { $0 = paused }
         reconcileListening(startError: "再開に失敗しました")
     }
 
