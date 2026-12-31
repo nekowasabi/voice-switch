@@ -14,7 +14,7 @@ export const group = (v) => (v.launching ? "準備" : v.running ? "聞いてい�
 export const colors = { 準備: "tan", 聞いている: "teal", 聞いていない: "orange" };
 
 export const step = (action, from, to) => {
-  if (action === "Launch") return !to.userWants ? "マイクを開けない" : to.meet === "blocked" ? "起動が済む［通話中］" : "起動が済む";
+  if (action === "Launch") return to.alerted ? "マイクを開けない" : to.meet === "blocked" ? "起動が済む［通話中］" : "起動が済む";
   if (action === "Relaunch") return "固まったアプリが自分で再起動する";
   if (action === "Toggle") return !to.userOn ? "一時停止を選ぶ" : to.userWants ? "再開を選ぶ" : "再開を選ぶがマイクを開けない";
   if (action === "SelectDevice") return from.userWants && !to.userWants ? "マイクの切り替えに失敗する" : "マイクを選び直す";
