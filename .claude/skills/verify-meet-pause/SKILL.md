@@ -40,7 +40,7 @@ Sync commit: `f608a01` (the model was last confirmed to describe the code at thi
 | `PollRead` | `AppDelegate.followMeet` (2 s timer) and the read in `pollMicInUse`, on the `mic-poll` queue |
 | `PollApply` | the `then` closure of `pollMicInUse`, on the main thread: dropped when `meetReads` moved, else `applyMeet` |
 | `Launch` | `applicationDidFinishLaunching` from `captureReady = true` to `reconcileListening`, one main-actor step |
-| `Relaunch` | `Listener.watchStart` (`hangAction` is `.relaunch`): `open -n` with `relaunchEnvironment`, then `_exit`. `Listener.userPaused` is the model's `userOn` |
+| `Relaunch` | `Listener.watchStart` (`hangAction` is `.relaunch`): `open -n` with `relaunchEnvironment`, then `_exit`. `Listener.userPaused` is the model's `userOn`. The model's `Toggle` is one step, so `togglePause` records the choice before its first CoreAudio call, which can hang (anchor `TogglePauseFirst`) |
 | `Toggle` | `AppDelegate.togglePause` (menu item and `MacWakeShortcuts` pause hotkey) |
 | `SelectDevice` | `AppDelegate.selectDevice` |
 | `PauseMic` | `AppDelegate.followPauseMicrophone`, from the device-list listener |

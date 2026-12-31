@@ -7,3 +7,4 @@ Restart	if wanted, change.engine === engine, lastSound.withLock({ $0 }) <= chang
 RetryOK	if self.wanted, !self.running { self.attemptStart() }
 Relaunch	p.environment = relaunchEnvironment(environment, countKey: countKey, count: count, paused: userPaused.withLock { $0 })
 RelaunchPause	let paused = listeningPolicy.userPaused Listener.userPaused.withLock { $0 = paused } reconcileListening(startError:
+TogglePauseFirst	let pausing = listeningPolicy.offersPause Listener.userPaused.withLock { $0 = pausing } updatePauseMicrophone()
