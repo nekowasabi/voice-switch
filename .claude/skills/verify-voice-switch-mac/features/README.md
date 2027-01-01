@@ -5,8 +5,8 @@ This directory is the maintained source for verifying what a Mac user of voice-s
 | Feature | File | Touches Superwhisper | Formal check |
 |---|---|---|---|
 | Wake word runs the command | [wake-command.md](wake-command.md) | no | none |
-| Stop word | [stop-word.md](stop-word.md) | no | none |
-| Stop word at the end of a long utterance | [stop-word-long-utterance.md](stop-word-long-utterance.md) | yes (stop-word endings paste; silence endings stay in history) | none |
+| Stop word | [stop-word.md](stop-word.md) | no | [verify-stop-word](../../verify-stop-word/SKILL.md) (a stop word ends the recording in time), [verify-stop-noise](../../verify-stop-noise/SKILL.md) (one noise after it does not undo the stop) |
+| Stop word at the end of a long utterance | [stop-word-long-utterance.md](stop-word-long-utterance.md) | yes (stop-word endings paste; silence endings stay in history) | the same two |
 | Wake word then dictation | [wake-dictation.md](wake-dictation.md) | yes | none |
 | Automatic sessions without a wake word | [automatic-wake.md](automatic-wake.md) | yes | [verify-hud-blip](../../verify-hud-blip/SKILL.md) (a short non-voice sound never shows the HUD), [verify-hud-noise](../../verify-hud-noise/SKILL.md) (the HUD goes away in steady noise) |
 | Speaker gate: automatic recordings of another voice are dropped, and 2 s+ stretches of another voice are cut from handed-off audio | [speaker-gate.md](speaker-gate.md) | SG9, SG4 yes (missing-mode config; SG4 automatic only) | none |
@@ -19,7 +19,7 @@ This directory is the maintained source for verifying what a Mac user of voice-s
 | Microphone switching, built-in mic fallback on unplug, sharing the mic with superwhisper, and dictation on every input (drives the installed app) | [mic-switch.md](mic-switch.md) | MS1–MS3, MS7–MS12 no; MS4–MS6 yes | [verify-mic-fallback](../../verify-mic-fallback/SKILL.md) (which mic is used), [verify-mic-live](../../verify-mic-live/SKILL.md) (a mic that sends only zeros is left) |
 | Config at launch and reload: the app starts with yesterday's settings, a broken edit keeps the previous ones, a rejected config gives the alert or `fatal:` | [config-launch.md](config-launch.md) | no | [verify-config-launch](../../verify-config-launch/SKILL.md) |
 | Type into a chosen window by voice: an action with a `target` fills one registered field and sends only on 「送信」 | [voice-target.md](voice-target.md) | no | `TargetDelivery`, `TargetPreparation`, `TargetPlayback` in `tests/voice-control/` |
-| Recovery when the app freezes: the watchdog relaunches it, or tells the user to restart `coreaudiod` (unit-tested; the live relaunch needs the installed app) | [hang-recovery.md](hang-recovery.md) | no | none |
+| Recovery when the app freezes: the watchdog relaunches it, or tells the user to restart `coreaudiod` (unit-tested; the live relaunch needs the installed app) | [hang-recovery.md](hang-recovery.md) | no | [verify-meet-pause](../../verify-meet-pause/SKILL.md) (the relaunch keeps the user's pause) |
 | Text already put in a pane must not be listed as a triage request (adopted rule; expected to pass since #99; `tests/macos/PaneTriage/run.sh` checks it; the real-app drive is blocked) | [pane-triage.md](pane-triage.md) | yes (the real path needs a Superwhisper result) | the boundary state machine (`DeliveredNotListed`), [verify-triage-execution](../../verify-triage-execution/SKILL.md) |
 
 ## State machine
