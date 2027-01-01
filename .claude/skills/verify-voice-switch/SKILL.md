@@ -7,7 +7,7 @@ description: Drive the real Windows voice-switch.exe from WSL with synthetic spe
 
 The primary surface is the Windows tray/CLI app `voice-switch.exe` (`dotnet/VoiceSwitch.Windows`). It listens to the microphone, recognizes a wake word with Windows SAPI, records the body, and hands the WAV to Superwhisper. For verification the same exe reads a WAV instead of the microphone (`--input-wav`) and writes each handoff WAV to a folder instead of Superwhisper (`--output-dir`). So the real runtime, recognizer, and session logic run, while Superwhisper, paste, and the user's mode are never touched.
 
-Other surfaces exist and are out of scope here. The Mac app (`Sources/voice-switch`, needs Darwin). The tray IPC harness `tests/windows/run-tray-host.ps1` (needs PowerShell 7, which this machine lacks). The pure tests `dotnet/VoiceSwitch.Windows.Tests` (Windows-only runner).
+Other surfaces exist and are out of scope here. The Mac app (`Sources/voice-switch`, needs Darwin). The tray IPC harness `tests/windows/run-tray-host.ps1` (needs PowerShell 7, `pwsh.exe`). The pure tests `dotnet/VoiceSwitch.Windows.Tests` (Windows-only runner).
 
 Everything runs from WSL. `verify.sh` in this folder wraps every step. From the repo root:
 

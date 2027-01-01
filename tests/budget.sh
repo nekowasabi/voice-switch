@@ -32,7 +32,7 @@ if git grep -nE '[A-Za-z]+\.(swift|cs|py|sh|mjs):[0-9]+' -- '.claude/skills/*.md
 fi
 # Why: four skills pinned the author's checkout or machine (6fac9e6, 9ce1b60, c10b8ae, 1a07164); f2d1894 fixed one copy and the next came a day later.
 # A Japanese one (086ec7e: this Mac has no dotnet) passed the English pattern and stayed after 8ed0623 pinned dotnet in mise.toml.
-if git grep -nE '(/workspace|/home/[a-z]+/repos|/Users/[a-z]+/repos)/|[Tt]his (Linux box|Linux host|box)|on this box|この ?(Mac(Book)?|PC)([^A-Za-z]|$)|この ?マシン' -- '.claude/skills/*.md' >&2; then
+if git grep -nE '(/workspace|/home/[a-z]+/repos|/Users/[a-z]+/repos)/|[Tt]his (Linux box|Linux host|box)|on this box|[Tt]his (machine|Mac(Book)?|PC|WSL)([^A-Za-z-]|$)|この ?(Mac(Book)?|PC)([^A-Za-z]|$)|この ?マシン' -- '.claude/skills/*.md' >&2; then
   echo "budget: the skill docs above describe one machine. Write paths from the repo root (\$PWD/.claude/skills/...) and name the missing tool (swiftc, rundll32), not the box." >&2
   fail=1
 fi
