@@ -30,7 +30,7 @@ Read every result, pass or fail, with the `/statechart` skill: a violation as it
 
 ## Coverage record
 
-Sync commit: `f608a01` (the model was last confirmed to describe the code at this commit).
+Sync commit: `9f24b79` (the model was last confirmed to describe the code at this commit).
 
 | Model action | Code (Sources/voice-switch/MacApp.swift) |
 |---|---|
@@ -55,7 +55,7 @@ Each action except `PollRead` is one main-thread step in the code. The call stat
 
 ## Does my change touch this?
 
-Run `git diff f608a01 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/ListeningPolicy.swift Sources/voice-switch/Config.swift` from the repo root and look for any function in the coverage table, anything that writes `Listener.wanted`, or a new caller of `listener.start()` / `attemptStart()`. A new caller of `start()` is a new action: add it to the model before trusting a pass.
+Run `git diff 9f24b79 -- Sources/voice-switch/MacApp.swift Sources/voice-switch/ListeningPolicy.swift Sources/voice-switch/Config.swift` from the repo root and look for any function in the coverage table, anything that writes `Listener.wanted`, or a new caller of `listener.start()` / `attemptStart()`. A new caller of `start()` is a new action: add it to the model before trusting a pass.
 
 ## When it fails
 
