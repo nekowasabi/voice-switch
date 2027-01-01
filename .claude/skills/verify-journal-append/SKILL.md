@@ -18,7 +18,7 @@ description: Bounded-exhaustive check (real Swift code, every order of up to 4 s
 2. **check** — `bash .claude/skills/verify-journal-append/run.sh check [length]` (default length 4: 2 592 sequences, about 10 s; length 5 is about 6× longer; then the triage test, about 7 s). Exit 0 and `PASS J1`..`PASS J5`, `PASS T1`, `PASS T6`, `PASS C1`..`PASS C10` is a pass.
 3. **mutants** — `bash .claude/skills/verify-journal-append/run.sh mutants` (about 3 min). Each mutant breaks one guard in a copy of the Swift sources or of the script and must print `CAUGHT`. A script mutant runs in a copy of `scripts/` and `Resources/triage_questions.json` with the same layout. A `MISSED` line means the check went blind. An `anchor missing` line means the guarded code changed: update the mutant table in run.sh before trusting item 2.
 
-Needs `swiftc` (Xcode or Command Line Tools) and `python3` (standard library only). Nothing is written outside `${TMPDIR}/verify-journal-append` and the test's own temp directories: the triage test sets `HOME` to a temp folder, so the real cache, config.json and journal are never read or written. The triage check never opens a socket: `urlopen` is replaced, and `socket.connect` is blocked and counted.
+Needs `swiftc` (Xcode or Command Line Tools) and `python3` 3.11 or later (standard library only). With mise, put `mise exec --` before each command: under macOS's own 3.9 every script mutant prints `MISSED`, followed by `needs Python 3.11`. Nothing is written outside `${TMPDIR}/verify-journal-append` and the test's own temp directories: the triage test sets `HOME` to a temp folder, so the real cache, config.json and journal are never read or written. The triage check never opens a socket: `urlopen` is replaced, and `socket.connect` is blocked and counted.
 
 ## What the check does
 
@@ -83,7 +83,7 @@ A failure prints one line: `FAIL J1 mode=dir seq=RRBR step=2(R): record 1A2B3C4D
 
 ## Coverage and sync
 
-Sync commit: f608a01 (items 2 and 3 pass there). Move it only after items 2 and 3 pass at the new commit.
+Sync commit: 9f24b79 (items 2 and 3 pass there). Move it only after items 2 and 3 pass at the new commit.
 
 | File | Functions |
 |---|---|
