@@ -21,7 +21,8 @@ BINARY = Path(".build/release/voice-switch")
 MODEL = Path("Library/Application Support/voice-switch/models/ggml-large-v3-turbo-q5_0.bin")
 CLI_PROBES = ("--check", "--hud-labels", "--vad-selftest", "--simulate")
 CONFIG_TYPES = ("Config", "NoiseReductionOptions", "MacrowhisperConfig", "DictationConfig",
-                "TriageSettings", "Route", "MacOSActions", "WakeAction", "NoWakeWordConfig")
+                "TranscriptReplacements.Entry", "TriageSettings", "TriageSettings.Route", "MacOSActions", "VoiceTarget",
+                "WakeAction", "NoWakeWordConfig")
 PARITY_SOURCE_FAILURE = re.compile(
     r"FAIL (?:(?:Config|DictationConfig) fields mismatch:.+|"
     r"sample config .+ without an allowlist reason|CLI .+ without an allowlist reason)"
@@ -57,7 +58,7 @@ def normalize(text, repo, sandbox, work):
             text = text.replace(spelling, "<worktree>" if path == repo else "<tmp>")
     text = re.sub(r"(?m)^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d) ", "<time> ", text)
     text = re.sub(r"(?m)^(.*\b(?:direct=|stt:|recognized:).*)\bseconds=\d+(?:\.\d+)?", r"\1seconds=<elapsed>", text)
-    text = re.sub(r"\+stt\d+|(?<=\bstt )\d+(?= ms)|(?<=\bms=)\d+(?:\.\d+)?", "<elapsed>", text)
+    text = re.sub(r"\+stt\d+|(?<=\bstt )\d+(?= ms)|(?<=\bms=)\d+(?:\.\d+)?|(?<=\brenderMs=)\d+", "<elapsed>", text)
     text = re.sub(r"(?<=\binputIdleSeconds=)\d+(?:\.\d+)?", "<elapsed>", text)
     text = re.sub(r"(?m)^<time> downloading speech model for [^\n]+\n", "", text)
     # The Whisper/Metal startup and compiler report machine timings and process addresses on stderr.
@@ -67,6 +68,12 @@ def normalize(text, repo, sandbox, work):
 
 def mode_list(repo):
     source = (repo / SWIFT / "main.swift").read_text()
+    enum = re.search(r"enum CLIMode\b[^{]*\{(.*?)\}", source, re.S)
+    if enum:
+        names = dict(re.findall(r'\bcase (\w+) = "(--[\w-]+)"', enum[1]))
+        handled = re.findall(r"(?m)^case \.(\w+)\?:", source)
+        return sorted(names.values()), {names[name] for name in handled if name in names}
+    # A baseline from before 0894460 (2026-12-22) compares strings instead.
     dispatch = re.search(r"let mode\s*=.*?\[(.*?)\]", source, re.S)
     modes = re.findall(r'"(--[\w-]+)"', dispatch[1]) if dispatch else []
     handlers = re.findall(r'\bif mode == "(--[\w-]+)"', source)
@@ -93,9 +100,8 @@ def reflected_fields(repo, binary):
     for address, name in re.findall(
         r"(?m)^([0-9a-f]+) \w reflection metadata field descriptor \w+\.(.+)$", demangled.stdout
     ):
-        name = re.sub(r"\.\(CodingKeys in \w+\)$", ".CodingKeys", name)
-        if name not in {"WakeAction.Delivery", *(f"{kind}.CodingKeys" for kind in CONFIG_TYPES),
-                        "TriageSettings.Route.CodingKeys"}:
+        name = re.sub(r"\((\w+) in \w+\)", r"\1", name)
+        if name not in {"WakeAction.Delivery", *(f"{kind}.CodingKeys" for kind in CONFIG_TYPES)}:
             continue
         # The descriptor and its relative field-name pointers are in the same __TEXT segment.
         start = int(address, 16) + delta
@@ -116,7 +122,7 @@ def feature_list(repo, modes, handlers, artifact=b""):
     reflection = reflected_fields(repo, artifact) if artifact else {}
     keys = []
     for name in CONFIG_TYPES:
-        match = re.search(rf"(?m)^([ \t]*)(?:\w+ )?struct {name}: Decodable \{{\n(.*?)^\1\}}", source, re.S)
+        match = re.search(rf"(?m)^([ \t]*)(?:\w+ )?struct {name.split('.')[-1]}: Decodable\b[^{{\n]*\{{\n(.*?)^\1\}}", source, re.S)
         if match is None:
             continue
         indent, body = match.groups()
@@ -130,8 +136,7 @@ def feature_list(repo, modes, handlers, artifact=b""):
                     fields[field_name.strip()] = json.loads(value.strip()) if value else field_name.strip()
         else:
             fields = {key: key for key in re.findall(rf"(?m)^{indent}    (?:public )?(?:var|let) (\w+):[^\n{{]+$", body)}
-        type_name = "TriageSettings.Route" if name == "Route" else name
-        reflected = reflection.get(f"{type_name}.CodingKeys", fields)
+        reflected = reflection.get(f"{name}.CodingKeys", fields)
         keys.extend(f"{name}.{fields.get(key, key)}" for key in reflected)
     delivery = re.search(r"enum Delivery: [^{]+\{([^}]+)\}", config)
     kinds = reflection.get("WakeAction.Delivery")
@@ -310,8 +315,7 @@ def compare(baseline, work):
     if not full_parity or not can_check:
         print("SKIP parity-runtime (full parity requires .NET SDK and macOS --check on both revisions)")
     reflected = set(metadata[ROOT]) & set(metadata[baseline])
-    source_keys = [name for name in CONFIG_TYPES
-                   if ("TriageSettings.Route" if name == "Route" else name) + ".CodingKeys" not in reflected]
+    source_keys = [name for name in CONFIG_TYPES if f"{name}.CodingKeys" not in reflected]
     print("INFO CLI dispatch comes from source, with four release binary probes.")
     print(f"INFO Config keys checked against binary metadata. Source-only types: {', '.join(source_keys) or 'none'}.")
     kinds_from = "release binary metadata" if "WakeAction.Delivery" in reflected else "source fallback"
