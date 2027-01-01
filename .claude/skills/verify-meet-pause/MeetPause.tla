@@ -68,6 +68,11 @@ PollApply ==
 Launch == /\ launching /\ launching' = FALSE /\ UNCHANGED <<inCall, mic, userOn, resumed>>
           /\ Read /\ meet' = Configure(inCall) /\ Reconcile(wanted, userWants, TRUE)
 
+\* --- Listener.watchStart: the main thread hung, so a new process starts. It gets userOn (Listener.userPaused), nothing else ---
+Relaunch == /\ ~launching /\ launching' = TRUE /\ userWants' = userOn /\ meet' = "idle" /\ poll' = "none" /\ seen' = FALSE
+            /\ wanted' = FALSE /\ running' = FALSE /\ retry' = FALSE /\ resumed' = FALSE /\ alerted' = FALSE
+            /\ UNCHANGED <<inCall, mic, userOn>>
+
 \* --- AppDelegate.togglePause (menu item and pause hotkey) -----------------
 Toggle ==
     /\ ~launching /\ userOn' = ~OffersPause /\ UNCHANGED <<inCall, mic, launching>>
@@ -94,7 +99,7 @@ Restart == (wanted \/ running) /\ AttemptStart(wanted) /\ UNCHANGED Rest
 RetryOK   == retry /\ wanted /\ ~running /\ running' = TRUE /\ wanted' = TRUE /\ retry' = FALSE /\ UNCHANGED Rest
 RetryNoop == retry /\ ~(wanted /\ ~running) /\ retry' = FALSE /\ UNCHANGED <<wanted, running, Rest>>
 
-Next == Call \/ PollRead \/ PollApply \/ Launch \/ Toggle \/ SelectDevice \/ PauseMic \/ Restart \/ RetryOK \/ RetryNoop
+Next == Call \/ PollRead \/ PollApply \/ Launch \/ Relaunch \/ Toggle \/ SelectDevice \/ PauseMic \/ Restart \/ RetryOK \/ RetryNoop
 
 \* The 2 s timer keeps firing, launch finishes, and a retry that keeps being tried eventually works.
 Spec == Init /\ [][Next]_vars /\ WF_vars(PollRead) /\ WF_vars(PollApply) /\ WF_vars(Launch) /\ SF_vars(RetryOK) /\ WF_vars(RetryNoop)

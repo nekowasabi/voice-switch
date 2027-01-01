@@ -46,4 +46,18 @@ expect(!policy.shouldListen, "The next call pauses again")
 policy.configureMeet(inCall: false)
 expect(policy.shouldListen, "Ending the call resumes with the microphone disconnected")
 
+var relaunched = ListeningPolicy(paused: true)
+expect(!relaunched.shouldListen && relaunched.userPaused, "A relaunched app keeps the user's pause")
+relaunched.microphoneConnected = true
+relaunched.microphoneConnected = false
+expect(!relaunched.shouldListen, "Disconnecting after a relaunch keeps the pause")
+relaunched.toggle()
+expect(relaunched.shouldListen && !relaunched.userPaused, "The user can resume after a relaunch")
+
+let hung = ["PATH": "/bin", "VOICE_SWITCH_TEST_START_HANG": "60"]
+let handed = relaunchEnvironment(hung, countKey: "COUNT", count: 2, paused: true)
+expect(handed == ["PATH": "/bin", "COUNT": "2", ListeningPolicy.pausedKey: "1"], "A relaunch hands over the pause and the count")
+expect(relaunchEnvironment(handed, countKey: "COUNT", count: 0, paused: false) == ["PATH": "/bin", "COUNT": "0"],
+       "A pause the user ended is not handed to the next relaunch")
+
 print("ListeningPolicy: ok")

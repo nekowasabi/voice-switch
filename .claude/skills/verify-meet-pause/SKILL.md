@@ -13,7 +13,7 @@ voice-switch on macOS pauses while Chrome or Edge holds microphone input (a Goog
 |---|---|---|
 | `MicOffInCall` (MP-F1) | Once the app has acted on the call, the mic is closed unless the user resumed during that call. | voice-switch hears the meeting and pastes or runs commands from it. |
 | `HeldMeansOff` (MP-F1) | While the Meet hold is on, nothing has reopened the mic. | Same, through a restart path. |
-| `ManualPauseKept` (MP-F2) | After the user pauses, nothing reopens the mic, the call ending included. | A user who turned voice-switch off finds it listening. |
+| `ManualPauseKept` (MP-F2) | After the user pauses, nothing reopens the mic: not the call ending, and not the relaunch of a frozen app. | A user who turned voice-switch off finds it listening. |
 | `ResumeKept` | After the user resumes during a call, the app does not pause again until that call ends. | The app undoes the user's choice a moment later. |
 | `PauseMicOff` | The mic is closed while the `pauseMicrophoneName` mic is plugged in. | voice-switch hears what the user is recording with that mic. |
 | `HeldResumes` (MP-F3, liveness) | A hold whose call has ended eventually listens again, unless another call started, the user paused, the pause mic is plugged in, or an alert reported a failed start. | voice-switch stays silently off after every call. |
@@ -40,6 +40,7 @@ Sync commit: `f608a01` (the model was last confirmed to describe the code at thi
 | `PollRead` | `AppDelegate.followMeet` (2 s timer) and the read in `pollMicInUse`, on the `mic-poll` queue |
 | `PollApply` | the `then` closure of `pollMicInUse`, on the main thread: dropped when `meetReads` moved, else `applyMeet` |
 | `Launch` | `applicationDidFinishLaunching` from `captureReady = true` to `reconcileListening`, one main-actor step |
+| `Relaunch` | `Listener.watchStart` (`hangAction` is `.relaunch`): `open -n` with `relaunchEnvironment`, then `_exit`. `Listener.userPaused` is the model's `userOn`. The model's `Toggle` is one step, so `togglePause` records the choice before its first CoreAudio call, which can hang (anchor `TogglePauseFirst`) |
 | `Toggle` | `AppDelegate.togglePause` (menu item and `MacWakeShortcuts` pause hotkey) |
 | `SelectDevice` | `AppDelegate.selectDevice` |
 | `PauseMic` | `AppDelegate.followPauseMicrophone`, from the device-list listener |
@@ -72,6 +73,7 @@ Broken variants already seen failing (try one after editing the model):
 - Pause with `halt()` instead of `stop()` (in `Reconcile`, the `stop()` branch keeps `wanted`): `ManualPauseKept` fails.
 - The poll resumes whatever the user chose (in `PollApply`, `Reconcile(wanted, TRUE, FALSE)`): `ManualPauseKept` fails.
 - Resume with `start()` instead of `startRetrying()` (one failed attempt drops `wanted`): `HeldResumes` fails.
+- `Relaunch` starts with `userWants' = TRUE`, as every relaunch did until 2027-01-01: `ManualPauseKept` fails.
 - `shouldListen` ignores `microphoneConnected`: `PauseMicOff` fails.
 - A dropped answer leaves `meetPolling` set (`poll` stays `"stale"`): `HeldResumes` fails.
 
@@ -82,6 +84,8 @@ Broken variants already seen failing (try one after editing the model):
 - Any Chrome/Edge mic use counts as a call; Meet itself is not identified.
 - The call check at launch only removes a window of up to one poll (2 s); removing it does not fail the model, because `MicOffInCall` starts after the app has acted on the call.
 - The pause mic noticed by `togglePause` or `selectDevice` before its device notice: the model plugs it only through `PauseMic`.
-- A `coreaudiod` that never answers: the poll stays open and the app keeps its last decision.
+- A `coreaudiod` that never answers the poll: the poll stays open and the app keeps its last decision.
+- A relaunch during a call forgets that the user resumed in that call, so the app pauses again until the call ends or the user resumes.
+- A freeze that starts before `captureReady`, and an `open -n` that fails, which leaves no app running.
 - A Superwhisper recording already open when the call starts; HUD text; `refresh()` titles.
 - Timing: 2 s and 10 s are only orderings here.

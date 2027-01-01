@@ -7,7 +7,12 @@ public struct ListeningPolicy {
     private var userWantsListening = true
     public var microphoneConnected = false
 
-    public init() {}
+    /// Set in the environment of a relaunch the user did not ask for, when they had paused.
+    public static let pausedKey = "VOICE_SWITCH_USER_PAUSED"
+
+    public init(paused: Bool = false) { userWantsListening = !paused }
+
+    public var userPaused: Bool { !userWantsListening }
 
     public var shouldListen: Bool { userWantsListening && !microphoneConnected && meet != .blocked }
     public var offersPause: Bool { microphoneConnected ? userWantsListening : shouldListen }
@@ -27,6 +32,16 @@ public struct ListeningPolicy {
     public mutating func pause() {
         userWantsListening = false
     }
+}
+
+/// What the watchdog's relaunch starts with: the count, and the user's pause, so an app that was paused stays paused.
+public func relaunchEnvironment(_ environment: [String: String], countKey: String, count: Int, paused: Bool) -> [String: String] {
+    var next = environment
+    // open passes this environment on, so a test hang would otherwise relaunch forever.
+    next["VOICE_SWITCH_TEST_START_HANG"] = nil
+    next[countKey] = String(count)
+    next[ListeningPolicy.pausedKey] = paused ? "1" : nil
+    return next
 }
 
 public enum HangAction: Equatable { case none, relaunch(count: Int), askUser }
