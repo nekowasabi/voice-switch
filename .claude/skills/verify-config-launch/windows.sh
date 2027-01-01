@@ -34,7 +34,7 @@ if [ "${1:-}" = --tree ]; then
 else
   base=${1:-}
   if [ -z "${base}" ]; then
-    base=$(git merge-base HEAD main)
+    base=$(git merge-base HEAD origin/main 2> /dev/null) || base=$(git merge-base HEAD main)
     head=$(git rev-parse HEAD)
     dirty=$(git status --porcelain -- "${core}")
     if [ "${base}" = "${head}" ] && [ -z "${dirty}" ]; then

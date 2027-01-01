@@ -27,7 +27,7 @@ description: 前のコミットで起動できた設定ファイルが、今の�
    ```
 
    上が macOS、下が Windows。Windows 側も `tests/check.sh` に入っている（数秒。dotnet は `PATH` か `~/.dotnet/dotnet`。未コミットの変更は `dotnet/VoiceSwitch.Windows.Core` で見る）。
-   基準は引数、無ければ `main` との merge-base。それが HEAD と同じで `Sources/` に未コミットの変更が無いときは、自分自身との比較で空振りしないよう HEAD~1 を使う。使った基準は先頭に表示する。
+   基準は引数、無ければ `origin/main`（それも無ければ `main`）との merge-base。それが HEAD と同じで `Sources/` に未コミットの変更が無いときは、自分自身との比較で空振りしないよう HEAD~1 を使う。使った基準は先頭に表示する。
 2. PR の前。下の確認項目 1 と、検査が本当に壊れを拾うかの確認を行う。
 
    ```sh

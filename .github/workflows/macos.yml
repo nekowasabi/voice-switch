@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # verify-config-launch/check.sh runs git merge-base HEAD main, or HEAD~1 on main itself.
+          # verify-config-launch/check.sh runs git merge-base HEAD origin/main, or HEAD~1 on main itself.
           fetch-depth: 0
 
       - name: Create local main for merge-base
