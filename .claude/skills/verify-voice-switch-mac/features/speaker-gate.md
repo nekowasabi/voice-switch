@@ -28,7 +28,7 @@ Shared core (same IDs and pass conditions on both OSes):
 - `SG6` accuracy report: own accept rate and other reject rate at ~1 s and 3 s+, over at least 3 thresholds. The 2026-10-16 measurement above is the first one; it ran on sherpa-onnx, not the app.
 - `SG7` 話者の登録設定がなければ照合を省く。設定した登録ファイルの欠落、モデルの欠落、推論失敗では `unavailable, speaker not verified` と記録する。自動録音の引き渡し、指定欄への書き込みと送信はすべて0回であることを確認する。
 - `SG8` kept audio is the original: every kept sample is bit-identical to the recording, and only whole cut segments are missing.
-- `SG9` live cancel (source only, not run here): since f4bf3e9 an open automatic session re-scores the audio so far (first at 1.5 s, then every further 1.2 s). A reject logs `dictation cancelled: automatic audio was another speaker` and blocks automatic start for 1500 ms (`armOtherSpeakerCooldown`, `automatic wake blocked: other speaker cooldown`). The enrollment needed to run it is missing on this Mac.
+- `SG9` live cancel (source only, no recorded run): since f4bf3e9 an open automatic session re-scores the audio so far (first at 1.5 s, then every further 1.2 s). A reject logs `dictation cancelled: automatic audio was another speaker` and blocks automatic start for 1500 ms (`armOtherSpeakerCooldown`, `automatic wake blocked: other speaker cooldown`). It needs the enrollment `speaker/own.json`, which `$V build` makes from real recordings.
 - `SG9` 設定時は有声部分が1.2秒未満なら未確認として引き渡さない。1.2秒以上3秒未満は設定しきい値から0.10を引く（下限−1）。指定欄への指示では引かない。3秒以上は設定しきい値を使う。判定の `score`、`threshold`、`voicedMs` と引き渡し結果を照合し、拒否時は `automatic speaker not verified` を確認する。
 - `SG10` enrollment and matching use the same path: enrollment audio goes through the same capture and processing as live matching.
 
