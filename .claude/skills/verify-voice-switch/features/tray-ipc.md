@@ -15,7 +15,7 @@
 
 ## Driving it with verify.sh
 
-Preconditions: PowerShell 7 (`pwsh.exe`) on Windows. This machine has only Windows PowerShell 5.1, so these steps are currently unreachable. Report them as not verified.
+Preconditions: PowerShell 7 (`pwsh.exe`) on Windows. Windows PowerShell 5.1 is not enough. Without `pwsh.exe`, report these steps as not verified.
 
 - `TI1`–`TI4`: `pwsh -File tests\windows\run-tray-host.ps1 -ReleaseDir <build dir> -OutputRoot <fresh dir>`, run from Windows. It asserts each state and writes `tray-host-summary.json` under the output root.
 

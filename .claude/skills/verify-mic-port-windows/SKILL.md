@@ -46,7 +46,7 @@ sh .claude/skills/verify-mic-port-windows/check.sh                     # Current
 sh .claude/skills/verify-mic-port-windows/check.sh <copy.tla> Design   # a broken variant
 ```
 
-Pinned TLC v1.7.4, the same jar and checksum as verify-mic-fallback, cached in `~/.cache/tla2tools-v1.7.4/`. Needs Java 11+ on `PATH`. On this WSL no global java is set, so prefix the command with `mise exec java@temurin-21 --`. Design takes about 10 s.
+Pinned TLC v1.7.4, the same jar and checksum as verify-mic-fallback, cached in `~/.cache/tla2tools-v1.7.4/`. Needs Java 11+ on `PATH`. Without a global java, prefix the command with `mise exec java@temurin-21 --`. Design takes about 10 s.
 
 Read every result, pass or fail, with the `/statechart` skill. It shows a violation as its shortest path in plain words, and a pass as a chart of the states.
 

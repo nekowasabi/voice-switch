@@ -1,6 +1,6 @@
 #!/bin/sh
 # 前のコミットで起動できた設定ファイルが、今のコードでも起動できるかを見る。
-# Usage: check.sh [base-commit]   (default: merge-base with main; HEAD~1 when that would compare HEAD with itself)
+# Usage: check.sh [base-commit]   (default: merge-base with origin/main, else main; HEAD~1 when that would compare HEAD with itself)
 set -eu
 dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$dir/../../.." && pwd)
@@ -9,7 +9,8 @@ start=$(date +%s)
 
 base=${1:-}
 if [ -z "$base" ]; then
-  base=$(git merge-base HEAD main)
+  # Why: nothing updates the local main in a worktree, so it was 22 commits behind (2027-01-02).
+  base=$(git merge-base HEAD origin/main 2>/dev/null) || base=$(git merge-base HEAD main)
   if [ "$base" = "$(git rev-parse HEAD)" ] && [ -z "$(git status --porcelain -- Sources)" ]; then
     base=$(git rev-parse HEAD~1)
   fi

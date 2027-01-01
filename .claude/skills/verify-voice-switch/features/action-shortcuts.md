@@ -27,4 +27,4 @@ Pass includes `action hotkey keeps the action name`. `$V wav` does not press key
 
 - The shortcut is read at launch. Restart after editing it.
 - A chord already taken by another app is logged as unavailable and does nothing.
-- Live key delivery is Mac-unverified and Windows-unverified on this machine.
+- Live key delivery needs a real Mac or Windows desktop and has no recorded run yet.
