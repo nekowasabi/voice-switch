@@ -1,6 +1,7 @@
 """Check verification manifests and select skills for a Git diff."""
 
 from collections import defaultdict
+from glob import has_magic
 from pathlib import Path, PurePosixPath
 import os
 import re
@@ -45,11 +46,11 @@ def entries(manifest, *, exceptions=False, validate_paths=False):
         detail = detail[0] if detail else ""
         if (exceptions and not detail) or (
             not exceptions and detail and not re.fullmatch(r"\w+(?:\.\w+)*", detail)
-        ):
+        ) or (has_magic(path) and (exceptions or detail)):
             raise ValueError(f"{manifest}:{number}: invalid entry: {line}")
         if Path(path).is_absolute() or ".." in Path(path).parts:
             raise ValueError(f"{manifest}:{number}: expected a repository-relative path: {path}")
-        if validate_paths and not Path(path).is_file():
+        if validate_paths and not any(found.is_file() for found in Path().glob(path)):
             raise ValueError(f"{manifest}:{number}: path does not exist: {path}")
         yield path, detail
 
@@ -73,8 +74,8 @@ def is_source(path):
 
 def missing_symbols(owners):
     """Entries whose declaration is not in their file. affected never selects a skill through them."""
-    declared = {path: set().union(*declaration_names(path, Path(path).read_bytes())) for path in owners}
-    for path in sorted(owners):
+    declared = {path: set().union(*declaration_names(path, Path(path).read_bytes())) for path in owners if not has_magic(path)}
+    for path in sorted(declared):
         for skill, symbol in owners[path]:
             if symbol and symbol not in declared[path]:
                 yield skill, path, symbol, sorted(other for other in declared if symbol in declared[other])
@@ -84,6 +85,7 @@ def gate(owners):
     tracked = git_paths("ls-files", "-z", "--", "Sources/voice-switch", "dotnet", "scripts")
     sources = {path for path in tracked if is_source(path)}
     exceptions = {path for path, _ in entries(EXCEPTIONS, exceptions=True, validate_paths=True)}
+    # A wildcard matches no name here on purpose: a new file still needs a skill of its own or a line in EXCEPTIONS.
     missing = sources - owners.keys() - exceptions
     for path in sorted(missing):
         print(f"FAIL verification coverage: {path} is missing from covers.txt and {EXCEPTIONS}", file=sys.stderr)
@@ -152,7 +154,9 @@ def changed_symbols(base, path):
 def affected(owners, ref):
     base = git("rev-parse", "--verify", "--end-of-options", f"{ref}^{{tree}}").decode().strip()
     paths = git_paths("diff", "--name-only", "-z", "--no-renames", base, "--")
-    skills = set()
+    # Compared with the changed names, not the files on disk, so a deleted or moved file selects its skill too.
+    skills = {skill for pattern in filter(has_magic, owners) if any(PurePosixPath(path).match(pattern) for path in paths)
+              for skill, _ in owners[pattern]}
     for path in paths & owners.keys():
         entries_for_path = owners[path]
         symbols = changed_symbols(base, path) if any(symbol for _, symbol in entries_for_path) else None
