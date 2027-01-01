@@ -23,7 +23,7 @@ Armed 2026-10-26 19:33. `make speaker-model` with `PC=wsl` now downloads to `%LO
 - `SG9` 話者登録の設定時は3秒未満なら `speaker gate: unverified`、3秒以上なら `speaker gate: score=` を確認する。未確認またはしきい値未満の自動録音は `dictation dropped: automatic speaker not verified` となり、指定欄の操作も拒否される。
 - `SG10` enrollment and matching use the same path, including whether the OS AEC was on (planned).
 
-Playback front end (Windows-specific, planned). The pass conditions now live in [playback-silence.md](./playback-silence.md) as `VO1` to `VO10`; the items below keep the history.
+Playback front end (Windows-specific, built). The pass conditions now live in [playback-silence.md](./playback-silence.md) as `VO1` to `VO10`; the items below keep the history.
 
 - `PB0` baseline before any playback gate: on the live tray, play a video with speech for 2 minutes and do not speak. Today's expected result is the failure the user reports. Record each `dictation session: automatic` line and whether it reached `dictation: <n> chars`. A playback gate passes `PB0` only when that run yields no handoff.
 - `PB1` video only: speakers playing a video that says `音声入力` give no wake.
